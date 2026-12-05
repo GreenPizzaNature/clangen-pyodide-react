@@ -31,6 +31,34 @@ class CatCantWork(Exception):
 class PairAlreadyMediatedError(Exception):
   """Error thrown when already mediated pair is made to mediate again."""
 
+# Appearance diversity: use the engine's original generation and inheritance.
+# These are generation-only settings; saved pelts are never rewritten.
+def _configure_survival_coats():
+  config = game.config["cat_generation"]
+  config["base_female_tortie"] = 3
+  config["base_heterochromia"] = 100
+  config["wildcard_tortie"] = 7
+  config["random_point_chance"] = 4
+
+_configure_survival_coats()
+
+# Give plain, randomly generated coats a second roll 40% of the time.
+# Parent-based inheritance still uses the original engine implementation.
+from scripts.cat.pelts import Pelt
+_original_randomize_pattern_color = Pelt.randomize_pattern_color
+
+def _survival_randomize_pattern_color(self, gender):
+  white = _original_randomize_pattern_color(self, gender)
+  if self.name in ("SingleColour", "TwoColour", "Smoke", "Singlestripe") and random.random() < 0.40:
+    white = _original_randomize_pattern_color(self, gender)
+  if not white and random.random() < 0.25:
+    white = True
+    if self.name == "SingleColour":
+      self.name = "TwoColour"
+  return white
+
+Pelt.randomize_pattern_color = _survival_randomize_pattern_color
+
 current_patrols = {}
 clangensim_data = {}
 
