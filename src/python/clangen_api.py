@@ -296,7 +296,7 @@ def cat_to_dict(cat, depth=1):
     'dead': cat.dead,
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
-    'skillString': cat.skills.skill_string(),
+    'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0]) if cat.status in _SURVIVAL_APPRENTICES else ''),
     'mentor': mentor,
     'apprentices': apprentices,
     'formerApprentices': former_apprentices,
@@ -969,8 +969,84 @@ def _survival_story_events():
   clangensim_data["survival_recent_events"] = recent[-30:]
 
 
+# Stable learning aptitude, derived from cat identity rather than rerolled on reload.
+_SURVIVAL_LEARNING = (
+  ("Exceptional", 1.65, 0.85),
+  ("Quick learner", 1.30, 0.72),
+  ("Average learner", 1.00, 0.60),
+  ("Slow learner", 0.70, 0.45),
+  ("Needs extra practice", 0.45, 0.32),
+)
+_SURVIVAL_APPRENTICES = ("apprentice", "medicine cat apprentice", "mediator apprentice")
+
+def _survival_learning(cat):
+  import hashlib
+  key = (game.clan.name if game.clan else "") + ":" + str(cat.ID) + ":learning-v1"
+  roll = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16) % 100
+  return _SURVIVAL_LEARNING[0 if roll < 5 else 1 if roll < 25 else 2 if roll < 75 else 3 if roll < 95 else 4]
+
+_SURVIVAL_TRAINING_SUCCESS = (
+  "{cat} finally understands a difficult lesson.",
+  "{cat} remembers a technique after only a few attempts.",
+  "{cat} notices a mistake and corrects it without prompting.",
+  "{cat} makes impressive progress during training.",
+  "{cat} surprises the Clan by mastering a challenging exercise.",
+  "{cat} practices patiently until a new technique feels natural.",
+  "{cat} finds a clever solution to a training problem.",
+  "{cat} recalls an earlier lesson and puts it to good use.",
+  "{cat} gains confidence after a productive practice session.",
+  "{cat} discovers a more effective way to practice.",
+)
+_SURVIVAL_TRAINING_FAILURE = (
+  "{cat} struggles to remember the day's lessons.",
+  "{cat} needs more time to understand a difficult technique.",
+  "{cat} gets distracted during practice.",
+  "{cat} repeats a familiar mistake despite trying hard.",
+  "{cat} has a frustrating training session.",
+  "{cat} spends the day reviewing basics without making much progress.",
+  "{cat} finds a new exercise harder than expected.",
+  "{cat} decides to try a different approach next moon.",
+  "{cat} loses focus halfway through a lesson.",
+  "{cat} learns that some techniques take more than one moon to master.",
+)
+
+_original_apprentice_ex = type(events_class).handle_apprentice_EX
+
+def _survival_apprentice_ex(self, cat):
+  before = cat.experience
+  _original_apprentice_ex(self, cat)
+  if cat.status not in _SURVIVAL_APPRENTICES or cat.dead or cat.outside or cat.exiled:
+    return
+  gained = cat.experience - before
+  if gained <= 0:
+    return
+  label, speed, success = _survival_learning(cat)
+  cat.experience = before + max(1, round(gained * speed))
+  if cat.not_working() or random.random() >= 0.35:
+    return
+  skill = getattr(cat.skills, "primary", None)
+  if random.random() < success:
+    bonus = random.randint(2, 4)
+    old_points = skill.points if skill else 0
+    if skill:
+      skill.points += bonus
+    old_exp = cat.experience
+    cat.experience += 2
+    actual_skill = skill.points - old_points if skill else 0
+    message = random.choice(_SURVIVAL_TRAINING_SUCCESS)
+    detail = f" (+{cat.experience - old_exp} experience, +{actual_skill} skill points)"
+  else:
+    message = random.choice(_SURVIVAL_TRAINING_FAILURE)
+    detail = " (No bonus skill or experience gained)"
+  game.cur_events_list.append(Single_Event(
+    message.format(cat=str(cat.name)) + detail, "misc"
+  ))
+
+type(events_class).handle_apprentice_EX = _survival_apprentice_ex
+
 def moonskip():
   _initialize_closed_clan()
+  game.clan.clan_settings['12_moon_graduation'] = False
   events_class.one_moon()
   rejected = _enforce_closed_clan()
   if rejected:
