@@ -653,6 +653,16 @@ def get_conditions(cat_id):
       "severity": condition["severity"],
       "infectious": condition.get("infectiousness", 0) != 0
     })
+  case = clangensim_data.get("survival_illnesses", {}).get(cat_id)
+  if case and not cat.dead and not cat.outside:
+    conditions.append({
+      "type": "illness",
+      "name": case["name"],
+      "moonStart": case["start"],
+      "moonsWith": game.clan.age - case["start"],
+      "severity": case["severity"],
+      "infectious": False
+    })
   return to_js(conditions, dict_converter=js.Object.fromEntries)
 
 def get_prev_and_next_cats(current_cat_id):
@@ -861,6 +871,63 @@ def _survival_story_events():
     choices = [item for item in choices if item[0] != kind]
   clangensim_data["survival_recent_events"] = recent[-30:]
 
+
+# Additional illnesses use a separate, saved condition tracker, avoiding
+# missing upstream illness translation and recovery tables.
+_SURVIVAL_ILLNESSES = {
+  "nursery fever": ("major", 2, 3),
+  "chill fever": ("major", 2, 3),
+  "dust cough": ("minor", 1, 2),
+  "prey sickness": ("major", 1, 2),
+  "aching joints": ("minor", 2, 4),
+  "nest rash": ("minor", 1, 2),
+  "summer fatigue": ("major", 1, 2),
+  "post-kitting exhaustion": ("major", 1, 2),
+}
+
+def _survival_health_events():
+  if game.clan.game_mode == "classic":
+    return
+  cases = clangensim_data.setdefault("survival_illnesses", {})
+  living = {cat.ID: cat for cat in Cat.all_cats.values()
+            if not cat.dead and not cat.outside and not cat.exiled
+            and cat.ID in game.clan.clan_cats}
+  for cat_id, case in list(cases.items()):
+    if cat_id not in living:
+      del cases[cat_id]
+      continue
+    case["remaining"] -= 1
+    if case["remaining"] <= 0:
+      game.cur_events_list.append(Single_Event(
+        str(living[cat_id].name) + " has recovered from " + case["name"] + ".",
+        "health", [cat_id]))
+      del cases[cat_id]
+  if len(cases) >= max(1, len(living) // 5) or random.random() >= 0.45:
+    return
+  candidates = [cat for cat in living.values()
+                if cat.ID not in cases and not cat.is_ill()]
+  if not candidates:
+    return
+  cat = random.choice(candidates)
+  season = str(game.clan.current_season).lower()
+  options = ["dust cough", "prey sickness", "nest rash"]
+  if cat.moons < 6:
+    options.append("nursery fever")
+  if cat.moons >= 100:
+    options.append("aching joints")
+  if "bare" in season:
+    options.append("chill fever")
+  if "greenleaf" in season:
+    options.append("summer fatigue")
+  if any(k.moons == 0 and cat.ID in k.get_parents() for k in living.values()) and cat.gender == "female":
+    options.append("post-kitting exhaustion")
+  name = random.choice(options)
+  severity, low, high = _SURVIVAL_ILLNESSES[name]
+  cases[cat.ID] = {"name": name, "severity": severity,
+                   "remaining": random.randint(low, high), "start": game.clan.age}
+  game.cur_events_list.append(Single_Event(
+    str(cat.name) + " has developed " + name + ".", "health", [cat.ID]))
+
 def moonskip():
   _initialize_closed_clan()
   events_class.one_moon()
@@ -870,6 +937,7 @@ def moonskip():
       "Closed Clan law: " + ", ".join(rejected) + " must remain outside the Clan.",
       "misc"
     ))
+  _survival_health_events()
   _survival_story_events()
   current_patrols.clear()
 
