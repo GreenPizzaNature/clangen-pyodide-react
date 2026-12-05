@@ -298,11 +298,24 @@ function CatEditPage() {
     ];
   }
 
-  function randomizeName() {
-    clangenRunner.getRandomCatName(catID).then((name) => {
-      setPrefix(name.prefix);
-      setSuffix(name.suffix);
-    });
+  const [nameBusy, setNameBusy] = useState(false);
+  const specialSuffix = !hideSpecSuffix && (status === "leader" || status === "kitten" || status === "newborn" || status.includes("apprentice"));
+
+  async function randomizeName(part: "prefix" | "suffix" | "both") {
+    if (nameBusy || !cat) return;
+    setNameBusy(true);
+    try {
+      let name = await clangenRunner.getRandomCatName(catID);
+      for (let i = 0; i < 8 && ((part !== "suffix" && name.prefix === prefix) || (part !== "prefix" && !specialSuffix && name.suffix === suffix)); i++) {
+        name = await clangenRunner.getRandomCatName(catID);
+      }
+      if (part !== "suffix") setPrefix(name.prefix);
+      if (part !== "prefix" && !specialSuffix) setSuffix(name.suffix);
+    } catch {
+      alert("Could not generate a name. Please try again.");
+    } finally {
+      setNameBusy(false);
+    }
   }
 
   function handleSubmit() {
@@ -416,30 +429,21 @@ function CatEditPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <div className="cat-edit-form__row">
-        <div>Name:</div>
-        <input
-          className="cat-edit-form__prefix"
-          type="text"
-          value={prefix}
-          onChange={(e) => setPrefix(e.currentTarget.value)}
-          placeholder=" " // otherwise the spacing shifts on iOS
-        />
-        <input
-          className="cat-edit-form__suffix"
-          type="text"
-          value={suffix}
-          onChange={(e) => setSuffix(e.currentTarget.value)}
-          placeholder=" " // otherwise the spacing shifts on iOS
-        />
-        <button
-          style={{ marginLeft: "0.5em" }}
-          className="icon-button"
-          onClick={randomizeName}
-        >
-          <TbDice3 size={20} />
-        </button>
-      </div>
+      <fieldset>
+        <legend>Name</legend>
+        <div className="cat-edit-form__row" style={{ display: "flex", alignItems: "center", gap: ".5em", flexWrap: "wrap" }}>
+          <label htmlFor="name-prefix">Prefix</label>
+          <input id="name-prefix" type="text" value={prefix} onChange={e => setPrefix(e.currentTarget.value)} disabled={nameBusy} style={{ flex: "1 1 7em", minWidth: 0, font: "inherit" }} />
+          <button type="button" disabled={!cat || nameBusy} onClick={() => randomizeName("prefix")} aria-label="Randomize prefix"><TbDice3 size={20} /> Prefix</button>
+        </div>
+        <div className="cat-edit-form__row" style={{ display: "flex", alignItems: "center", gap: ".5em", flexWrap: "wrap" }}>
+          <label htmlFor="name-suffix">Suffix</label>
+          <input id="name-suffix" type="text" value={suffix} onChange={e => setSuffix(e.currentTarget.value)} disabled={nameBusy} style={{ flex: "1 1 7em", minWidth: 0, font: "inherit" }} />
+          <button type="button" disabled={!cat || nameBusy || specialSuffix} onClick={() => randomizeName("suffix")} aria-label="Randomize suffix"><TbDice3 size={20} /> Suffix</button>
+        </div>
+        <button type="button" disabled={!cat || nameBusy} onClick={() => randomizeName("both")}><TbDice3 size={20} /> {specialSuffix ? "Randomize name (keep role suffix)" : "Randomize full name"}</button>
+        {specialSuffix && <p><small>Special role suffix is preserved.</small></p>}
+      </fieldset>
 
       {cat && cat.dead && (
         <EditAfterlife value={afterlife} setValue={setAfterlife} />
@@ -593,7 +597,7 @@ function CatEditPage() {
       </fieldset>
 
       <div className="submit">
-        <button tabIndex={0} onClick={handleSubmit}>
+        <button tabIndex={0} disabled={!cat || nameBusy} onClick={handleSubmit}>
           Submit
         </button>
       </div>
