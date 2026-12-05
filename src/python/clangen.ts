@@ -9,6 +9,7 @@ import type {
   PatrolType,
   PatrolIntro,
   Relationship,
+  MediationConflict,
   Condition,
   Event,
   Family,
@@ -255,6 +256,10 @@ class Clangen {
   /**
    * Gets cats who can mediate this moon.
    */
+  public async getMediationConflicts(): Promise<MediationConflict[]> {
+    return this._clangenApi.get_mediation_conflicts();
+  }
+
   public async getPossibleMediators(): Promise<Cat[]> {
     return this._clangenApi.get_possible_mediators();
   }

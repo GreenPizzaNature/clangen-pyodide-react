@@ -1067,6 +1067,34 @@ def _mediated_together(cat_id1, cat_id2):
 def get_mediated_pairs():
   return to_js(game.mediated)
 
+def get_mediation_conflicts():
+  # Read existing directional relationships only; do not create relationships
+  # or treat absent relationships as distrust.
+  living = {c.ID:c for c in Cat.all_cats_list if not c.dead and not c.outside and not c.exiled and c.ID in game.clan.clan_cats}
+  pairs = set()
+  for a in living.values():
+    for bid in a.relationships:
+      if bid in living and bid != a.ID:
+        pairs.add(tuple(sorted((a.ID,bid))))
+  def stats(rel):
+    if rel is None:
+      return None
+    return {"dislike":rel.dislike,"jealousy":rel.jealousy,"trust":rel.trust,"comfort":rel.comfortable,"like":rel.platonic_like}
+  def tension(s):
+    if s is None: return 0
+    # Low trust alone is not evidence of a dispute.
+    if s["dislike"] < 20 and s["jealousy"] < 30: return 0
+    return .60*s["dislike"]+.20*s["jealousy"]+.12*(100-s["trust"])+.08*(100-s["comfort"])
+  result=[]
+  for aid,bid in pairs:
+    a,b=living[aid],living[bid]
+    ab,ba=stats(a.relationships.get(bid)),stats(b.relationships.get(aid))
+    scores=[tension(ab),tension(ba)]
+    score=round(.75*max(scores)+.25*min(scores),1)
+    if score<=0: continue
+    result.append({"a":aid,"b":bid,"ab":ab,"ba":ba,"score":score,"done":_mediated_together(aid,bid)})
+  return to_js(sorted(result,key=lambda x:(-x["score"],x["a"],x["b"])),dict_converter=js.Object.fromEntries)
+
 def get_possible_mediators():
   cats = []
   for the_cat in Cat.all_cats_list:

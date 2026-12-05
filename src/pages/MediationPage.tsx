@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Cat } from "../python/types";
+import { Cat, MediationConflict } from "../python/types";
 import { clangenRunner } from "../python/clangenRunner";
 import Select from "../components/generic/Select";
 import { SelectOption } from "../components/generic/Select";
 import Checkbox from "../components/generic/Checkbox";
 import BasePage from "../layout/BasePage";
+import { Link } from "react-router";
 
-import confusedCat from "../assets/images/gen_med_newmed.png";
+
 
 const crumbs = [
   {
@@ -35,6 +36,13 @@ function haveMediated(
 // TODO: switch to reducer
 function MediationPage() {
   const [mediationText, setMediationText] = useState("");
+  const [conflicts,setConflicts]=useState<MediationConflict[]>([]);
+  const [conflictError,setConflictError]=useState("");
+  const [sort,setSort]=useState("priority");
+  const [search,setSearch]=useState("");
+  const [showDone,setShowDone]=useState(false);
+  const [limit,setLimit]=useState(15);
+  const [conflictLoading,setConflictLoading]=useState(true);
 
   const [possibleMediators, setPossibleMediators] = useState<Cat[]>([]);
   const [possibleCats, setPossibleCats] = useState<Cat[]>([]);
@@ -84,14 +92,12 @@ function MediationPage() {
     setMediationText("");
     setScreenState("start");
 
-    clangenRunner.getPossibleMediators().then((m) => setPossibleMediators(m));
-    clangenRunner.getPossibleMediated().then((m) => setPossibleCats(m));
-    clangenRunner.getMediatedPairs().then((m) => setMediatedPairs(m));
+    setConflictLoading(true);setConflictError("");
+    Promise.all([clangenRunner.getPossibleMediators(),clangenRunner.getPossibleMediated(),clangenRunner.getMediatedPairs(),clangenRunner.getMediationConflicts()]).then(([m,c,p,f])=>{setPossibleMediators(m);setPossibleCats(c);setMediatedPairs(p);setConflicts(f);}).catch(e=>{console.error(e);setConflictError("Could not load mediation information. Try refreshing.");}).finally(()=>{setIsFirstLoad(false);setConflictLoading(false);});
   }
 
   useEffect(() => {
     reset();
-    setIsFirstLoad(false);
   }, []);
 
   useEffect(() => {
@@ -114,7 +120,7 @@ function MediationPage() {
         doSabotage,
         allowRomantic,
       )
-      .then((m) => setMediationText(m))
+      .then(async (m) => {setMediationText(m);setConflicts(await clangenRunner.getMediationConflicts());setMediatedPairs(await clangenRunner.getMediatedPairs());setPossibleMediators(await clangenRunner.getPossibleMediators());setScreenState("complete");})
       .catch((exception) => {
         alert(exception);
         reset();
@@ -129,20 +135,6 @@ function MediationPage() {
     );
   }
 
-  if (possibleMediators.length <= 0) {
-    return (
-      <BasePage crumbs={crumbs}>
-        <img style={{ imageRendering: "pixelated" }} src={confusedCat}></img>
-
-        <p>
-          No cats in the Clan can currently mediate. Cats with the “mediator” or
-          "mediator apprentice" role without major injuries or illnesses can
-          mediate once every moon.
-        </p>
-      </BasePage>
-    );
-  }
-
   return (
     <BasePage crumbs={crumbs}>
       <p>
@@ -152,6 +144,45 @@ function MediationPage() {
       </p>
 
       <p>Any particular pair of cats can only be mediated once per moon.</p>
+      {possibleMediators.length===0&&<p>No mediator is available this moon. You can still inspect conflicts.</p>}
+      <section style={{margin:"12px 0",padding:12,border:"1px solid currentColor",borderRadius:8}}>
+        <h2>Conflicts needing mediation</h2>
+        <p>Ranks existing relationships by dislike, jealousy, distrust and discomfort. Both directions are shown separately.</p>
+        {conflictError&&<p role="alert">{conflictError} <button onClick={reset}>Retry</button></p>}
+        <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
+          <label>Sort by <select value={sort} onChange={e=>{setSort(e.target.value);setLimit(15);}}><option value="priority">Conflict priority</option><option value="dislike">Highest dislike</option><option value="mutual">Mutual dislike</option><option value="jealousy">Highest jealousy</option><option value="trust">Lowest trust</option></select></label>
+          <label>Find cat <input value={search} onChange={e=>{setSearch(e.target.value);setLimit(15);}} placeholder="Name"/></label>
+          <label><input type="checkbox" checked={showDone} onChange={e=>setShowDone(e.target.checked)}/> Include already mediated</label>
+        </div>
+        {conflictLoading?<p>Loading conflicts…</p>:(()=>{
+          const names=new Map(possibleCats.map(c=>[c.ID,c.name.display]));
+          const max=(f:MediationConflict,k:"dislike"|"jealousy")=>Math.max(f.ab?.[k]??0,f.ba?.[k]??0);
+          const minTrust=(f:MediationConflict)=>Math.min(f.ab?.trust??100,f.ba?.trust??100);
+          const rows=conflicts.filter(f=>(showDone||!f.done)&&names.has(f.a)&&names.has(f.b)&&[names.get(f.a),names.get(f.b)].some(n=>n?.toLowerCase().includes(search.trim().toLowerCase())));
+          rows.sort((a,b)=>(sort==="dislike"?max(b,"dislike")-max(a,"dislike"):sort==="jealousy"?max(b,"jealousy")-max(a,"jealousy"):sort==="mutual"?Math.min(b.ab?.dislike??0,b.ba?.dislike??0)-Math.min(a.ab?.dislike??0,a.ba?.dislike??0):sort==="trust"?minTrust(a)-minTrust(b):b.score-a.score)||b.score-a.score);
+          const counts=new Map<string,{count:number;total:number;received:number}>();
+          for(const f of conflicts.filter(f=>!f.done)){
+            for(const [id,received] of [[f.a,f.ba?.dislike??0],[f.b,f.ab?.dislike??0]] as [string,number][]){
+              const x=counts.get(id)??{count:0,total:0,received:0};x.count++;x.total+=f.score;x.received+=received;counts.set(id,x);
+            }
+          }
+          const most=[...counts.entries()].sort((a,b)=>b[1].total-a[1].total).slice(0,5);
+          const disliked=[...counts.entries()].sort((a,b)=>b[1].received-a[1].received).filter(x=>x[1].received>0).slice(0,5);
+          return <>
+            <details><summary>Cats with the most conflict</summary>{most.length?most.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.count} unresolved pairs · combined priority {x.total.toFixed(1)}</p>):<p>No unresolved conflicts.</p>}</details>
+            <details><summary>Most disliked cats</summary>{disliked.length?disliked.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.received} total incoming dislike points across unresolved pairs</p>):<p>No recorded dislike in unresolved conflicts.</p>}</details>
+            <p>{rows.length} matching conflicts</p>
+            {!rows.length&&<p>No matching disputes.</p>}
+            {rows.slice(0,limit).map(f=><div key={f.a+":"+f.b} style={{padding:"12px 0",borderBottom:"1px solid currentColor"}}>
+              <b><Link to={`/cats/${f.a}`}>{names.get(f.a)}</Link> &amp; <Link to={`/cats/${f.b}`}>{names.get(f.b)}</Link></b>
+              <div>{f.score>=65?"Severe":f.score>=40?"High":f.score>=20?"Moderate":"Mild"} priority · {f.score}/100{f.done?" · Already mediated":""}</div>
+              {([[f.a,f.b,f.ab],[f.b,f.a,f.ba]] as [string,string,MediationConflict["ab"]][]).map(([a,b,s])=><div key={a} style={{marginTop:6}}><small>{names.get(a)} → {names.get(b)}: {s?`Dislike ${s.dislike}/100 · Jealousy ${s.jealousy}/100 · Trust ${s.trust}/100 · Comfort ${s.comfort}/100`:"No recorded relationship"}</small>{s&&<progress aria-label="Dislike" value={s.dislike} max={100} style={{width:"100%"}}/>}</div>)}
+              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);}}>Select pair for mediation</button>
+            </div>)}
+            {rows.length>limit&&<button onClick={()=>setLimit(x=>x+15)}>Show more conflicts</button>}
+          </>;
+        })()}
+      </section>
 
       <fieldset>
         <legend>Mediator</legend>
@@ -228,7 +259,8 @@ function MediationPage() {
         </div>
       )}
 
-      {screenState === "in-progress" && (
+      {screenState === "in-progress" && <p>Processing mediation…</p>}
+      {screenState === "complete" && (
         <>
           <button tabIndex={0} onClick={reset}>
             Mediate Again

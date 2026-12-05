@@ -98,6 +98,9 @@ type Cat = {
   toggles: Toggles;
 };
 
+type ConflictStats = {dislike:number; jealousy:number; trust:number; comfort:number; like:number};
+type MediationConflict = {a:string; b:string; ab:ConflictStats|null; ba:ConflictStats|null; score:number; done:boolean};
+
 type Relationship = {
   relationshipTypes?: string[];
   cat_to_id: string;
@@ -180,6 +183,7 @@ export type {
   PatrolIntro,
   Pelt,
   Relationship,
+  MediationConflict,
   Condition,
   Event,
   Toggles,
