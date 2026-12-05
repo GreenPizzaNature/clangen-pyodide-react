@@ -199,7 +199,7 @@ def cat_to_dict(cat, depth=1):
     'experience': cat.experience,
     'experienceLevel': cat.experience_level,
     'thought': cat.thought,
-    'canWork': not cat.not_working(),
+    'canWork': _survival_can_work(cat),
     'lives': leader_lives,
     'pelt': {
       'name': cat.pelt.name,
@@ -526,7 +526,7 @@ def get_potentional_adoptive_parents(cat_id):
 def _is_patrollable(the_cat):
   return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
-      ] and not the_cat.outside and not the_cat.not_working()
+      ] and not the_cat.outside and _survival_can_work(the_cat)
 
 def _end_patrol_containing(cat_id):
   for key, patrol in current_patrols.items():
@@ -546,7 +546,7 @@ def get_patrollable_cats():
 def _can_mediate(the_cat):
   return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status in [
             'mediator', 'mediator apprentice'
-          ] and not the_cat.outside and not the_cat.not_working()
+          ] and not the_cat.outside and _survival_can_work(the_cat)
 
 def _mediated_together(cat_id1, cat_id2):
   for pair in game.mediated:
@@ -883,7 +883,17 @@ _SURVIVAL_ILLNESSES = {
   "nest rash": ("minor", 1, 2),
   "summer fatigue": ("major", 1, 2),
   "post-kitting exhaustion": ("major", 1, 2),
+  "ear infection": ("major", 1, 3),
+  "sore paws": ("minor", 1, 2),
+  "heat exhaustion": ("major", 1, 2),
+  "winter joint flare": ("major", 1, 3),
+  "weaning sickness": ("major", 1, 2),
+  "eye irritation": ("minor", 1, 2),
 }
+
+def _survival_can_work(cat):
+  case = clangensim_data.get("survival_illnesses", {}).get(cat.ID)
+  return not cat.not_working() and not (case and case["severity"] != "minor")
 
 def _survival_health_events():
   if game.clan.game_mode == "classic":
@@ -897,6 +907,10 @@ def _survival_health_events():
       del cases[cat_id]
       continue
     case["remaining"] -= 1
+    if case["remaining"] > 0 and case["severity"] == "major":
+      game.cur_events_list.append(Single_Event(
+        str(living[cat_id].name) + " is still resting with " + case["name"] + ".",
+        "health", [cat_id]))
     if case["remaining"] <= 0:
       game.cur_events_list.append(Single_Event(
         str(living[cat_id].name) + " has recovered from " + case["name"] + ".",
@@ -910,15 +924,21 @@ def _survival_health_events():
     return
   cat = random.choice(candidates)
   season = str(game.clan.current_season).lower()
-  options = ["dust cough", "prey sickness", "nest rash"]
+  options = ["dust cough", "prey sickness", "nest rash", "ear infection", "eye irritation"]
+  if cat.moons >= 6:
+    options.append("sore paws")
+  if 1 <= cat.moons <= 3:
+    options.append("weaning sickness")
   if cat.moons < 6:
     options.append("nursery fever")
   if cat.moons >= 100:
     options.append("aching joints")
   if "bare" in season:
     options.append("chill fever")
+    if cat.moons >= 100:
+      options.append("winter joint flare")
   if "greenleaf" in season:
-    options.append("summer fatigue")
+    options.extend(["summer fatigue", "heat exhaustion"])
   if any(k.moons == 0 and cat.ID in k.get_parents() for k in living.values()) and cat.gender == "female":
     options.append("post-kitting exhaustion")
   name = random.choice(options)
