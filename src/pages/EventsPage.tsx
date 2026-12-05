@@ -100,19 +100,30 @@ function EventsPage() {
             <button className="events-group-toggle" aria-expanded={isOpen} onClick={() => { if (search.trim()) setSearch(""); setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
               {isOpen ? "▾" : "▸"} {group} ({items.length})
             </button>
-            {isOpen && <ul className="row-list">{items.map((event, i) => (
-              <li className="event-display" key={i}>
+            {isOpen && (() => {
+              const renderEvent=(event:Event,i:number)=><li className="event-display" key={i}>
                 <div className="event-display__text">{formatText(event.text)}</div>
                 <div className="event-display__cats">
-                  {event.cats_involved.filter(id => !!cats[id]).map((id, j) => (
-                    <Link tabIndex={0} key={id + "_" + j} to={`/cats/${id}`} title={cats[id].name.display}>
-                      <CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]} />
-                      {cats[id].name.display}
-                    </Link>
-                  ))}
+                  {Array.from(new Set(event.cats_involved)).filter(id=>!!cats[id]).map(id=><Link tabIndex={0} key={id} to={`/cats/${id}`} title={cats[id].name.display}><CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]}/>{cats[id].name.display}</Link>)}
                 </div>
-              </li>
-            ))}</ul>}
+              </li>;
+              if(group!=="Relationships & romance")return <ul className="row-list">{items.map(renderEvent)}</ul>;
+              const pairs=new Map<string,{ids:string[];events:Event[]}>();
+              for(const event of items){
+                const ids=Array.from(new Set(event.cats_involved)).sort();
+                const key=JSON.stringify(ids);
+                if(!pairs.has(key))pairs.set(key,{ids,events:[]});
+                pairs.get(key)!.events.push(event);
+              }
+              const title=(ids:string[])=>ids.length?ids.map(id=>cats[id]?.name.display??`Cat #${id}`).sort((a,b)=>a.localeCompare(b)).join(" & "):"Unspecified cats";
+              return <div style={{padding:"0 4px"}}>
+                <p><small>Grouped by cat pair or group. Older events may still show qualitative effects because exact changes were not saved.</small></p>
+                {[...pairs.entries()].sort((a,b)=>title(a[1].ids).localeCompare(title(b[1].ids))).map(([key,pair])=><details key={key} open={!!search.trim()||undefined} style={{margin:"8px 0",border:"1px solid currentColor",borderRadius:6,padding:8}}>
+                  <summary>{title(pair.ids)} ({pair.events.length})</summary>
+                  <ul className="row-list">{pair.events.map(renderEvent)}</ul>
+                </details>)}
+              </div>;
+            })()}
           </section>;
         })}
         {!visible.length && <p>{eventsQuery.isLoading ? "Loading events..." : "No matching events."}</p>}

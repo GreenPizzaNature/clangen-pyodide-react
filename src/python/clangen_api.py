@@ -2631,6 +2631,79 @@ def moonskip():
   _war_capture_event()
   current_patrols.clear()
 
+
+# Capture actual bounded changes from native interaction handlers, not guessed
+# amounts from the low/medium/high description. Store in event text so native
+# event serialization preserves the information across reloads.
+from scripts.cat_relations.relationship import Relationship as _EventRelationship
+from scripts.events_module.relationship.romantic_events import Romantic_Events as _EventRomance
+from scripts.events_module.relationship.group_events import GroupEvents as _EventGroup
+import re as _event_re
+_EVENT_STATS=("romantic_love","platonic_like","dislike","admiration","comfortable","jealousy","trust")
+_EVENT_LABELS={"romantic_love":"romantic love","platonic_like":"platonic like","comfortable":"comfort"}
+_EVENT_EFFECT_RE=_event_re.compile(r"\s*\((?:(?:low|medium|high) )?(?:positive|negative|neutral) effect\)\s*$",_event_re.I)
+def _event_rel_snapshot(cats):
+  ids={c.ID for c in cats if c is not None}
+  return {(c.ID,tid):tuple(getattr(rel,k) for k in _EVENT_STATS)
+    for c in cats if c is not None for tid,rel in c.relationships.items() if tid in ids and tid!=c.ID}
+def _event_exact_effects(start,before,cats):
+  after=_event_rel_snapshot(cats)
+  for event in game.cur_events_list[start:]:
+    if "relation" not in event.types or not _EVENT_EFFECT_RE.search(event.text):
+      continue
+    ids=set(event.cats_involved)
+    parts=[]
+    unknown=False
+    for (aid,bid),values in sorted(after.items()):
+      if aid not in ids or bid not in ids:continue
+      if (aid,bid) not in before:
+        unknown=True
+        continue
+      diffs=[f"{new-old:+d} {_EVENT_LABELS.get(k,k)}" for k,old,new in zip(_EVENT_STATS,before[(aid,bid)],values) if new!=old]
+      if diffs:
+        a,b=Cat.all_cats.get(aid),Cat.all_cats.get(bid)
+        if a and b:parts.append(f"{a.name} → {b.name}: "+", ".join(diffs))
+    if unknown:parts.append("new relationship: starting values not recorded")
+    suffix=" ("+"; ".join(parts)+")" if parts else " (no stat changes)"
+    old_text=event.text
+    event.text=_EVENT_EFFECT_RE.sub("",old_text)+suffix
+    # Update the corresponding recent relationship log entries as well.
+    for aid,bid in after:
+      if aid not in ids or bid not in ids:continue
+      cat=Cat.all_cats.get(aid)
+      rel=cat.relationships.get(bid) if cat else None
+      if rel:
+        for i in range(max(0,len(rel.log)-3),len(rel.log)):
+          if rel.log[i].startswith(old_text+" - "):
+            rel.log[i]=event.text+rel.log[i][len(old_text):]
+_original_event_interaction=_EventRelationship.start_interaction
+def _exact_single_interaction(self):
+  cats=[self.cat_from,self.cat_to]
+  before=_event_rel_snapshot(cats)
+  start=len(game.cur_events_list)
+  result=_original_event_interaction(self)
+  _event_exact_effects(start,before,cats)
+  return result
+_EventRelationship.start_interaction=_exact_single_interaction
+_original_event_romance=_EventRomance.start_interaction
+def _exact_romantic_interaction(cat_from,cat_to):
+  cats=[cat_from,cat_to]
+  before=_event_rel_snapshot(cats)
+  start=len(game.cur_events_list)
+  result=_original_event_romance(cat_from,cat_to)
+  _event_exact_effects(start,before,cats)
+  return result
+_EventRomance.start_interaction=staticmethod(_exact_romantic_interaction)
+_original_event_group=_EventGroup.start_interaction
+def _exact_group_interaction(cat,interact_cats):
+  cats=list({c.ID:c for c in [cat]+list(interact_cats) if c is not None}.values())
+  before=_event_rel_snapshot(cats)
+  start=len(game.cur_events_list)
+  result=_original_event_group(cat,interact_cats)
+  _event_exact_effects(start,before,cats)
+  return result
+_EventGroup.start_interaction=staticmethod(_exact_group_interaction)
+
 def get_events():
   return to_js([vars(event) for event in game.cur_events_list], dict_converter=js.Object.fromEntries)
 
