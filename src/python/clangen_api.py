@@ -514,6 +514,117 @@ Pregnancy_Events.handle_one_moon_pregnant=staticmethod(_medical_midpregnancy)
 Pregnancy_Events.handle_two_moon_pregnant=staticmethod(_medical_birth)
 
 
+
+# Independent learned skills and stable, partly inherited aptitudes.
+_SKILL_NAMES=("hunting","combat","herbs","healing","tracking","stealth","agility","endurance","teaching","leadership","diplomacy","kit care")
+_SKILL_APTITUDES=(("struggles",.55),("slow learner",.8),("average",1.0),("gifted",1.4),("prodigy",1.8))
+_SKILL_ROLE={
+  "warrior":("hunting","combat","tracking","stealth","agility","endurance"),
+  "apprentice":("hunting","combat","tracking","stealth","agility","endurance"),
+  "medicine cat":("herbs","healing","tracking","teaching"),
+  "medicine cat apprentice":("herbs","healing","tracking"),
+  "mediator":("diplomacy","teaching","leadership"),
+  "mediator apprentice":("diplomacy","teaching"),
+  "leader":("leadership","diplomacy","combat","hunting"),
+  "deputy":("leadership","teaching","combat","hunting"),
+  "elder":("teaching","kit care"),
+}
+def _special_skill_record(cat, visiting=None):
+  import hashlib
+  records=clangensim_data.setdefault("specialized_skills_v1",{})
+  cid=str(cat.ID)
+  if cid in records: return records[cid]
+  visiting=set() if visiting is None else set(visiting)
+  visiting.add(cid)
+  rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cid+":specialized-v1").encode()).hexdigest()[:16],16))
+  parents=[Cat.all_cats.get(p) for p in (cat.parent1,cat.parent2) if p and p not in visiting]
+  parents=[p for p in parents if p and p.ID!=cat.ID]
+  aptitude={}
+  for skill in _SKILL_NAMES:
+    tier=rng.choices(range(5),weights=(5,20,50,20,5))[0]
+    if parents and rng.random()<.30:
+      tier=_special_skill_record(rng.choice(parents),visiting)["aptitude"][skill]
+    aptitude[skill]=tier
+  # Initial levels represent approximate prior training, not inherited skill.
+  # Only the initial snapshot is age-derived; all later progress is earned.
+  roles=_SKILL_ROLE.get(cat.status,())
+  points={}
+  for skill in _SKILL_NAMES:
+    if cat.moons<6: value=0
+    elif skill in roles:
+      value=min(65,max(0,(cat.moons-6)*.65)*_SKILL_APTITUDES[aptitude[skill]][1]+rng.randint(0,3))
+    else:
+      value=min(20,max(0,(cat.moons-6)*.12)+rng.randint(0,2))
+    points[skill]=round(value,2)
+  # Choose a role-relevant specialization, weighted by aptitude.
+  focus=rng.choices(roles,weights=[_SKILL_APTITUDES[aptitude[s]][1]**3 for s in roles])[0] if roles else None
+  rec={"aptitude":aptitude,"points":points,"focus":focus,"lastRole":cat.status}
+  records[cid]=rec
+  return rec
+
+def _special_skill_focus(cat,rec):
+  roles=_SKILL_ROLE.get(cat.status,())
+  if rec["focus"] not in roles:
+    rec["focus"]=max(roles,key=lambda s:(rec["aptitude"][s],rec["points"][s])) if roles else None
+  rec["lastRole"]=cat.status
+  return rec["focus"]
+
+def _special_skill_gain(cat,skill,base,mentor=None):
+  if not _survival_active(cat) or cat.moons<6 or cat.not_working(): return 0
+  rec=_special_skill_record(cat)
+  focus=_special_skill_focus(cat,rec)
+  before=rec["points"][skill]
+  gain=base*_SKILL_APTITUDES[rec["aptitude"][skill]][1]
+  gain*=1.25 if focus==skill else 1
+  gain*=max(.25,1-before/120)
+  gain*=_survival_trait_factor(cat,"practice")
+  if cat.status in _SURVIVAL_APPRENTICES:
+    gain*=_survival_learning(cat)[1]
+    if _survival_active(mentor) and not mentor.not_working():
+      mr=_special_skill_record(mentor)
+      gain*=1+min(.30,mr["points"][skill]/250)
+      gain*=_survival_trait_factor(mentor,"teaching")
+  rec["points"][skill]=round(min(100,before+gain),2)
+  return round(rec["points"][skill]-before,2)
+
+def _special_skill_tick():
+  for cat in list(Cat.all_cats.values()):
+    if not _survival_active(cat) or cat.ID not in game.clan.clan_cats: continue
+    rec=_special_skill_record(cat)
+    if cat.moons<6 or cat.not_working(): continue
+    focus=_special_skill_focus(cat,rec)
+    roles=_SKILL_ROLE.get(cat.status,())
+    mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
+    for skill in roles:
+      _special_skill_gain(cat,skill,1.8 if skill==focus else .85,mentor)
+    if cat.apprentice:
+      _special_skill_gain(cat,"teaching",1.5)
+    if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
+      _special_skill_gain(cat,"kit care",1.5)
+
+def _special_skill_display(cat):
+  rec=_special_skill_record(cat)
+  return [{"name":s,"level":round(rec["points"][s],1),"aptitude":_SKILL_APTITUDES[rec["aptitude"][s]][0],"multiplier":_SKILL_APTITUDES[rec["aptitude"][s]][1],"specialty":s==rec["focus"]} for s in _SKILL_NAMES]
+
+_SPECIAL_PATROL_SKILLS={"hunting":("hunting","stealth","tracking"),"border":("combat","tracking","endurance"),"training":("combat","agility","endurance"),"med":("herbs","healing","tracking")}
+_original_special_patrol_success=Patrol.calculate_success
+def _special_patrol_success(self,success_outcome,fail_outcome):
+  skills=_SPECIAL_PATROL_SKILLS.get(getattr(self,"survival_skill_type",""),())
+  active=[c for c in self.patrol_cats if _survival_active(c)]
+  if not skills or not active:
+    return _original_special_patrol_success(self,success_outcome,fail_outcome)
+  # Up to +10 on the native 120-point roll; preserve native traits and skills.
+  average=sum(sum(_special_skill_record(c)["points"][s] for s in skills)/len(skills) for c in active)/len(active)
+  old=self.patrol_event.chance_of_success
+  try:
+    self.patrol_event.chance_of_success=old+round(average/10)
+    outcome,success=_original_special_patrol_success(self,success_outcome,fail_outcome)
+    self.survival_skill_success=success
+    return outcome,success
+  finally:
+    self.patrol_event.chance_of_success=old
+Patrol.calculate_success=_special_patrol_success
+
 def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
     return None
@@ -586,6 +697,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'dead': cat.dead,
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
+    'specializedSkills': _special_skill_display(cat) if depth > 0 and not preview else [],
     'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
     'mentor': mentor,
     'apprentices': apprentices,
@@ -1963,7 +2075,8 @@ def _survival_goal_progress(cat):
   if goal == "train three apprentices": return f"{min(3, len(cat.former_apprentices))}/3 former apprentices"
   if goal == "master a skill":
     skill = getattr(cat.skills, "primary", None)
-    return f"{skill.points if skill else 0} skill points (target 100)"
+    best=max([skill.points if skill else 0]+list(_special_skill_record(cat)["points"].values()))
+    return f"{best:.1f} skill points (target 100)"
   if goal == "find true love": return "has a mate" if cat.mate else "seeking a bond"
   if goal == "become respected": return "building admiration"
   if goal == "protect the Clan": return f"{min(5, _survival_rep_record(cat).get('protective', 0))}/5 protective acts"
@@ -1992,7 +2105,7 @@ def _survival_ambition_events():
       (goal == "become deputy" and cat.status in ("deputy", "leader")) or
       (goal == "raise a large family" and len(cat.get_children()) >= 5) or
       (goal == "train three apprentices" and len(cat.former_apprentices) >= 3) or
-      (goal == "master a skill" and skill and skill.points >= 100) or
+      (goal == "master a skill" and ((skill and skill.points >= 100) or max(_special_skill_record(cat)["points"].values())>=100)) or
       (goal == "find true love" and any("soulmate" in _survival_relationship_types(cat, cat.relationships[tid]) for tid in cat.mate if tid in cat.relationships and _survival_active(cat.relationships[tid].cat_to))) or
       (goal == "become respected" and "respected" in _survival_reputation_labels(cat)) or
       (goal == "protect the Clan" and rep.get("protective", 0) >= 5) or
@@ -2256,6 +2369,7 @@ def moonskip():
   _survival_social_events()
   _survival_role_events()
   _survival_mate_formation()
+  _special_skill_tick()
   _survival_ambition_events()
   _medical_tick()
   _rival_tick()
@@ -2275,6 +2389,7 @@ def start_patrol(patrol_members, patrol_type):
 
   id = str(uuid.uuid4())
   current_patrols[id] = Patrol()
+  current_patrols[id].survival_skill_type = patrol_type
 
   p = {
     "text": current_patrols[id].setup_patrol(patrol_members_obj, patrol_type),
@@ -2286,7 +2401,14 @@ def start_patrol(patrol_members, patrol_type):
 
 def finish_patrol(id, action):
   _initialize_closed_clan()
-  outcome = current_patrols.pop(id).proceed_patrol(action)
+  patrol = current_patrols.pop(id)
+  outcome = patrol.proceed_patrol(action)
+  if action != "decline":
+    skills = _SPECIAL_PATROL_SKILLS.get(getattr(patrol,"survival_skill_type",""),())
+    for cat in patrol.patrol_cats:
+      mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
+      for i,skill in enumerate(skills):
+        _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5),mentor)
   arrivals = _review_newcomers()
   if arrivals:
     outcome = list(outcome)
@@ -2300,6 +2422,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
     raise CatCantWork
   game.mediated.append([mediated1, mediated2])
   game.patrolled.append(mediator)
+  _special_skill_gain(Cat.all_cats[mediator],"diplomacy",2.5)
   return Cat.mediate_relationship(Cat.all_cats[mediator], 
     Cat.all_cats[mediated1], Cat.all_cats[mediated2],
     allow_romantic=allow_romantic,

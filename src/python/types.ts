@@ -67,6 +67,7 @@ type Cat = {
   pronouns: string;
   trait: string;
   skillString: string;
+  specializedSkills?: {name: string; level: number; aptitude: string; multiplier: number; specialty: boolean}[];
   status: string;
   pelt: Pelt;
   age: string;
