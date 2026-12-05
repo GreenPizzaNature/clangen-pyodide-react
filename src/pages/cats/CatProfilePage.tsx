@@ -35,24 +35,15 @@ function CatProfilePage() {
   const catID = params.id as string;
 
   useEffect(() => {
-    clangenRunner.getCat(catID).then((c) => {
-      setCat(c);
-
-      // have to set this here bc otherwise ceremonies appear w/ next/prev cat button
-      setCeremony(undefined);
-      if (c) {
-        document.title = `${c.name.display} | ClanGen Simulator`;
-        if (!c.dead && c.status === "leader") {
-          clangenRunner.getLeaderCeremony().then((cere) => setCeremony(cere));
-        }
-      }
-    });
-
-    clangenRunner.getRelationships(catID).then((r) => setRelationships(r));
-    clangenRunner.getConditions(catID).then((c) => setConditions(c));
-    clangenRunner.getPrevAndNextCats(catID).then((c) => setNeighbourCats(c));
-    clangenRunner.getCatNotes(catID).then((n) => setNotes(n));
-    clangenRunner.getFamily(catID).then((f) => setFamily(f));
+    let current=true;
+    setCat(undefined);setRelationships(undefined);setConditions(undefined);setFamily(undefined);setNotes(undefined);setCeremony(undefined);setNeighbourCats(["-1","-1"]);
+    clangenRunner.getCat(catID).then(c=>{if(!current)return;setCat(c);if(c){document.title=`${c.name.display} | ClanGen Simulator`;if(!c.dead&&c.status==="leader")clangenRunner.getLeaderCeremony().then(v=>{if(current)setCeremony(v);}).catch(console.error);}}).catch(console.error);
+    clangenRunner.getRelationships(catID).then(v=>{if(current)setRelationships(v);}).catch(console.error);
+    clangenRunner.getConditions(catID).then(v=>{if(current)setConditions(v);}).catch(console.error);
+    clangenRunner.getPrevAndNextCats(catID).then(v=>{if(current)setNeighbourCats(v);}).catch(console.error);
+    clangenRunner.getCatNotes(catID).then(v=>{if(current)setNotes(v);}).catch(console.error);
+    clangenRunner.getFamily(catID).then(v=>{if(current)setFamily(v);}).catch(console.error);
+    return ()=>{current=false;};
   }, [catID]);
 
   let crumbs = undefined;
@@ -174,6 +165,20 @@ function CatProfilePage() {
           {cat.specializedSkills.map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.specialty ? " — specialty" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
         </div>
       </details></div>}
+          {cat.development && <div><details key={catID+"-development"}>
+            <summary>Life &amp; personality</summary>
+            <div className="details-content">
+              <h4>Emotions</h4>
+              {Object.entries(cat.development.emotions).map(([k,v])=><div key={k}>{k}: {v}/100<progress value={v} max={100} aria-label={k} style={{width:"100%"}}/></div>)}
+              <h4>Work preferences &amp; career</h4>
+              <p>Enjoys: {cat.development.enjoys} · Dislikes: {cat.development.dislikes}</p>
+              <p>Career ambition: {cat.development.career??"not yet chosen"}{cat.development.career&&(" · "+(cat.development.careerAchieved?"achieved":cat.development.careerProgress+"/85"))}</p>
+              <h4>Parenting</h4><p>Parenting style: {cat.development.parenting}</p>
+              <p>Upbringing: {cat.development.upbringing.support} supportive, {cat.development.upbringing.pressure} pressured, {cat.development.upbringing.neglect} neglected parent-moons</p>
+              <h4>Fears</h4>{Object.keys(cat.development.fears).length?Object.entries(cat.development.fears).map(([k,v])=><p key={k}>{k}: {v}/100</p>):<p>No recorded fears.</p>}
+            </div></details></div>}
+          {cat.development && <div><details key={catID+"-memories"}><summary>Personal memories ({cat.development.memories.length})</summary><div className="details-content">{!cat.development.memories.length&&<p>No recorded memories yet.</p>}{[...cat.development.memories].reverse().map((m,i)=><p key={i}>Moon {m.moon} · Age {m.age}: {m.text} ({m.kind})</p>)}</div></details></div>}
+          {cat.development?.assessmentDetails && <div><details key={catID+"-assessment"}><summary>Apprentice assessment</summary><div className="details-content"><p>{cat.development.assessmentDetails.ready?"Skill requirements met":"Still training"} · Minimum age 10 moons; native experience requirements also apply.</p>{cat.development.assessmentDetails.requirements.map(s=><p key={s.name}>{s.name}: {s.level}/{s.required} — {s.level>=s.required?"Met":"Needs practice"}</p>)}{cat.development.assessmentDetails.last&&<p>Last assessment: {cat.development.assessmentDetails.last.result} (Moon {cat.development.assessmentDetails.last.moon})</p>}</div></details></div>}
           <div>
             <details>
               <summary>Relationships</summary>

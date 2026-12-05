@@ -592,6 +592,7 @@ def _special_skill_gain(cat,skill,base,mentor=None):
   gain*=1.25 if focus==skill else 1
   gain*=max(.25,1-before/120)
   gain*=_survival_trait_factor(cat,"practice")
+  gain*=_development_skill_factor(cat,skill)
   if cat.status in _SURVIVAL_APPRENTICES:
     gain*=_survival_learning(cat)[1]
     if _survival_active(mentor) and not mentor.not_working():
@@ -640,6 +641,187 @@ def _special_patrol_success(self,success_outcome,fail_outcome):
     self.patrol_event.chance_of_success=old
 Patrol.calculate_success=_special_patrol_success
 
+
+# Persistent life development; memories come from actual state transitions.
+_DEV_ASSESSMENTS={
+ "apprentice":{"hunting":25,"combat":25,"tracking":15,"endurance":15},
+ "medicine cat apprentice":{"herbs":25,"healing":25,"tracking":15},
+ "mediator apprentice":{"diplomacy":25,"teaching":15},
+}
+_DEV_PARENT_STYLES=("nurturing","protective","strict","neglectful","permissive","demanding","overprotective","encouraging")
+def _development_record(cat):
+  import hashlib
+  records=clangensim_data.setdefault("cat_development_v1",{})
+  if cat.ID in records: return records[cat.ID]
+  rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cat.ID+":development-v1").encode()).hexdigest()[:16],16))
+  trait=_survival_trait_label(cat)
+  weights=[1]*8
+  for style in {"loving":("nurturing","protective"),"compassionate":("nurturing","encouraging"),"cruel":("neglectful","demanding"),"strict":("strict","demanding"),"protective":("protective","overprotective"),"playful":("permissive","encouraging"),"responsible":("nurturing","strict")}.get(trait,()):
+    weights[_DEV_PARENT_STYLES.index(style)]=5
+  skill=_special_skill_record(cat)
+  liked=rng.choices(_SKILL_NAMES,weights=[1+skill["aptitude"][s]*.35 for s in _SKILL_NAMES])[0]
+  disliked=rng.choice([s for s in _SKILL_NAMES if s!=liked])
+  rec={"emotions":{"happiness":rng.randint(45,75),"stress":rng.randint(10,35),"grief":0,"confidence":rng.randint(30,65),"loneliness":rng.randint(10,35),"loyalty":rng.randint(55,85),"fear":0},
+    "memories":[],"fears":{},"parenting":rng.choices(_DEV_PARENT_STYLES,weights=weights)[0],
+    "enjoys":liked,"dislikes":disliked,"career":None,"careerAchieved":False,"assessment":None,"lastEvolution":game.clan.age,
+    "upbringing":{"support":0,"pressure":0,"neglect":0}}
+  records[cat.ID]=rec
+  return rec
+
+def _dev_emotion(rec,**changes):
+  for key,value in changes.items():
+    rec["emotions"][key]=max(0,min(100,rec["emotions"][key]+value))
+
+def _dev_memory(cat,text,kind="neutral"):
+  rec=_development_record(cat)
+  rec["memories"].append({"moon":game.clan.age,"age":cat.moons,"text":text,"kind":kind})
+  rec["memories"]=rec["memories"][-120:]
+
+def _dev_fear(cat,kind,amount):
+  rec=_development_record(cat)
+  rec["fears"][kind]=min(100,rec["fears"].get(kind,0)+amount)
+  _dev_emotion(rec,fear=amount//2,stress=amount//3)
+
+def _development_snapshot(cat):
+  return {"name":str(cat.name),"rank":cat.status,"dead":cat.dead,"outside":cat.outside,
+    "mates":list(cat.mate),"kids":list(cat.get_children()),"mentor":cat.mentor,
+    "conditions":list(cat.injuries)+list(cat.illnesses)+list(cat.permanent_condition),
+    "trait":_survival_trait_label(cat)}
+_dev_before={}
+def _development_before_moon():
+  global _dev_before
+  _dev_before={}
+  for cat in list(Cat.all_cats.values()):
+    if cat.ID not in game.clan.clan_cats or cat.dead: continue
+    if _survival_active(cat):
+      _development_record(cat)
+    _dev_before[cat.ID]=_development_snapshot(cat)
+
+def _dev_assessment(cat):
+  req=_DEV_ASSESSMENTS.get(cat.status)
+  if not req:return None
+  points=_special_skill_record(cat)["points"]
+  rec=_development_record(cat)
+  return {"requirements":[{"name":s,"level":round(points[s],1),"required":n} for s,n in req.items()],
+    "ready":cat.moons>=10 and all(points[s]>=n for s,n in req.items()),
+    "last":rec.get("assessment")}
+
+def _dev_career(cat,rec):
+  if cat.moons<6:return
+  roles=_SKILL_ROLE.get(cat.status,())
+  if rec["career"] is None and roles:
+    skill=_special_skill_record(cat)
+    rec["career"]=max(roles,key=lambda s:skill["aptitude"][s]+(2 if s==rec["enjoys"] else 0))
+  target=rec["career"]
+  if target and not rec["careerAchieved"] and _special_skill_record(cat)["points"][target]>=85:
+    rec["careerAchieved"]=True
+    _dev_memory(cat,f"Achieved career ambition: excel at {target}.","positive")
+    _dev_emotion(rec,happiness=12,confidence=10)
+    game.cur_events_list.append(Single_Event(f"{cat.name} has achieved their career ambition in {target}.","misc",[cat.ID]))
+
+def _development_after_moon():
+  from scripts.cat.personality import Personality
+  living=[c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats]
+  dead_now={cid for cid,old in _dev_before.items() if not old["dead"] and Cat.all_cats.get(cid) and Cat.all_cats[cid].dead}
+  for cat in living:
+    rec=_development_record(cat)
+    old=_dev_before.get(cat.ID)
+    # Gentle recovery toward baseline; serious events can outweigh it.
+    for k,base in (("happiness",60),("stress",20),("confidence",50),("loneliness",20),("loyalty",70),("fear",0),("grief",0)):
+      cur=rec["emotions"][k]
+      rec["emotions"][k]=cur+max(-2,min(2,base-cur))
+    if old is None and cat.moons<=1:
+      _dev_memory(cat,"Born into the Clan.","positive")
+    if old:
+      if old["rank"]!=cat.status:
+        _dev_memory(cat,f"Became {cat.status} as {cat.name}.","positive")
+        _dev_emotion(rec,happiness=8,confidence=9)
+      for mid in set(cat.mate)-set(old["mates"]):
+        mate=Cat.all_cats.get(mid)
+        if mate:
+          _dev_memory(cat,f"Became mates with {mate.name}.","positive")
+          _dev_emotion(rec,happiness=10,loneliness=-10)
+      for mid in set(old["mates"])-set(cat.mate)-dead_now:
+        _dev_memory(cat,f"Relationship with {_dev_before.get(mid,{}).get('name','a former mate')} ended.","negative")
+        _dev_emotion(rec,grief=8,stress=8,happiness=-7)
+      newkids=set(cat.get_children())-set(old["kids"])
+      if newkids:
+        _dev_memory(cat,f"Welcomed {len(newkids)} new kits into the family.","positive")
+        _dev_emotion(rec,happiness=8,confidence=4)
+      if old["mentor"]!=cat.mentor and cat.mentor and Cat.all_cats.get(cat.mentor):
+        _dev_memory(cat,f"Began training with {Cat.all_cats[cat.mentor].name}.","neutral")
+      for condition in set(list(cat.injuries)+list(cat.illnesses)+list(cat.permanent_condition))-set(old["conditions"]):
+        _dev_memory(cat,f"Developed {condition}.","negative")
+        _dev_emotion(rec,stress=5,happiness=-3)
+        if condition in ("broken bone","broken pelvis","broken ribs","mangled leg","concussion","head damage","severe burn","snake bite","water in their lungs","miscarriage"):
+          fear={"severe burn":"fire","snake bite":"snakes","water in their lungs":"deep water","miscarriage":"pregnancy complications"}.get(condition,"serious injury")
+          _dev_fear(cat,fear,25)
+      close=set(old["mates"]+old["kids"]+[p for p in (cat.parent1,cat.parent2,old["mentor"]) if p])
+      for cid in dead_now:
+        rel=cat.relationships.get(cid)
+        if cid in close or (rel and rel.platonic_like>=75):
+          _dev_memory(cat,f"Lost {_dev_before[cid]['name']}.","negative")
+          _dev_emotion(rec,grief=24,happiness=-12,stress=10,loneliness=8)
+      if old["trait"]!=_survival_trait_label(cat):
+        _dev_memory(cat,f"Personality changed from {old['trait']} to {_survival_trait_label(cat)}.","neutral")
+    if cat.not_working():_dev_emotion(rec,stress=3,happiness=-2)
+    hostile=sum(1 for r in cat.relationships.values() if _survival_active(r.cat_to) and r.dislike>=60)
+    if hostile:_dev_emotion(rec,stress=min(6,hostile*2),loyalty=-min(3,hostile))
+    if cat.moons<6:
+      parents=[Cat.all_cats.get(p) for p in list(cat.get_parents())+list(cat.adoptive_parents)]
+      parents={p.ID:p for p in parents if _survival_active(p)}
+      for parent in parents.values():
+        style=_development_record(parent)["parenting"]
+        if style in ("nurturing","encouraging","protective","permissive"):
+          rec["upbringing"]["support"]+=1
+          _dev_emotion(rec,happiness=3,confidence=2,stress=-2)
+          _survival_change_relation(cat,parent,{"trust":2,"comfortable":2})
+        elif style in ("strict","demanding","overprotective"):
+          rec["upbringing"]["pressure"]+=1
+          _dev_emotion(rec,stress=3,confidence=-1)
+        else:
+          rec["upbringing"]["neglect"]+=1
+          _dev_emotion(rec,loneliness=4,confidence=-2)
+    elif cat.moons>=6 and cat.moons<15 and not rec.get("upbringingApplied"):
+      rec["upbringingApplied"]=True
+      up=rec["upbringing"]
+      # Bounded facet change; let engine choose a valid matching trait.
+      if sum(up.values())>=3:
+        p=cat.personality
+        p.stability=max(0,min(16,p.stability+(2 if up["support"]>=up["pressure"]+up["neglect"] else -2)))
+        p.sociability=max(0,min(16,p.sociability+(1 if up["support"]>up["neglect"] else -1)))
+        if not p.is_trait_valid():p.choose_trait()
+        _dev_memory(cat,"Early upbringing influenced their developing personality.","neutral")
+    if cat.moons>=15 and game.clan.age-rec["lastEvolution"]>=12 and random.random()<.035:
+      e=rec["emotions"]
+      if e["stress"]>=65 or e["grief"]>=65 or e["confidence"]>=80:
+        before=_survival_trait_label(cat)
+        p=cat.personality
+        p.stability=max(0,min(16,p.stability+(-2 if max(e["stress"],e["grief"])>=65 else 2)))
+        if not p.is_trait_valid():p.choose_trait()
+        rec["lastEvolution"]=game.clan.age
+        after=_survival_trait_label(cat)
+        if before!=after:
+          _dev_memory(cat,f"Life experiences changed their personality from {before} to {after}.","neutral")
+          game.cur_events_list.append(Single_Event(f"{cat.name}'s experiences have changed their personality to {after}.","misc",[cat.ID]))
+    for fear in list(rec["fears"]):
+      rec["fears"][fear]=max(0,rec["fears"][fear]-(2 if rec["emotions"]["stress"]<40 else 1))
+      if rec["fears"][fear]==0:del rec["fears"][fear]
+    _dev_career(cat,rec)
+
+def _development_skill_factor(cat,skill):
+  rec=_development_record(cat)
+  e=rec["emotions"]
+  factor=(1.15 if skill==rec["enjoys"] else .85 if skill==rec["dislikes"] else 1)
+  factor*=.85 if e["stress"]>=70 else 1.08 if e["confidence"]>=75 else 1
+  if rec["career"]==skill and not rec["careerAchieved"]:factor*=1.12
+  return factor
+
+def _development_display(cat):
+  rec=_development_record(cat)
+  return dict(rec,assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
+
+
 def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
     return None
@@ -656,6 +838,8 @@ def cat_to_dict(cat, depth=1, preview=False):
     backstory = 'Clanborn'
 
   preview = preview or game.clan is None
+  if not cat.inheritance:
+    cat.create_inheritance_new_cat()
   if "leader" in cat.status and not cat.dead and not preview:
     leader_lives = game.clan.leader_lives
   else:
@@ -713,6 +897,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
     'specializedSkills': _special_skill_display(cat) if depth > 0 and not preview else [],
+    'development': _development_display(cat) if depth > 0 and not preview else None,
     'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
     'mentor': mentor,
     'apprentices': apprentices,
@@ -871,13 +1056,15 @@ def edit_cat(cat_id, editObj):
     new_mentor = Cat.fetch_cat(edit["mentor"])
     old_mentor = Cat.fetch_cat(cat.mentor)
     if old_mentor:
-      old_mentor.apprentice.remove(cat.ID)
+      if cat.ID in old_mentor.apprentice:
+        old_mentor.apprentice.remove(cat.ID)
       if cat.moons > 6 and cat.ID not in old_mentor.former_apprentices:
         old_mentor.former_apprentices.append(cat.ID)
     if new_mentor:
       cat.patrol_with_mentor = 0
       cat.mentor = new_mentor.ID
-      new_mentor.apprentice.append(cat.ID)
+      if cat.ID not in new_mentor.apprentice:
+        new_mentor.apprentice.append(cat.ID)
       if cat.ID in new_mentor.former_apprentices:
         new_mentor.former_apprentices.remove(cat.ID)
     else:
@@ -1893,6 +2080,19 @@ def _survival_role_event(a, b, message, changes):
 
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
+  if cat.status in _DEV_ASSESSMENTS and promoted_to in ("warrior","medicine cat","mediator"):
+    rec=_development_record(cat)
+    maximum=game.config["graduation"]["max_apprentice_age"][cat.status]
+    assessment=_dev_assessment(cat)
+    if not assessment["ready"] and cat.moons<maximum:
+      if (rec.get("assessment") or {}).get("moon")!=game.clan.age:
+        rec["assessment"]={"moon":game.clan.age,"result":"needs more training"}
+        _dev_emotion(rec,stress=4,confidence=-3)
+        game.cur_events_list.append(Single_Event(f"{cat.name} needs more practice before passing the assessment.","ceremony",[cat.ID]))
+      return
+    if not rec.get("assessment") or rec["assessment"].get("result") not in ("passed","age-limit graduation"):
+      rec["assessment"]={"moon":game.clan.age,"result":"passed" if assessment["ready"] else "age-limit graduation"}
+      _dev_memory(cat,"Passed the apprenticeship assessment." if assessment["ready"] else "Graduated at the maximum training age.","positive")
   leader = game.clan.leader
   if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
     trait = _survival_trait_label(leader)
@@ -2408,6 +2608,7 @@ def decide_prisoner(cid, action):
 def moonskip():
   _initialize_closed_clan()
   _rival_states()
+  _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
   before_mates = _survival_mate_pairs()
   events_class.one_moon()
@@ -2425,6 +2626,7 @@ def moonskip():
   _special_skill_tick()
   _survival_ambition_events()
   _medical_tick()
+  _development_after_moon()
   _rival_tick()
   _war_capture_event()
   current_patrols.clear()
@@ -2433,6 +2635,7 @@ def get_events():
   return to_js([vars(event) for event in game.cur_events_list], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type):
+  patrol_members = list(patrol_members)
   if not patrol_members or len(set(patrol_members)) != len(patrol_members) or len(patrol_members)>6:
     raise CatCantWork
   patrol_members_obj = list(map(lambda cat_id : Cat.all_cats[cat_id], patrol_members))

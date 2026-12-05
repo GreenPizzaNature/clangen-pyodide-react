@@ -67,6 +67,7 @@ type Cat = {
   pronouns: string;
   trait: string;
   skillString: string;
+  development?: {emotions:Record<string,number>; memories:{moon:number;age:number;text:string;kind:string}[]; fears:Record<string,number>; parenting:string; enjoys:string; dislikes:string; career:string|null; careerAchieved:boolean; careerProgress:number; upbringing:{support:number;pressure:number;neglect:number}; assessmentDetails:{requirements:{name:string;level:number;required:number}[];ready:boolean;last:{moon:number;result:string}|null}|null; assessment:{moon:number;result:string}|null} | null;
   specializedSkills?: {name: string; level: number; aptitude: string; multiplier: number; specialty: boolean}[];
   status: string;
   pelt: Pelt;
