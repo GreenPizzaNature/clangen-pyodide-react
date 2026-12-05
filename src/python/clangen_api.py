@@ -470,6 +470,7 @@ def edit_cat(cat_id, editObj):
     for mateID in edit["mates"]:
       if mateID not in cat.mate:
         cat.set_mate(Cat.fetch_cat(mateID))
+        _survival_record_origin(cat, Cat.fetch_cat(mateID), "player choice")
 
     cat_mates = cat.mate.copy()
     for mateID in cat_mates:
@@ -739,6 +740,7 @@ def _survival_relationship_types(cat, rel):
   mates = tid in cat.mate
   if mates:
     labels.append("mate")
+    labels.append("origin: " + _survival_mate_origin(cat, target))
     if target.dead and not cat.dead:
       labels.append("late mate")
     elif love >= 85 and other_love >= 85 and trust >= 75 and reverse and reverse.trust >= 75 and dislike < 25 and reverse.dislike < 25:
@@ -1273,10 +1275,110 @@ def _survival_social_events():
       break
   clangensim_data["survival_social_recent"] = recent[-12:]
 
+# Mate origins are recorded separately from current feelings. Existing pairs
+# are not assigned an invented history. All added partnerships are mutual.
+def _survival_pair_key(a, b):
+  return ":".join(sorted((str(a.ID), str(b.ID))))
+
+def _survival_mate_pairs():
+  return {_survival_pair_key(a, Cat.all_cats[tid])
+          for a in Cat.all_cats.values() for tid in a.mate
+          if tid in Cat.all_cats and a.ID in Cat.all_cats[tid].mate}
+
+def _survival_record_origin(a, b, reason):
+  key = _survival_pair_key(a, b)
+  history = clangensim_data.setdefault("survival_mate_origins", {})
+  history.setdefault(key, []).append({"reason": reason, "moon": game.clan.age})
+
+def _survival_mate_origin(a, b):
+  history = clangensim_data.get("survival_mate_origins", {}).get(_survival_pair_key(a, b), [])
+  return history[-1]["reason"] if history else "unknown origin"
+
+def _survival_population_pressure(living):
+  adults = sum(c.status in ("warrior", "deputy", "leader") for c in living)
+  young = sum(c.status in ("newborn", "kitten", "apprentice") for c in living)
+  # A thriving nursery is not an extinction emergency.
+  return max(0, min(3, 6 - adults - young))
+
+def _survival_mate_formation():
+  living = [c for c in Cat.all_cats.values() if c.ID in game.clan.clan_cats
+            and not c.dead and not c.outside and not c.exiled]
+  pressure = _survival_population_pressure(living)
+  candidates = [c for c in living if c.moons >= 14 and not c.mate and not c.no_mates
+                and c.status in ("warrior", "deputy", "leader", "medicine cat", "mediator", "elder")]
+  random.shuffle(candidates)
+  choices = []
+  for i, a in enumerate(candidates):
+    for b in candidates[i+1:]:
+      if not a.is_potential_mate(b) or not b.is_potential_mate(a):
+        continue
+      ab, ba = a.relationships.get(b.ID), b.relationships.get(a.ID)
+      if not ab or not ba or max(ab.dislike, ba.dislike) >= 30:
+        continue
+      love = min(ab.romantic_love, ba.romantic_love)
+      like = min(ab.platonic_like, ba.platonic_like)
+      trust = min(ab.trust, ba.trust)
+      comfort = min(ab.comfortable, ba.comfortable)
+      admiration = min(ab.admiration, ba.admiration)
+      # Survival partnerships require mutually positive feelings and a
+      # potentially reproductive pair; this does not force a pregnancy.
+      reasons = []
+      if love >= 55 and trust >= 30:
+        reasons.append(("love", 0.045))
+      if like >= 75 and trust >= 55:
+        reasons.append(("friendship", 0.025))
+      if comfort >= 65 and trust >= 55:
+        reasons.append(("companionship", 0.025))
+      if admiration >= 65 and trust >= 55 and like >= 40:
+        reasons.append(("mutual respect", 0.018))
+      if trust >= 65 and comfort >= 45 and like >= 45:
+        reasons.append(("practicality", 0.018))
+      if b.ID in a.previous_mates and a.ID in b.previous_mates and trust >= 55 and love >= 35:
+        reasons.append(("reconciliation", 0.035))
+      if pressure and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
+        reasons.append(("Clan survival", 0.025 * pressure))
+      for reason, chance in reasons:
+        if random.random() < chance:
+          choices.append((a, b, reason))
+  if not choices:
+    return
+  a, b, reason = random.choice(choices)
+  # Preserve original romance scores for nonromantic origins; set_mate normally
+  # adds romantic affection automatically, which would misrepresent the reason.
+  ab, ba = a.relationships[b.ID], b.relationships[a.ID]
+  old_love = (ab.romantic_love, ba.romantic_love)
+  a.set_mate(b)
+  if reason not in ("love", "reconciliation"):
+    ab.romantic_love, ba.romantic_love = old_love
+  _survival_record_origin(a, b, reason)
+  stories = {
+    "love": "{a} and {b} confess their feelings and become mates.",
+    "friendship": "{a} and {b} decide to build a life together on the strength of their friendship.",
+    "companionship": "{a} and {b} become mates, valuing the comfort of each other's company.",
+    "mutual respect": "{a} and {b} become mates after growing to respect one another.",
+    "practicality": "{a} and {b} agree that they would make dependable partners.",
+    "reconciliation": "{a} and {b} decide to give their partnership another chance.",
+    "Clan survival": "{a} and {b} agree to become mates, hoping to help secure the future of their Clan.",
+  }
+  message = stories[reason].format(a=str(a.name), b=str(b.name))
+  ab.log.append(message)
+  ba.log.append(message)
+  game.cur_events_list.append(Single_Event(message, "relation", [a.ID, b.ID]))
+
+def _survival_record_native_mates(before):
+  for key in _survival_mate_pairs() - before:
+    aid, bid = key.split(":", 1)
+    a, b = Cat.all_cats.get(aid), Cat.all_cats.get(bid)
+    if a and b:
+      # Native events do not expose a reliable reason; do not invent one.
+      _survival_record_origin(a, b, "original game event")
+
 def moonskip():
   _initialize_closed_clan()
   game.clan.clan_settings['12_moon_graduation'] = False
+  before_mates = _survival_mate_pairs()
   events_class.one_moon()
+  _survival_record_native_mates(before_mates)
   rejected = _enforce_closed_clan()
   if rejected:
     game.cur_events_list.append(Single_Event(
@@ -1285,6 +1387,7 @@ def moonskip():
     ))
   _survival_story_events()
   _survival_social_events()
+  _survival_mate_formation()
   current_patrols.clear()
 
 def get_events():
