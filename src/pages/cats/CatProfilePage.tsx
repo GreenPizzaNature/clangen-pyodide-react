@@ -118,6 +118,7 @@ function CatProfilePage() {
               <TbFileAlert size={25} />
             </Link>
             <div>{cat.thought}</div>
+            {cat.pendingRecruit && <p>Temporary visitor — awaiting approval. <Link to="/cats?category=pending_recruits">Review recruitment</Link></p>}
           </div>
           <div className="flex">
             <CatDisplay cat={cat} w="100px" h="100px" />

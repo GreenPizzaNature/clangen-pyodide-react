@@ -114,38 +114,84 @@ def load_clan():
 
 # Track admitted members rather than relying on their current backstory:
 # a previously admitted cat may become lost and should be allowed to return.
+# Keep a persistent admission ledger. Existing admitted cats and their returning
+# lost members are not subject to recruitment approval.
 def _initialize_closed_clan():
   if game.clan is None:
     return
-  if "closed_clan_members" not in clangensim_data:
-    clangensim_data["closed_clan_members"] = sorted(
-      cat.ID for cat in Cat.all_cats.values()
-      if cat.ID in game.clan.clan_cats and (
-        not cat.outside or (
-          not cat.exiled and cat.backstory in ("clanborn", "clan_founder")
-          and cat.status not in ("loner", "rogue", "kittypet", "former Clancat")
-        )
-      )
-    )
+  if "recruitment_members" not in clangensim_data:
+    existing = set(clangensim_data.pop("closed_clan_members", []))
+    existing.update(c.ID for c in Cat.all_cats.values()
+                    if c.ID in game.clan.clan_cats and not c.outside)
+    clangensim_data["recruitment_members"] = sorted(existing)
+  clangensim_data.setdefault("pending_recruits", {})
+  clangensim_data.setdefault("declined_recruits", [])
 
-def _enforce_closed_clan():
+def _recruitment_rank(cat):
+  if cat.moons == 0: return "newborn"
+  if cat.moons < 6: return "kitten"
+  if cat.moons < 12: return "apprentice"
+  if cat.moons >= 120: return "elder"
+  return "warrior"
+
+def _hold_recruit(cat):
+  # The underlying engine treats guests as outside cats until approval.
+  # This avoids assigning them duties, food shares or normal Clan breeding.
+  cat.gone()
+  if cat.status in ("medicine cat", "deputy", "leader"):
+    cat.status_change(_recruitment_rank(cat))
+  if game.clan.deputy == cat:
+    game.clan.deputy = None
+
+def _review_newcomers():
   _initialize_closed_clan()
-  admitted = set(clangensim_data["closed_clan_members"])
-  rejected = []
-  # A newborn with at least one admitted biological parent is eligible.
-  # Unknown second parents remain allowed; unrelated found/adopted kits do not.
+  admitted = set(clangensim_data["recruitment_members"])
+  pending = clangensim_data["pending_recruits"]
+  declined = set(clangensim_data["declined_recruits"])
+  arrivals = []
   for cat in list(Cat.all_cats.values()):
-    if cat.ID in admitted or cat.ID not in game.clan.clan_cats:
+    if cat.ID in admitted or cat.ID not in game.clan.clan_cats or cat.dead or cat.outside:
       continue
-    if cat.moons == 0 and not cat.outside and any(
-      parent in admitted for parent in cat.get_parents()
-    ):
-      admitted.add(cat.ID)
-    elif not cat.dead and not cat.outside:
-      cat.gone()
-      rejected.append(str(cat.name))
-  clangensim_data["closed_clan_members"] = sorted(admitted)
-  return rejected
+    if cat.ID not in pending and cat.ID not in declined:
+      # Clan-born biological offspring of approved parents are automatic members.
+      if cat.moons == 0 and any(pid in admitted for pid in (cat.parent1, cat.parent2)):
+        admitted.add(cat.ID)
+        continue
+      pending[cat.ID] = {"moon": game.clan.age}
+      arrivals.append(str(cat.name))
+    _hold_recruit(cat)
+  for cid in list(pending):
+    cat = Cat.all_cats.get(cid)
+    if cat is None or cat.dead or cat.exiled:
+      pending.pop(cid, None)
+  clangensim_data["recruitment_members"] = sorted(admitted)
+  return arrivals
+
+def decide_recruitment(cat_id, accept):
+  _initialize_closed_clan()
+  pending = clangensim_data["pending_recruits"]
+  cat = Cat.all_cats.get(cat_id)
+  if cat_id not in pending or cat is None or cat.dead or cat.exiled:
+    raise ValueError("This cat is no longer awaiting recruitment.")
+  if accept:
+    members = set(clangensim_data["recruitment_members"])
+    # Use the Clan primitive rather than Cat.add_to_clan, which automatically
+    # admits accompanying children. Each guest requires separate approval.
+    cat.outside = False
+    cat.exiled = False
+    game.clan.add_to_clan(cat)
+    cat.status_change(_recruitment_rank(cat), resort=True)
+    members.add(cat.ID)
+    clangensim_data["recruitment_members"] = sorted(members)
+    message = f"{cat.name} has been accepted as a permanent Clan member."
+  else:
+    declined = set(clangensim_data["declined_recruits"])
+    declined.add(cat.ID)
+    clangensim_data["declined_recruits"] = sorted(declined)
+    message = f"{cat.name} was declined and will remain outside the Clan."
+  pending.pop(cat.ID, None)
+  game.cur_events_list.append(Single_Event(message, "misc", [cat.ID]))
+  Cat.sort_cats()
 
 def unload_clan():
   game.mediated.clear()
@@ -365,6 +411,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'pronouns': pronouns,
     'status': cat.status,
     'outside': cat.outside,
+    'pendingRecruit': not preview and cat.ID in clangensim_data.get('pending_recruits', {}) and not cat.dead and not cat.exiled,
     'exiled': cat.exiled,
     'isDrivenOff': cat.driven_out,
     'backstory': backstory,
@@ -1819,10 +1866,10 @@ def moonskip():
   before_mates = _survival_mate_pairs()
   events_class.one_moon()
   _survival_record_native_mates(before_mates)
-  rejected = _enforce_closed_clan()
-  if rejected:
+  arrivals = _review_newcomers()
+  if arrivals:
     game.cur_events_list.append(Single_Event(
-      "Closed Clan law: " + ", ".join(rejected) + " must remain outside the Clan.",
+      "Recruitment: " + ", ".join(arrivals) + " await your decision in Cats > Pending recruits.",
       "misc"
     ))
   _survival_story_events()
@@ -1857,10 +1904,10 @@ def start_patrol(patrol_members, patrol_type):
 def finish_patrol(id, action):
   _initialize_closed_clan()
   outcome = current_patrols.pop(id).proceed_patrol(action)
-  rejected = _enforce_closed_clan()
-  if rejected:
+  arrivals = _review_newcomers()
+  if arrivals:
     outcome = list(outcome)
-    outcome[1] = (outcome[1] or "") + "\nClosed Clan law: " + ", ".join(rejected) + " must remain outside the Clan."
+    outcome[1] = (outcome[1] or "") + "\nRecruitment: " + ", ".join(arrivals) + " await your decision in Cats > Pending recruits."
   return outcome
 
 def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):

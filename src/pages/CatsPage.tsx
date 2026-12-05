@@ -23,6 +23,7 @@ type ScreenState =
   | "starclan"
   | "dark_forest"
   | "clan_cats"
+  | "pending_recruits"
   | "outside_cats"
   | "unknown_residence";
 const selectedButtonClass = "btn-primary";
@@ -32,13 +33,23 @@ function CatsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [cats, setCats] = useState<Cat[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pendingCount = cats.filter(c => c.pendingRecruit && !c.dead).length;
+  async function decide(id: string, accept: boolean) {
+    if (busy) return;
+    setBusy(true); setError("");
+    try { await clangenRunner.decideRecruitment(id, accept); setCats(await clangenRunner.getCats()); }
+    catch (e) { console.error(e); setError("Could not complete recruitment. Refresh and try again."); }
+    finally { setBusy(false); }
+  }
   const query = useClanInfo();
   const clanInfo = query.data;
 
   let showLiving;
   let showDead;
   const [screenState, _setScreenState] = useState<ScreenState>("clan_cats");
-  if (screenState === "clan_cats" || screenState === "outside_cats") {
+  if (screenState === "clan_cats" || screenState === "outside_cats" || screenState === "pending_recruits") {
     showLiving = true;
     showDead = false;
   } else if (
@@ -96,6 +107,7 @@ function CatsPage() {
               >
                 Cats Outside the Clan
               </button>
+              <button tabIndex={0} className={screenState === "pending_recruits" ? selectedButtonClass : deselectedButtonClass} onClick={() => setScreenState("pending_recruits")}>Pending recruits ({pendingCount})</button>
             </>
           )}
           {showDead && (
@@ -163,9 +175,15 @@ function CatsPage() {
         </div>
       </div>
 
+      {error && <p role="alert">{error}</p>}
+      {screenState === "pending_recruits" && <p>These visitors are awaiting your approval. They are not active Clan members until accepted. {pendingCount === 0 && "No pending recruits."}</p>}
       <div className="cats-list__container">
         <div className="cats-list">
           {cats.map((cat, _) => {
+            if (screenState === "pending_recruits") {
+              if (!cat.pendingRecruit || cat.dead) return null;
+              return <div key={cat.ID} className="cat"><Link to={`/cats/${cat.ID}`}><CatDisplay cat={cat} w="75px" h="75px" /><div>{cat.name.display}</div></Link><div>{cat.moons} moons · {cat.trait}</div><div style={{display:"flex",flexWrap:"wrap",gap:".3em"}}><button disabled={busy} onClick={() => decide(cat.ID, true)}>Accept</button><button disabled={busy} onClick={() => decide(cat.ID, false)}>Decline</button></div></div>;
+            }
             if (
               screenState === "dark_forest" &&
               (!cat.dead || !cat.inDarkForest)
@@ -183,7 +201,7 @@ function CatsPage() {
               return;
             } else if (
               screenState === "outside_cats" &&
-              (cat.dead || !cat.outside || cat.isDrivenOff)
+              (cat.dead || !cat.outside || cat.isDrivenOff || cat.pendingRecruit)
             ) {
               return;
             } else if (

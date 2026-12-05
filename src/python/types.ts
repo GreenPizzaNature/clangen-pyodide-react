@@ -71,6 +71,7 @@ type Cat = {
   pelt: Pelt;
   age: string;
   outside: boolean;
+  pendingRecruit?: boolean;
   exiled: boolean;
   isDrivenOff: boolean;
   experienceLevel: string;

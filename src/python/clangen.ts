@@ -205,6 +205,11 @@ class Clangen {
   /**
    * Gets every cat in the save.
    */
+  public async decideRecruitment(id: string, accept: boolean): Promise<void> {
+    this._clangenApi.decide_recruitment(id, accept);
+    await this.saveGame();
+  }
+
   public async getCats(): Promise<Cat[]> {
     return this._clangenApi.get_cats();
   }
