@@ -62,6 +62,7 @@ def load_clan():
           clangensim_data = json.load(f)
       except (FileNotFoundError, AttributeError):
         print("No clangensim-exclusive data found.")
+      clangensim_data.pop("survival_illnesses", None)
       _initialize_closed_clan()
 
 # Track admitted members rather than relying on their current backstory:
@@ -124,6 +125,65 @@ def erase_clan():
 
 def id_list_to_dict_list(lst):
     return list(map(lambda cat_id : cat_to_dict(Cat.all_cats[cat_id], 0), lst))
+
+# New labels share the facet ranges of related original traits.
+# Keep the underlying engine trait unchanged for event and translation compatibility.
+_SURVIVAL_TRAIT_ALIASES = {
+  "normal_traits": {
+    "protective": "loyal",
+    "patient": "calm",
+    "resourceful": "cunning",
+    "observant": "careful",
+    "gentle": "compassionate",
+    "reserved": "lonesome",
+    "optimistic": "playful",
+    "pessimistic": "gloomy",
+    "diplomatic": "charismatic",
+    "stubborn": "strict",
+    "independent": "bold",
+    "disciplined": "responsible",
+    "devoted": "faithful",
+    "skeptical": "thoughtful",
+    "reckless": "daring",
+    "secretive": "sneaky",
+    "proud": "arrogant",
+    "jealous": "competitive",
+    "calculating": "cunning",
+    "empathetic": "loving",
+    "forgiving": "sincere",
+    "restless": "adventurous",
+    "mischievous": "childish",
+    "perfectionist": "responsible"
+  },
+  "kit_traits": {
+    "curious": "daydreamer",
+    "clingy": "self-conscious",
+    "energetic": "noisy",
+    "inquisitive": "know-it-all",
+    "gentle-hearted": "sweet",
+    "cautious": "skittish",
+    "imaginative": "daydreamer",
+    "obedient": "polite",
+    "demanding": "bossy",
+    "mischievous": "unruly",
+    "outgoing": "charming",
+    "determined": "fearless"
+  }
+}
+
+def _survival_trait_label(cat):
+  personality = cat.personality
+  group = "kit_traits" if personality.kit else "normal_traits"
+  original = personality.trait
+  aliases = sorted(label for label, base in _SURVIVAL_TRAIT_ALIASES[group].items()
+                   if base == original)
+  if not aliases:
+    return original
+  # Stable across reloads; changes naturally if the base personality changes.
+  import hashlib
+  key = (game.clan.name if game.clan else "") + ":" + str(cat.ID) + ":" + original
+  index = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
+  return ([original] + aliases)[index % (len(aliases) + 1)]
 
 def cat_to_dict(cat, depth=1):
   if cat is None:
@@ -188,7 +248,7 @@ def cat_to_dict(cat, depth=1):
     'backstory': backstory,
     'dead': cat.dead,
     'inDarkForest': cat.df,
-    'trait': cat.personality.trait,
+    'trait': _survival_trait_label(cat),
     'skillString': cat.skills.skill_string(),
     'mentor': mentor,
     'apprentices': apprentices,
@@ -199,7 +259,7 @@ def cat_to_dict(cat, depth=1):
     'experience': cat.experience,
     'experienceLevel': cat.experience_level,
     'thought': cat.thought,
-    'canWork': _survival_can_work(cat),
+    'canWork': not cat.not_working(),
     'lives': leader_lives,
     'pelt': {
       'name': cat.pelt.name,
@@ -526,7 +586,7 @@ def get_potentional_adoptive_parents(cat_id):
 def _is_patrollable(the_cat):
   return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
-      ] and not the_cat.outside and _survival_can_work(the_cat)
+      ] and not the_cat.outside and not the_cat.not_working()
 
 def _end_patrol_containing(cat_id):
   for key, patrol in current_patrols.items():
@@ -546,7 +606,7 @@ def get_patrollable_cats():
 def _can_mediate(the_cat):
   return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status in [
             'mediator', 'mediator apprentice'
-          ] and not the_cat.outside and _survival_can_work(the_cat)
+          ] and not the_cat.outside and not the_cat.not_working()
 
 def _mediated_together(cat_id1, cat_id2):
   for pair in game.mediated:
@@ -652,16 +712,6 @@ def get_conditions(cat_id):
       "moonsWith": game.clan.age - condition["moon_start"],
       "severity": condition["severity"],
       "infectious": condition.get("infectiousness", 0) != 0
-    })
-  case = clangensim_data.get("survival_illnesses", {}).get(cat_id)
-  if case and not cat.dead and not cat.outside:
-    conditions.append({
-      "type": "illness",
-      "name": case["name"],
-      "moonStart": case["start"],
-      "moonsWith": game.clan.age - case["start"],
-      "severity": case["severity"],
-      "infectious": False
     })
   return to_js(conditions, dict_converter=js.Object.fromEntries)
 
@@ -872,82 +922,6 @@ def _survival_story_events():
   clangensim_data["survival_recent_events"] = recent[-30:]
 
 
-# Additional illnesses use a separate, saved condition tracker, avoiding
-# missing upstream illness translation and recovery tables.
-_SURVIVAL_ILLNESSES = {
-  "nursery fever": ("major", 2, 3),
-  "chill fever": ("major", 2, 3),
-  "dust cough": ("minor", 1, 2),
-  "prey sickness": ("major", 1, 2),
-  "aching joints": ("minor", 2, 4),
-  "nest rash": ("minor", 1, 2),
-  "summer fatigue": ("major", 1, 2),
-  "post-kitting exhaustion": ("major", 1, 2),
-  "ear infection": ("major", 1, 3),
-  "sore paws": ("minor", 1, 2),
-  "heat exhaustion": ("major", 1, 2),
-  "winter joint flare": ("major", 1, 3),
-  "weaning sickness": ("major", 1, 2),
-  "eye irritation": ("minor", 1, 2),
-}
-
-def _survival_can_work(cat):
-  case = clangensim_data.get("survival_illnesses", {}).get(cat.ID)
-  return not cat.not_working() and not (case and case["severity"] != "minor")
-
-def _survival_health_events():
-  if game.clan.game_mode == "classic":
-    return
-  cases = clangensim_data.setdefault("survival_illnesses", {})
-  living = {cat.ID: cat for cat in Cat.all_cats.values()
-            if not cat.dead and not cat.outside and not cat.exiled
-            and cat.ID in game.clan.clan_cats}
-  for cat_id, case in list(cases.items()):
-    if cat_id not in living:
-      del cases[cat_id]
-      continue
-    case["remaining"] -= 1
-    if case["remaining"] > 0 and case["severity"] == "major":
-      game.cur_events_list.append(Single_Event(
-        str(living[cat_id].name) + " is still resting with " + case["name"] + ".",
-        "health", [cat_id]))
-    if case["remaining"] <= 0:
-      game.cur_events_list.append(Single_Event(
-        str(living[cat_id].name) + " has recovered from " + case["name"] + ".",
-        "health", [cat_id]))
-      del cases[cat_id]
-  if len(cases) >= max(1, len(living) // 5) or random.random() >= 0.45:
-    return
-  candidates = [cat for cat in living.values()
-                if cat.ID not in cases and not cat.is_ill()]
-  if not candidates:
-    return
-  cat = random.choice(candidates)
-  season = str(game.clan.current_season).lower()
-  options = ["dust cough", "prey sickness", "nest rash", "ear infection", "eye irritation"]
-  if cat.moons >= 6:
-    options.append("sore paws")
-  if 1 <= cat.moons <= 3:
-    options.append("weaning sickness")
-  if cat.moons < 6:
-    options.append("nursery fever")
-  if cat.moons >= 100:
-    options.append("aching joints")
-  if "bare" in season:
-    options.append("chill fever")
-    if cat.moons >= 100:
-      options.append("winter joint flare")
-  if "greenleaf" in season:
-    options.extend(["summer fatigue", "heat exhaustion"])
-  if any(k.moons == 0 and cat.ID in k.get_parents() for k in living.values()) and cat.gender == "female":
-    options.append("post-kitting exhaustion")
-  name = random.choice(options)
-  severity, low, high = _SURVIVAL_ILLNESSES[name]
-  cases[cat.ID] = {"name": name, "severity": severity,
-                   "remaining": random.randint(low, high), "start": game.clan.age}
-  game.cur_events_list.append(Single_Event(
-    str(cat.name) + " has developed " + name + ".", "health", [cat.ID]))
-
 def moonskip():
   _initialize_closed_clan()
   events_class.one_moon()
@@ -957,7 +931,6 @@ def moonskip():
       "Closed Clan law: " + ", ".join(rejected) + " must remain outside the Clan.",
       "misc"
     ))
-  _survival_health_events()
   _survival_story_events()
   current_patrols.clear()
 
