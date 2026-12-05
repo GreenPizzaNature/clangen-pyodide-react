@@ -232,6 +232,69 @@ def _survival_trait_label(cat):
   index = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
   return ([original] + aliases)[index % (len(aliases) + 1)]
 
+# Stable individual fertility, with a 20% chance of inheriting a biological
+# parent's fertility tier. Store the result so age and reloads never reroll it.
+_SURVIVAL_FERTILITY = (
+  ("exceptionally fertile", 1.75),
+  ("high", 1.30),
+  ("average", 1.0),
+  ("low", 0.60),
+  ("very low", 0.25),
+  ("infertile", 0.0),
+)
+
+def _survival_fertility_index(cat, visiting=None):
+  import hashlib
+  records = clangensim_data.setdefault("survival_fertility", {})
+  cid = str(cat.ID)
+  if cid in records:
+    return records[cid]
+  digest = hashlib.sha256((game.clan.name + ":" + cid + ":fertility-v1").encode("utf8")).digest()
+  roll = int.from_bytes(digest[:4], "big") % 100
+  index = 0 if roll < 5 else 1 if roll < 25 else 2 if roll < 75 else 3 if roll < 95 else 4 if roll < 99 else 5
+  visiting = set() if visiting is None else visiting
+  if cid in visiting:
+    return index
+  visiting.add(cid)
+  parents = [Cat.all_cats[pid] for pid in (cat.parent1, cat.parent2)
+             if pid in Cat.all_cats and str(pid) not in visiting]
+  if parents and int.from_bytes(digest[4:8], "big") % 100 < 20:
+    parent = parents[digest[8] % len(parents)]
+    index = _survival_fertility_index(parent, visiting)
+  visiting.discard(cid)
+  records[cid] = index
+  return index
+
+def _survival_fertility(cat):
+  label, multiplier = _SURVIVAL_FERTILITY[_survival_fertility_index(cat)]
+  # Gradual additional decline beyond 60 moons, floor 20% of base.
+  age_factor = max(0.20, 1.0 - max(0, cat.moons - 60) / 120.0)
+  return label, multiplier * age_factor
+
+from scripts.events_module.relationship.pregnancy_events import Pregnancy_Events
+_original_balanced_kit_chance = Pregnancy_Events.get_balanced_kit_chance
+_original_zero_moon_pregnant = Pregnancy_Events.handle_zero_moon_pregnant
+
+def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
+  chance = _original_balanced_kit_chance(first_parent, second_parent, affair, clan)
+  # Adoption is not biological conception.
+  if second_parent and first_parent.gender == second_parent.gender and not clan.clan_settings["same sex birth"]:
+    return chance
+  factor = _survival_fertility(first_parent)[1]
+  if second_parent:
+    factor *= _survival_fertility(second_parent)[1]
+  if factor <= 0:
+    return 10**12
+  return max(1.0, chance / factor)
+
+def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
+  if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
+    return
+  return _original_zero_moon_pregnant(cat, other_cat, clan if clan is not None else game.clan)
+
+Pregnancy_Events.get_balanced_kit_chance = staticmethod(_survival_balanced_kit_chance)
+Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pregnant)
+
 def cat_to_dict(cat, depth=1):
   if cat is None:
     return None
@@ -285,6 +348,8 @@ def cat_to_dict(cat, depth=1):
     'description': description,
     'age': cat.age,
     'moons': cat.moons,
+    'fertility': _survival_fertility(cat)[0] if cat.moons >= 14 else None,
+    'fertilityMultiplier': round(_survival_fertility(cat)[1], 2) if cat.moons >= 14 else None,
     'gender': cat.genderalign,
     'sex': cat.gender,
     'pronouns': pronouns,
@@ -1335,7 +1400,7 @@ def _survival_mate_formation():
         reasons.append(("practicality", 0.018))
       if b.ID in a.previous_mates and a.ID in b.previous_mates and trust >= 55 and love >= 35:
         reasons.append(("reconciliation", 0.035))
-      if pressure and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
+      if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
         reasons.append(("Clan survival", 0.025 * pressure))
       for reason, chance in reasons:
         if random.random() < chance:

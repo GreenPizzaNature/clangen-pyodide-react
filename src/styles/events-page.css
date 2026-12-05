@@ -18,3 +18,11 @@
   margin-left: auto;
   min-height: 40px;
 }
+
+.events-browser { display: grid; gap: .6rem; }
+.events-browser > input { width: 100%; box-sizing: border-box; font: inherit; }
+.events-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.events-group { border: 1px solid var(--event-border-color); border-radius: .5rem; padding: .5rem; min-width: 0; }
+.events-group-toggle { width: 100%; text-align: left; font: inherit; font-weight: bold; padding: .5rem; }
+.events-browser .event-display__cats { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: 0; }
+.events-browser .event-display__cats a { display: flex; align-items: center; gap: .25rem; }

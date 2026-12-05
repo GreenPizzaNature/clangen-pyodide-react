@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { clangenRunner } from "../python/clangenRunner";
-import Checkbox from "../components/generic/Checkbox";
+
 import BasePage from "../layout/BasePage";
 import { useQuery } from "@tanstack/react-query";
 
@@ -8,7 +8,7 @@ import { formatText } from "../utils";
 
 import "../styles/events-page.css";
 import CatDisplay from "../components/CatDisplay";
-import { Cat } from "../python/types";
+import { Cat, Event } from "../python/types";
 import { Link } from "react-router";
 
 const crumbs = [
@@ -22,6 +22,28 @@ const crumbs = [
   },
 ];
 
+const groups = ["Births & pregnancies", "Deaths", "Health & recovery", "Relationships & romance", "Training & skills", "Ceremonies & promotions", "Clan politics", "Other Clans", "Patrols & resources", "Everyday life"] as const;
+type Group = typeof groups[number];
+
+function groupFor(event: Event): Group {
+  const t = event.types;
+  const s = event.text.toLowerCase();
+  if (t.includes("birth_death")) {
+    if (/\b(died|dead|death|killed|passed away|lost (?:a|their|his|her) life|starclan)\b/.test(s)) return "Deaths";
+    if (/\b(kit[s]?|kitten[s]?|pregnan\w*|litter|birth|born|expecting|adopt\w*)\b/.test(s)) return "Births & pregnancies";
+    return "Deaths";
+  }
+  if (t.includes("health")) return "Health & recovery";
+  if (t.includes("ceremony") || t.includes("ceremonies") || t.includes("promotion")) return "Ceremonies & promotions";
+  if (t.includes("other_clans") || t.includes("other_clan")) return "Other Clans";
+  if (t.includes("war") || t.includes("clan")) return "Clan politics";
+  if (t.includes("patrol") || t.includes("freshkill") || t.includes("herb") || t.includes("nutrition")) return "Patrols & resources";
+  if (/\b(skill points|experience|training|practic\w*|lesson)\b/.test(s) && !t.includes("interaction")) return "Training & skills";
+  if (t.includes("relation") || t.includes("interaction")) return "Relationships & romance";
+  if (/\b(pregnan\w*|expecting kits|gave birth)\b/.test(s)) return "Births & pregnancies";
+  return "Everyday life";
+}
+
 function EventsPage() {
   const eventsQuery = useQuery({
     queryKey: ["events"],
@@ -31,8 +53,11 @@ function EventsPage() {
   const events = eventsQuery.data === undefined ? [] : eventsQuery.data;
   const [cats, setCats] = useState<Record<string, Cat>>({});
 
-  const [showRelEvents, setShowRelEvents] = useState(false);
-  const [showRegEvents, setShowRegEvents] = useState(true);
+  const [search, setSearch] = useState("");
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [showInteractions, setShowInteractions] = useState(true);
+  const [opened, setOpened] = useState<Group[]>([]);
+
 
   useEffect(() => {
     clangenRunner
@@ -51,79 +76,48 @@ function EventsPage() {
     document.title = "Events | ClanGen Simulator";
   }, []);
 
-  const regularEvents = events?.filter(
-    (event) => !event.types.includes("interaction"),
+  const visible = events.filter(event =>
+    (showInteractions || !event.types.includes("interaction")) &&
+    [event.text, ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
-
-  let eventsDisplay;
-  if (regularEvents !== undefined) {
-    if (regularEvents.length === 0 && showRegEvents && !showRelEvents) {
-      eventsDisplay = (
-        <li className="event-display">
-          Nothing interesting happened this moon.
-        </li>
-      );
-    } else {
-      eventsDisplay = (
-        <>
-          {events.map((event, i) => {
-            if (!showRelEvents && event.types.includes("interaction")) {
-              return;
-            }
-            if (!showRegEvents && !event.types.includes("interaction")) {
-              return;
-            }
-            return (
-              <li className="event-display" key={event.text}>
-                <div className="event-display__text">
-                  {formatText(event.text)}
-                </div>
-                {event.cats_involved.length > 0 && (
-                  <div className="event-display__cats">
-                    {event.cats_involved.filter(Boolean).map(
-                      (
-                        ID, // sometimes cat doesn't exist?
-                      ) => (
-                        <Link
-                          tabIndex={0}
-                          key={`${event.text}_${ID}`}
-                          to={`/cats/${ID}`}
-                        >
-                          <CatDisplay
-                            fuzzy={true}
-                            w="35px"
-                            h="35px"
-                            cat={cats[ID]}
-                          />
-                        </Link>
-                      ),
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </>
-      );
-    }
-  }
 
   return (
     <BasePage crumbs={crumbs}>
-      <Checkbox
-        label="Show regular events"
-        checked={showRegEvents}
-        onChange={() => setShowRegEvents(!showRegEvents)}
-      />
-      <Checkbox
-        label="Show relationship events"
-        checked={showRelEvents}
-        onChange={() => setShowRelEvents(!showRelEvents)}
-      />
-
-      <ul className="row-list">{eventsDisplay}</ul>
+      <div className="events-browser">
+        <input aria-label="Search events" placeholder="Search events or cats..." value={search} onChange={e => setSearch(e.target.value)} />
+        <div className="events-actions">
+          <button onClick={() => setOpened([...groups])}>Expand all</button>
+          <button onClick={() => setOpened([])}>Collapse all</button>
+        </div>
+        <label><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> Show empty categories</label>
+        <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> Show routine interactions</label>
+        <p>{visible.length} of {events.length} events</p>
+        {groups.map(group => {
+          const items = visible.filter(event => groupFor(event) === group);
+          if (!showEmpty && !items.length) return null;
+          const isOpen = opened.includes(group) || !!search.trim();
+          return <section key={group} className="events-group">
+            <button className="events-group-toggle" aria-expanded={isOpen} onClick={() => { if (search.trim()) setSearch(""); setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
+              {isOpen ? "▾" : "▸"} {group} ({items.length})
+            </button>
+            {isOpen && <ul className="row-list">{items.map((event, i) => (
+              <li className="event-display" key={i}>
+                <div className="event-display__text">{formatText(event.text)}</div>
+                <div className="event-display__cats">
+                  {event.cats_involved.filter(id => !!cats[id]).map((id, j) => (
+                    <Link tabIndex={0} key={id + "_" + j} to={`/cats/${id}`} title={cats[id].name.display}>
+                      <CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]} />
+                      {cats[id].name.display}
+                    </Link>
+                  ))}
+                </div>
+              </li>
+            ))}</ul>}
+          </section>;
+        })}
+        {!visible.length && <p>{eventsQuery.isLoading ? "Loading events..." : "No matching events."}</p>}
+      </div>
     </BasePage>
   );
 }
-
 export default EventsPage;
