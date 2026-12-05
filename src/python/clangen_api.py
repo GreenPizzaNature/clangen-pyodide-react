@@ -192,6 +192,7 @@ _SURVIVAL_TRAIT_ALIASES = {
     "devoted": "faithful",
     "skeptical": "thoughtful",
     "reckless": "daring",
+    "cruel": "bloodthirsty",
     "secretive": "sneaky",
     "proud": "arrogant",
     "jealous": "competitive",
@@ -1200,6 +1201,10 @@ def _survival_apprentice_ex(self, cat):
   if gained <= 0:
     return
   label, speed, success = _survival_learning(cat)
+  speed *= _survival_trait_factor(cat, 'practice')
+  mentor = Cat.fetch_cat(cat.mentor) if cat.mentor else None
+  if _survival_active(mentor) and not mentor.not_working():
+    speed *= _survival_trait_factor(mentor, 'teaching')
   mentor_rel = cat.relationships.get(cat.mentor)
   if mentor_rel and not mentor_rel.cat_to.dead and not mentor_rel.cat_to.outside and not mentor_rel.cat_to.exiled and not mentor_rel.cat_to.not_working():
     if mentor_rel.trust >= 70 and mentor_rel.dislike < 40:
@@ -1299,7 +1304,7 @@ def _survival_social_events():
   for a in living:
     if count >= 3:
       break
-    if a.ID in used or random.random() >= 0.40:
+    if a.ID in used or random.random() >= min(0.85, 0.40 * _survival_trait_factor(a, 'social')):
       continue
     candidates = [(rel, by_id[tid]) for tid, rel in a.relationships.items()
                   if tid in by_id and tid != a.ID and tid not in used]
@@ -1317,6 +1322,12 @@ def _survival_social_events():
       actual = []
       for stat, delta in changes.items():
         before = getattr(rel, stat)
+        if stat == "jealousy" and delta > 0:
+          delta = round(delta * _survival_trait_factor(a, "jealousy"))
+        elif (stat == "dislike" and delta > 0) or (stat in ("trust", "comfortable", "platonic_like") and delta < 0):
+          delta = round(delta * _survival_trait_factor(a, "conflict"))
+        elif (stat in ("trust", "comfortable", "platonic_like", "romantic_love", "admiration") and delta > 0) or (stat == "dislike" and delta < 0):
+          delta = round(delta * _survival_trait_factor(a, "warmth"))
         setattr(rel, stat, max(0, min(100, before + delta)))
         diff = getattr(rel, stat) - before
         if diff:
@@ -1403,7 +1414,7 @@ def _survival_mate_formation():
       if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
         reasons.append(("Clan survival", 0.025 * pressure))
       for reason, chance in reasons:
-        if random.random() < chance:
+        if random.random() < chance * _survival_trait_factor(a, 'mate') * _survival_trait_factor(b, 'mate'):
           choices.append((a, b, reason))
   if not choices:
     return
@@ -1438,6 +1449,189 @@ def _survival_record_native_mates(before):
       # Native events do not expose a reliable reason; do not invent one.
       _survival_record_origin(a, b, "original game event")
 
+# Personality effects are keyed by the displayed trait, including custom aliases.
+# Each entry: social frequency, positive gain, conflict gain, learning,
+# mentor effectiveness, mate motivation, deputy weighting.
+_SURVIVAL_PERSONALITY = {}
+def _survival_trait_group(names, **effects):
+  for name in names.split("|"):
+    _SURVIVAL_PERSONALITY.setdefault(name, {}).update(effects)
+
+_survival_trait_group("adventurous|restless|bold|daring|fearless|curious", practice=1.12, social=1.10)
+_survival_trait_group("ambitious|competitive|proud|determined|perfectionist", practice=1.18, deputy=1.35, jealousy=1.25)
+_survival_trait_group("arrogant|bloodthirsty|fierce|cold|vengeful|cruel|bullying", conflict=1.40, warmth=0.80)
+_survival_trait_group("calm|patient|diplomatic|wise|thoughtful|gentle|gentle-hearted|empathetic|compassionate|forgiving", warmth=1.25, conflict=0.70, teaching=1.20)
+_survival_trait_group("careful|observant|cautious|resourceful|cunning|calculating", practice=1.12, teaching=1.10, deputy=1.15)
+_survival_trait_group("charismatic|flamboyant|charming|outgoing|attention-seeker|noisy|energetic|playful|optimistic", social=1.25, warmth=1.15)
+_survival_trait_group("childish|mischievous|troublesome|unruly|impulsive|shameless", social=1.15, conflict=1.20, practice=0.92)
+_survival_trait_group("confident|disciplined|responsible|obedient|polite", practice=1.15, teaching=1.12, deputy=1.20)
+_survival_trait_group("faithful|loyal|devoted|loving|sweet|protective|sincere", warmth=1.20, mate=1.20, teaching=1.08)
+_survival_trait_group("gloomy|grumpy|pessimistic|nervous|insecure|self-conscious|skittish", social=0.80, conflict=1.12, practice=0.92)
+_survival_trait_group("lonesome|reserved|independent|quiet|shy|secretive", social=0.65, mate=0.70)
+_survival_trait_group("oblivious|daydreamer|strange|imaginative", practice=0.92, social=1.05)
+_survival_trait_group("rebellious|righteous|strict|stubborn|bossy|demanding|know-it-all", conflict=1.25, teaching=1.12)
+_survival_trait_group("sneaky|skeptical", warmth=0.85, social=0.85)
+_survival_trait_group("jealous|clingy", jealousy=1.50, mate=1.12)
+_survival_trait_group("reckless", practice=1.12, conflict=1.30)
+_survival_trait_group("inquisitive", practice=1.20, social=1.10)
+
+def _survival_trait_factor(cat, key):
+  return _SURVIVAL_PERSONALITY.get(_survival_trait_label(cat), {}).get(key, 1.0)
+
+def _survival_active(cat):
+  return cat is not None and not cat.dead and not cat.outside and not cat.exiled
+
+def _survival_change_relation(a, b, changes):
+  rel = a.relationships.get(b.ID)
+  if rel is None:
+    rel = a.create_one_relationship(b)
+  if rel is None:
+    return []
+  actual = []
+  for stat, delta in changes.items():
+    before = getattr(rel, stat)
+    setattr(rel, stat, max(0, min(100, before + delta)))
+    diff = getattr(rel, stat) - before
+    if diff:
+      actual.append(f"{diff:+g} {stat.replace('_', ' ')}")
+  return actual
+
+def _survival_role_event(a, b, message, changes):
+  actual = _survival_change_relation(a, b, changes)
+  if not actual:
+    return
+  message += " (" + ", ".join(actual) + ")"
+  a.relationships[b.ID].log.append(message)
+  game.cur_events_list.append(Single_Event(message, "relation", [a.ID, b.ID]))
+
+_original_survival_ceremony = type(events_class).ceremony
+def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
+  leader = game.clan.leader
+  if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
+    trait = _survival_trait_label(leader)
+    rel = leader.relationships.get(cat.ID)
+    # A bounded delay, persisted per apprentice; never suppress graduation forever.
+    delays = clangensim_data.setdefault("survival_graduation_delays", {})
+    count = delays.get(cat.ID, 0)
+    dislike = rel.dislike if rel else 0
+    chance = 0.0
+    if trait in ("cruel", "vengeful", "bloodthirsty") and dislike >= 30:
+      chance = 0.65
+    elif trait in ("strict", "perfectionist", "stubborn") and preparedness == "unprepared":
+      chance = 0.35
+    elif trait in ("arrogant", "jealous") and dislike >= 45:
+      chance = 0.35
+    maximum = game.config["graduation"]["max_apprentice_age"]["apprentice"]
+    if count < 3 and cat.moons < maximum + 3 and random.random() < chance:
+      delays[cat.ID] = count + 1
+      text = f"{leader.name} refuses to grant {cat.name} their warrior name, postponing the ceremony."
+      game.cur_events_list.append(Single_Event(text, "ceremony", [leader.ID, cat.ID]))
+      _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
+      return
+  return _original_survival_ceremony(self, cat, promoted_to, preparedness)
+
+type(events_class).ceremony = _survival_ceremony
+
+_original_survival_perform_ceremonies = type(events_class).perform_ceremonies
+def _survival_perform_ceremonies(self, cat):
+  leader = game.clan.leader
+  if _survival_active(cat) and _survival_active(leader) and cat.status == "kitten" and cat.moons == 5:
+    trait = _survival_trait_label(leader)
+    chance = {"cruel": 0.40, "bloodthirsty": 0.25, "reckless": 0.15}.get(trait, 0)
+    if chance and random.random() < chance:
+      mentors = [c for c in Cat.all_cats.values() if _survival_active(c) and c.status in ("warrior", "deputy", "leader") and not c.not_working()]
+      if mentors:
+        old_name = str(cat.name)
+        self.ceremony(cat, "apprentice")
+        game.cur_events_list.append(Single_Event(f"{leader.name} orders {old_name} to begin training a moon early, despite concerns from the nursery.", "ceremony", [leader.ID, cat.ID]))
+        _survival_role_event(cat, leader, f"{cat.name} feels pressured by {leader.name}.", {"trust": -3, "comfortable": -3})
+  return _original_survival_perform_ceremonies(self, cat)
+
+type(events_class).perform_ceremonies = _survival_perform_ceremonies
+
+_original_survival_deputy = type(events_class).check_and_promote_deputy
+def _survival_choose_deputy(self):
+  leader, deputy = game.clan.leader, game.clan.deputy
+  if not _survival_active(leader) or (_survival_active(deputy) and deputy.status != "elder") or not game.clan.clan_settings.get("deputy"):
+    return _original_survival_deputy(self)
+  eligible = [c for c in Cat.all_cats_list if _survival_active(c) and c.status == "warrior" and (c.apprentice or c.former_apprentices)]
+  if not eligible:
+    return _original_survival_deputy(self)
+  weights = []
+  trait = _survival_trait_label(leader)
+  for c in eligible:
+    weight = _survival_trait_factor(c, "deputy")
+    rel = leader.relationships.get(c.ID)
+    if rel:
+      if trait in ("cruel", "arrogant", "jealous", "calculating", "vengeful"):
+        weight *= max(0.1, 1 + (rel.platonic_like + rel.admiration - rel.dislike * 2) / 100)
+      elif trait in ("wise", "responsible", "righteous", "careful", "strict"):
+        weight *= 1 + rel.trust / 100 + c.experience / 200
+      else:
+        weight *= 1 + rel.trust / 200
+    weights.append(weight)
+  chosen = random.choices(eligible, weights=weights, k=1)[0]
+  chosen.status_change("deputy")
+  game.clan.deputy = chosen
+  game.cur_events_list.append(Single_Event(f"{leader.name} chooses {chosen.name} as deputy, guided by their own priorities.", "ceremony", [leader.ID, chosen.ID]))
+
+type(events_class).check_and_promote_deputy = _survival_choose_deputy
+
+def _survival_role_events():
+  living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons > 0]
+  random.shuffle(living)
+  count = 0
+  for a in living:
+    if count >= 3:
+      break
+    trait = _survival_trait_label(a)
+    if random.random() >= 0.22:
+      continue
+    b = None
+    changes = {}
+    story = ""
+    if a.status in ("leader", "deputy"):
+      candidates = [c for c in living if c.ID != a.ID]
+      if candidates:
+        b = random.choice(candidates)
+        if trait in ("cruel", "bloodthirsty", "arrogant", "vengeful"):
+          story = f"{b.name} feels belittled by {a.name}'s harsh orders."
+          changes = {"trust": -4, "dislike": 3}
+        elif trait in ("compassionate", "wise", "protective", "diplomatic", "sincere", "loyal"):
+          story = f"{b.name} appreciates how {a.name} listens to the Clan's concerns."
+          changes = {"trust": 3, "admiration": 2}
+        else:
+          b = None
+    elif a.status in ("medicine cat", "mediator"):
+      candidates = [c for c in living if c.ID != a.ID and (a.status == "mediator" or c.not_working())]
+      if candidates and trait in ("patient", "gentle", "empathetic", "compassionate", "wise", "diplomatic", "calm", "thoughtful"):
+        b = random.choice(candidates)
+        story = f"{b.name} feels supported by {a.name}'s patient attention."
+        changes = {"trust": 3, "comfortable": 3}
+      elif candidates and trait in ("cruel", "cold", "grumpy", "strict"):
+        b = random.choice(candidates)
+        story = f"{b.name} finds {a.name}'s manner difficult to deal with."
+        changes = {"comfortable": -3, "dislike": 2}
+    elif a.status == "elder":
+      candidates = [c for c in living if c.status in ("kitten", "apprentice")]
+      if candidates and trait in ("wise", "patient", "thoughtful", "loving", "playful"):
+        b = random.choice(candidates)
+        story = f"{b.name} enjoys hearing {a.name}'s stories about the Clan."
+        changes = {"admiration": 3, "comfortable": 2}
+    else:
+      children = [c for c in living if c.status == "kitten" and a.ID in c.get_parents()]
+      if children and trait in ("protective", "loving", "gentle", "patient", "devoted", "compassionate", "strict", "cruel", "cold", "independent"):
+        b = random.choice(children)
+        if trait in ("strict", "cruel", "cold", "independent"):
+          story = f"{b.name} struggles to feel understood by their parent {a.name}."
+          changes = {"comfortable": -2, "trust": -2}
+        else:
+          story = f"{b.name} feels safe spending time with their parent {a.name}."
+          changes = {"trust": 3, "comfortable": 3}
+    if b and changes:
+      _survival_role_event(b, a, story, changes)
+      count += 1
+
 def moonskip():
   _initialize_closed_clan()
   game.clan.clan_settings['12_moon_graduation'] = False
@@ -1452,6 +1646,7 @@ def moonskip():
     ))
   _survival_story_events()
   _survival_social_events()
+  _survival_role_events()
   _survival_mate_formation()
   current_patrols.clear()
 
