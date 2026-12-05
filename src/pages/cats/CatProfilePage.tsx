@@ -169,7 +169,7 @@ function CatProfilePage() {
             <details>
               <summary>Relationships</summary>
               <div className="details-content">
-                <RelationshipsDisplay relationships={relationships} />
+                <RelationshipsDisplay key={catID} relationships={relationships} cat={cat} />
               </div>
             </details>
           </div>

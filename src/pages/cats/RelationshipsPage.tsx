@@ -50,7 +50,7 @@ function RelationshipsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <RelationshipsDisplay relationships={relationships} />
+      <RelationshipsDisplay key={catID} relationships={relationships} cat={cat} />
     </BasePage>
   );
 }

@@ -296,7 +296,7 @@ def cat_to_dict(cat, depth=1):
     'dead': cat.dead,
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
-    'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0]) if cat.status in _SURVIVAL_APPRENTICES else ''),
+    'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
     'mentor': mentor,
     'apprentices': apprentices,
     'formerApprentices': former_apprentices,

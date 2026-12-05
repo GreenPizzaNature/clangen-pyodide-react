@@ -24,3 +24,12 @@
 .relationship {
   margin-bottom: 1em;
 }
+
+.relationship-browser { display: grid; gap: .65rem; min-width: 0; }
+.relationship-controls { display: grid; gap: .5rem; }
+.relationship-controls > input { width: 100%; box-sizing: border-box; font: inherit; }
+.relationship-controls select { font: inherit; max-width: 100%; }
+.relationship-group { border: 1px solid #8887; border-radius: .5rem; padding: .6rem; }
+.relationship-group > summary, .relationship > summary { cursor: pointer; padding: .4rem; overflow-wrap: anywhere; }
+.relationship-browser .relationships-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: .5rem; }
+.relationship-browser .relationship { margin: 0; border: 1px solid #8885; border-radius: .4rem; padding: .4rem; min-width: 0; }

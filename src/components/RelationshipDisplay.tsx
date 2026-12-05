@@ -1,13 +1,16 @@
 import { Link } from "react-router";
-import { Relationship } from "../python/types";
+import { useState } from "react";
+import { Cat, Relationship } from "../python/types";
 import CatDisplay from "./CatDisplay";
 import ProgressBar from "./generic/ProgressBar";
 import { TbFileDots } from "react-icons/tb";
 
+import "../styles/relationships-page.css";
+
 // TODO: switch alert to Dialog
 function RelationshipDisplay({ relationship }: { relationship: Relationship }) {
   return (
-    <div className="relationship">
+    <details className="relationship"><summary>{relationship.cat_to.name.display} · {relationship.cat_to.status}</summary>
       <Link to={`/cats/${relationship.cat_to_id}`}>
         <CatDisplay cat={relationship.cat_to} />
         {relationship.cat_to.name.display}
@@ -54,32 +57,78 @@ function RelationshipDisplay({ relationship }: { relationship: Relationship }) {
           <ProgressBar value={relationship.trust.valueOf()} />
         </li>
       </ul>
-    </div>
+    </details>
   );
 }
 
-function RelationshipsDisplay({
-  relationships,
-}: {
+const categories = ["Mates", "Family", "Mentors & apprentices", "Friends", "Rivals & enemies", "Other Clanmates", "Outsiders", "Deceased"] as const;
+type Category = typeof categories[number];
+
+function categoryFor(rel: Relationship, cat?: Cat): Category {
+  const target = rel.cat_to;
+  const id = rel.cat_to_id;
+  if (target.dead) return "Deceased";
+  if (target.outside || target.exiled) return "Outsiders";
+  if (rel.mates || cat?.mates.some(c => c.ID === id)) return "Mates";
+  if (rel.family || cat?.parents.some(c => c.ID === id) ||
+      cat?.adoptiveParents.some(c => c.ID === id) ||
+      target.parents.some(c => c.ID === rel.cat_from_id) ||
+      target.adoptiveParents.some(c => c.ID === rel.cat_from_id)) return "Family";
+  if (cat?.mentor?.ID === id || cat?.apprentices.some(c => c.ID === id) ||
+      cat?.formerApprentices.some(c => c.ID === id) ||
+      target.formerApprentices.some(c => c.ID === rel.cat_from_id)) return "Mentors & apprentices";
+  if (Number(rel.dislike) >= 40) return "Rivals & enemies";
+  if (Number(rel.platonic_like) >= 40 || Number(rel.romantic_love) >= 40) return "Friends";
+  return "Other Clanmates";
+}
+
+function RelationshipsDisplay({ relationships, cat }: {
   relationships: Relationship[] | undefined;
+  cat?: Cat;
 }) {
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("default");
+  const [showDead, setShowDead] = useState(false);
+  const [showOutside, setShowOutside] = useState(false);
+  if (!relationships) return <p>Loading relationships...</p>;
+  if (!relationships.length) return <p>This cat has no relationships you can view.</p>;
+  const filtered = relationships.filter(rel =>
+    (showDead || !rel.cat_to.dead) &&
+    (showOutside || !(rel.cat_to.outside || rel.cat_to.exiled)) &&
+    rel.cat_to.name.display.toLowerCase().includes(search.trim().toLowerCase())
+  );
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === "name") return a.cat_to.name.display.localeCompare(b.cat_to.name.display);
+    if (sort === "age") return Number(b.cat_to.moons) - Number(a.cat_to.moons);
+    if (sort === "affection") return Number(b.platonic_like) + Number(b.romantic_love) - Number(a.platonic_like) - Number(a.romantic_love);
+    if (sort === "dislike") return Number(b.dislike) - Number(a.dislike);
+    return 0;
+  });
   return (
-    <>
-      {relationships === undefined ||
-        (relationships.length <= 0 && (
-          <p>This cat has no relationships you can view.</p>
-        ))}
-      <div className="relationships-list">
-        {relationships?.map((rel) => {
-          return (
-            <RelationshipDisplay
-              key={`${rel.cat_from_id}_${rel.cat_to_id}`}
-              relationship={rel}
-            />
-          );
-        })}
+    <div className="relationship-browser">
+      <div className="relationship-controls">
+        <input aria-label="Search relationships" placeholder="Search for a cat..." value={search} onChange={e => setSearch(e.target.value)} />
+        <label>Sort: <select value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="default">Original order</option><option value="name">Name</option>
+          <option value="age">Oldest first</option><option value="affection">Affection</option>
+          <option value="dislike">Dislike</option>
+        </select></label>
+        <label><input type="checkbox" checked={showDead} onChange={e => setShowDead(e.target.checked)} /> Show deceased</label>
+        <label><input type="checkbox" checked={showOutside} onChange={e => setShowOutside(e.target.checked)} /> Show outsiders</label>
+        <small>{filtered.length} of {relationships.length} relationships</small>
       </div>
-    </>
+      {categories.map(group => {
+        const members = sorted.filter(rel => categoryFor(rel, cat) === group);
+        if (!members.length) return null;
+        return <details key={group + (search.trim() ? "-search" : "")} className="relationship-group" open={search.trim() ? true : undefined}>
+          <summary>{group} ({members.length})</summary>
+          <div className="relationships-list">
+            {members.map(rel => <RelationshipDisplay key={rel.cat_to_id} relationship={rel} />)}
+          </div>
+        </details>;
+      })}
+      {!filtered.length && <p>No matching relationships.</p>}
+    </div>
   );
 }
 
