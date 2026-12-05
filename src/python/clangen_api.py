@@ -282,8 +282,12 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   if second_parent and first_parent.gender == second_parent.gender and not clan.clan_settings["same sex birth"]:
     return chance
   factor = _survival_fertility(first_parent)[1]
+  if _survival_goal(first_parent) == 'raise a large family' and not _survival_goal_record(first_parent).get('achieved'):
+    factor *= 1.20
   if second_parent:
     factor *= _survival_fertility(second_parent)[1]
+    if _survival_goal(second_parent) == 'raise a large family' and not _survival_goal_record(second_parent).get('achieved'):
+      factor *= 1.20
   if factor <= 0:
     return 10**12
   return max(1.0, chance / factor)
@@ -349,6 +353,9 @@ def cat_to_dict(cat, depth=1):
     'description': description,
     'age': cat.age,
     'moons': cat.moons,
+    'ambition': _survival_goal(cat) or None,
+    'ambitionProgress': _survival_goal_progress(cat),
+    'reputationLabels': _survival_reputation_labels(cat) if depth > 0 else [],
     'fertility': _survival_fertility(cat)[0] if cat.moons >= 14 else None,
     'fertilityMultiplier': round(_survival_fertility(cat)[1], 2) if cat.moons >= 14 else None,
     'gender': cat.genderalign,
@@ -1202,6 +1209,8 @@ def _survival_apprentice_ex(self, cat):
     return
   label, speed, success = _survival_learning(cat)
   speed *= _survival_trait_factor(cat, 'practice')
+  if _survival_goal(cat) in ('master a skill', 'become leader', 'become deputy'):
+    speed *= 1.10
   mentor = Cat.fetch_cat(cat.mentor) if cat.mentor else None
   if _survival_active(mentor) and not mentor.not_working():
     speed *= _survival_trait_factor(mentor, 'teaching')
@@ -1414,7 +1423,13 @@ def _survival_mate_formation():
       if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
         reasons.append(("Clan survival", 0.025 * pressure))
       for reason, chance in reasons:
-        if random.random() < chance * _survival_trait_factor(a, 'mate') * _survival_trait_factor(b, 'mate'):
+        motivation = 1.0
+        for partner in (a, b):
+          if _survival_goal(partner) == 'find true love' and reason == 'love':
+            motivation *= 1.35
+          elif _survival_goal(partner) == 'live peacefully':
+            motivation *= 0.90
+        if random.random() < chance * motivation * _survival_trait_factor(a, 'mate') * _survival_trait_factor(b, 'mate'):
           choices.append((a, b, reason))
   if not choices:
     return
@@ -1524,6 +1539,8 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
     maximum = game.config["graduation"]["max_apprentice_age"]["apprentice"]
     if count < 3 and cat.moons < maximum + 3 and random.random() < chance:
       delays[cat.ID] = count + 1
+      if trait in ('cruel', 'vengeful', 'bloodthirsty', 'arrogant', 'jealous'):
+        _survival_rep_add(leader, 'harsh')
       text = f"{leader.name} refuses to grant {cat.name} their warrior name, postponing the ceremony."
       game.cur_events_list.append(Single_Event(text, "ceremony", [leader.ID, cat.ID]))
       _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
@@ -1543,6 +1560,7 @@ def _survival_perform_ceremonies(self, cat):
       if mentors:
         old_name = str(cat.name)
         self.ceremony(cat, "apprentice")
+        _survival_rep_add(leader, "harsh")
         game.cur_events_list.append(Single_Event(f"{leader.name} orders {old_name} to begin training a moon early, despite concerns from the nursery.", "ceremony", [leader.ID, cat.ID]))
         _survival_role_event(cat, leader, f"{cat.name} feels pressured by {leader.name}.", {"trust": -3, "comfortable": -3})
   return _original_survival_perform_ceremonies(self, cat)
@@ -1561,6 +1579,10 @@ def _survival_choose_deputy(self):
   trait = _survival_trait_label(leader)
   for c in eligible:
     weight = _survival_trait_factor(c, "deputy")
+    if _survival_goal(c) in ("become deputy", "become leader"):
+      weight *= 1.35
+    if "respected" in _survival_reputation_labels(c) and trait not in ("cruel", "vengeful", "jealous", "arrogant"):
+      weight *= 1.15
     rel = leader.relationships.get(c.ID)
     if rel:
       if trait in ("cruel", "arrogant", "jealous", "calculating", "vengeful"):
@@ -1630,7 +1652,164 @@ def _survival_role_events():
           changes = {"trust": 3, "comfortable": 3}
     if b and changes:
       _survival_role_event(b, a, story, changes)
+      if changes.get('trust', 0) < 0 or changes.get('dislike', 0) > 0:
+        _survival_rep_add(a, 'conflict')
+        if a.status in ('leader', 'deputy'):
+          _survival_rep_add(a, 'harsh')
+      elif changes.get('trust', 0) > 0 or changes.get('comfortable', 0) > 0:
+        _survival_rep_add(a, 'helpful')
       count += 1
+
+# Personal goals and earned reputations persist in the simulator save.
+_SURVIVAL_GOALS = ("become leader", "become deputy", "raise a large family",
+  "master a skill", "train three apprentices", "find true love",
+  "live peacefully", "become respected", "protect the Clan", "no particular ambition")
+def _survival_goal_record(cat):
+  import hashlib
+  records = clangensim_data.setdefault("survival_ambitions", {})
+  if cat.ID in records:
+    return records[cat.ID]
+  if cat.moons < 6 or cat.dead:
+    return {}
+  trait = _survival_trait_label(cat)
+  pool = list(_SURVIVAL_GOALS)
+  if trait in ("ambitious", "confident", "proud", "calculating", "competitive"):
+    pool += ["become leader", "become deputy", "become respected"] * 3
+  if trait in ("loving", "devoted", "gentle", "faithful", "protective"):
+    pool += ["raise a large family", "find true love"] * 3
+  if trait in ("disciplined", "perfectionist", "resourceful", "determined"):
+    pool += ["master a skill", "train three apprentices"] * 3
+  if trait in ("calm", "lonesome", "reserved", "independent", "patient"):
+    pool += ["live peacefully", "no particular ambition"] * 3
+  if trait in ("loyal", "bold", "fierce", "protective", "righteous"):
+    pool += ["protect the Clan"] * 4
+  if cat.status in ("medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice", "elder", "leader"):
+    pool = [g for g in pool if g not in ("become deputy", "become leader") or (g == "become leader" and cat.status == "leader")]
+  if cat.no_kits:
+    pool = [g for g in pool if g != "raise a large family"]
+  if cat.no_mates:
+    pool = [g for g in pool if g != "find true love"]
+  key = game.clan.name + ":" + str(cat.ID) + ":ambition-v1"
+  i = int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % len(pool)
+  record = {"goal": pool[i], "assigned": game.clan.age, "achieved": False}
+  records[cat.ID] = record
+  return record
+
+def _survival_goal(cat):
+  return _survival_goal_record(cat).get("goal", "")
+
+def _survival_rep_record(cat):
+  return clangensim_data.setdefault("survival_reputations", {}).setdefault(cat.ID, {})
+
+def _survival_rep_add(cat, key, amount=1):
+  record = _survival_rep_record(cat)
+  record[key] = min(100, record.get(key, 0) + amount)
+
+def _survival_peer_stats(cat):
+  peers = [c for c in Cat.all_cats.values() if c.ID != cat.ID and _survival_active(c)
+           and c.ID in game.clan.clan_cats and c.moons >= 6]
+  rels = [c.relationships[cat.ID] for c in peers if cat.ID in c.relationships]
+  if not rels:
+    return 0, 0, 0, 0, 0
+  n = len(rels)
+  return n, sum(r.admiration for r in rels)/n, sum(r.trust for r in rels)/n, sum(r.platonic_like for r in rels)/n, sum(r.dislike for r in rels)/n
+
+def _survival_reputation_labels(cat):
+  record = clangensim_data.get("survival_reputations", {}).get(cat.ID, {})
+  labels = []
+  for key, label, threshold in (
+      ("helpful", "dependable", 5), ("protective", "protector", 5),
+      ("conflict", "troublemaker", 5), ("harsh", "tyrant", 5),
+      ("teaching", "exceptional mentor", 8)):
+    if record.get(key, 0) >= threshold:
+      labels.append(label)
+  n, admiration, trust, like, dislike = _survival_peer_stats(cat)
+  if n >= 2:
+    if admiration >= 65: labels.append("respected")
+    if like >= 65 and trust >= 55: labels.append("beloved")
+    if trust <= 25 and dislike >= 45: labels.append("untrustworthy")
+    if dislike >= 65: labels.append("feared")
+  if len(cat.former_apprentices) >= 3:
+    labels.append("experienced mentor")
+  return labels or ["not yet established"]
+
+def _survival_goal_progress(cat):
+  record = _survival_goal_record(cat)
+  goal = record.get("goal", "")
+  if not goal:
+    return ""
+  if record.get("achieved"):
+    return "achieved"
+  if goal == "become leader": return "deputy" if cat.status == "deputy" else "awaiting opportunity"
+  if goal == "become deputy": return "eligible" if cat.status == "warrior" and (cat.apprentice or cat.former_apprentices) else "building experience"
+  if goal == "raise a large family": return f"{min(5, len(cat.get_children()))}/5 kits"
+  if goal == "train three apprentices": return f"{min(3, len(cat.former_apprentices))}/3 former apprentices"
+  if goal == "master a skill":
+    skill = getattr(cat.skills, "primary", None)
+    return f"{skill.points if skill else 0} skill points (target 100)"
+  if goal == "find true love": return "has a mate" if cat.mate else "seeking a bond"
+  if goal == "become respected": return "building admiration"
+  if goal == "protect the Clan": return f"{min(5, _survival_rep_record(cat).get('protective', 0))}/5 protective acts"
+  if goal == "live peacefully": return f"{min(12, record.get('peaceful', 0))}/12 peaceful moons"
+  return "no fixed goal"
+
+def _survival_ambition_events():
+  living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons >= 6]
+  random.shuffle(living)
+  count = 0
+  for cat in living:
+    record = _survival_goal_record(cat)
+    goal = record.get("goal")
+    if not goal or record.get("achieved"):
+      continue
+    rep = _survival_rep_record(cat)
+    # Peaceful moons depend on the cat's own current conflicts.
+    if goal == "live peacefully":
+      if not any(r.dislike >= 50 and _survival_active(r.cat_to) for r in cat.relationships.values()):
+        record["peaceful"] = record.get("peaceful", 0) + 1
+      else:
+        record["peaceful"] = 0
+    skill = getattr(cat.skills, "primary", None)
+    done = (
+      (goal == "become leader" and cat.status == "leader") or
+      (goal == "become deputy" and cat.status in ("deputy", "leader")) or
+      (goal == "raise a large family" and len(cat.get_children()) >= 5) or
+      (goal == "train three apprentices" and len(cat.former_apprentices) >= 3) or
+      (goal == "master a skill" and skill and skill.points >= 100) or
+      (goal == "find true love" and any("soulmate" in _survival_relationship_types(cat, cat.relationships[tid]) for tid in cat.mate if tid in cat.relationships and _survival_active(cat.relationships[tid].cat_to))) or
+      (goal == "become respected" and "respected" in _survival_reputation_labels(cat)) or
+      (goal == "protect the Clan" and rep.get("protective", 0) >= 5) or
+      (goal == "live peacefully" and record.get("peaceful", 0) >= 12))
+    if done:
+      record["achieved"] = True
+      record["achieved_moon"] = game.clan.age
+      game.cur_events_list.append(Single_Event(f"{cat.name} has fulfilled their ambition to {goal}.", "misc", [cat.ID]))
+      continue
+    if count >= 3 or cat.not_working() or random.random() >= 0.20:
+      continue
+    if goal in ("master a skill", "become leader", "become deputy") and skill and cat.status in ("warrior", "apprentice", "deputy", "leader", "medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice"):
+      before = skill.points
+      skill.points += 2
+      if skill.points > before:
+        game.cur_events_list.append(Single_Event(f"{cat.name} practices with their future ambition in mind. (+{skill.points-before} skill points)", "misc", [cat.ID]))
+        count += 1
+    elif goal in ("protect the Clan", "become respected", "train three apprentices"):
+      peers = [c for c in living if c.ID != cat.ID and (goal != "train three apprentices" or c.ID in cat.apprentice)]
+      if peers:
+        b = random.choice(peers)
+        if goal == "protect the Clan":
+          _survival_rep_add(cat, "protective")
+          story = f"{cat.name} helps {b.name} check the camp for hazards."
+        elif goal == "train three apprentices":
+          _survival_rep_add(cat, "teaching")
+          story = f"{cat.name} spends extra time encouraging their apprentice {b.name}."
+          if not b.not_working():
+            b.experience += 1
+        else:
+          _survival_rep_add(cat, "helpful")
+          story = f"{cat.name} volunteers to help {b.name} with their duties."
+        _survival_role_event(b, cat, story, {"trust": 2, "admiration": 3})
+        count += 1
 
 def moonskip():
   _initialize_closed_clan()
@@ -1648,6 +1827,7 @@ def moonskip():
   _survival_social_events()
   _survival_role_events()
   _survival_mate_formation()
+  _survival_ambition_events()
   current_patrols.clear()
 
 def get_events():

@@ -57,6 +57,9 @@ type Cat = {
   ID: string;
   name: Name;
   moons: number;
+  ambition?: string | null;
+  ambitionProgress?: string;
+  reputationLabels?: string[];
   fertility?: string | null;
   fertilityMultiplier?: number | null;
   gender: string;

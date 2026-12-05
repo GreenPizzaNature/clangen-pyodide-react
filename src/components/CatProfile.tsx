@@ -38,6 +38,8 @@ function CatProfile({ cat }: { cat: Cat }) {
         <li>{cat.gender}</li>
         <li>{cat.age}</li>
         <li>{cat.trait}</li>
+        {cat.ambition && <li>ambition: {cat.ambition}{cat.ambitionProgress && <> — {cat.ambitionProgress}</>}</li>}
+        {!!cat.reputationLabels?.length && <li>reputation: {cat.reputationLabels.join(', ')}</li>}
         <li>{cat.skillString} </li>
         <li>
           {cat.moons.toString()} <Pluralize num={cat.moons}>moon</Pluralize>
