@@ -326,6 +326,8 @@ def _survival_fertility_index(cat, visiting=None):
   return index
 
 def _survival_fertility(cat):
+  if "infertility" in cat.permanent_condition:
+    return "infertile", 0.0
   label, multiplier = _SURVIVAL_FERTILITY[_survival_fertility_index(cat)]
   # Gradual additional decline beyond 60 moons, floor 20% of base.
   age_factor = max(0.20, 1.0 - max(0, cat.moons - 60) / 120.0)
@@ -358,6 +360,159 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
 
 Pregnancy_Events.get_balanced_kit_chance = staticmethod(_survival_balanced_kit_chance)
 Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pregnant)
+
+
+# Medical expansion: register the same definitions in both engine dictionaries.
+# All numbers are game-balance parameters, not veterinary advice.
+from scripts.cat import cats as _medical_cats
+from scripts.events_module.condition_events import Condition_Events as _MedicalEvents
+from copy import deepcopy as _medical_copy
+
+_MEDICAL_INJURIES = {
+  # severity, untreated/treated duration, mortality denominator, risks, herbs
+  "concussion": ("major",3,2,180, [("headache",6),("balance disorder",65)], ["poppy","thyme"]),
+  "broken ribs": ("major",4,3,160,[("raspy lungs",70)],["poppy","comfrey"]),
+  "broken pelvis": ("major",6,4,120,[("chronic back pain",40),("arthritis",65)],["comfrey","poppy"]),
+  "difficult birth": ("major",4,3,150,[("blood loss",18),("an infected wound",25)],["raspberry","cobwebs","marigold"]),
+  "miscarriage": ("major",2,1,0,[("blood loss",30),("grief stricken",12)],["raspberry","poppy","thyme"]),
+  "muscle tear": ("major",3,2,0,[("chronic nerve pain",85)],["comfrey","ragwort","poppy"]),
+  "torn claw": ("minor",2,1,0,[("an infected wound",20)],["marigold","cobwebs"]),
+}
+_MEDICAL_CHRONIC = {
+  # severity, monthly mortality denominator, flare/complication risks, herbs
+  "asthma": ("minor",0,[("whitecough",35)],["coltsfoot","lungwort"]),
+  "arthritis": ("minor",0,[("joint pain",12)],["ragwort","juniper"]),
+  "missing eye": ("minor",0,[],[]),
+  "infertility": ("minor",0,[],[]),
+  "balance disorder": ("minor",0,[("constantly dizzy",65)],["thyme"]),
+  "chronic anxiety": ("minor",0,[("constant nightmares",20)],["thyme","poppy"]),
+  "weakened immune system": ("minor",0,[("running nose",25),("whitecough",50)],["lungwort","juniper"]),
+  "trauma-related nightmares": ("minor",0,[("constant nightmares",12)],["thyme","poppy"]),
+  "chronic nerve pain": ("minor",0,[("phantom pain",15),("sore",20)],["poppy","ragwort"]),
+  "dental disease": ("minor",0,[("stomachache",40),("an infected wound",75)],["marigold","poppy"]),
+  "heart disease": ("minor",220,[("shock",75)],["juniper"]),
+  "kidney disease": ("minor",250,[("dehydrated",30),("stomachache",45)],["moss"]),
+  "chronic fatigue": ("minor",0,[("sore",18)],["thyme","ragwort"]),
+  "chronic digestive problems": ("minor",0,[("stomachache",15),("diarrhea",25)],["juniper"]),
+  "chronic back pain": ("minor",0,[("joint pain",18),("sore",15)],["comfrey","poppy"]),
+}
+def _medical_mortality(n):
+  return {age: (max(1,int(n*factor)) if n else 0) for age,factor in
+          (("newborn",.45),("kitten",.6),("adolescent",.9),("young adult",1),
+           ("adult",1),("senior adult",.8),("senior",.5))}
+def _medical_risks(items):
+  return [{"name":n,"chance":chance} for n,chance in items]
+def _register_medical_expansion():
+  for name,(severity,duration,treated,mortality,risks,herbs) in _MEDICAL_INJURIES.items():
+    definition={"severity":severity,"duration":duration,"medicine_duration":treated,
+      "mortality":_medical_mortality(mortality),"risks":_medical_risks(risks),
+      "illness_infectiousness":[],"also_got":[],"cause_permanent":[],"herbs":herbs}
+    _medical_cats.INJURIES[name]=_medical_copy(definition)
+    _MedicalEvents.INJURIES[name]=_medical_copy(definition)
+    _MedicalEvents.INJURY_HEALED_STRINGS[name]=[f"m_c has recovered from {name}.",f"m_c's {name} has healed."]
+    _MedicalEvents.INJURY_DEATH_STRINGS[name]=[f"m_c died from complications of {name}."]
+    _MedicalEvents.INJURY_RISK_STRINGS[name]={risk:[f"m_c develops {risk} while recovering from {name}.",f"m_c develops {risk} while recovering from {name}."] for risk,_ in risks}
+  for name,(severity,mortality,risks,herbs) in _MEDICAL_CHRONIC.items():
+    # Congenital incidence is handled by our explicit, rare rolls below.
+    definition={"severity":severity,"congenital":"never","moons_until":0,
+      "mortality":_medical_mortality(mortality),"risks":_medical_risks(risks),
+      "illness_infectiousness":[],"herbs":herbs}
+    _medical_cats.PERMANENT[name]=_medical_copy(definition)
+    _MedicalEvents.PERMANENT[name]=_medical_copy(definition)
+    _MedicalEvents.CONGENITAL_CONDITION_GOT_STRINGS[name]=[f"m_c is diagnosed with {name}.",f"m_c is diagnosed with {name}."]
+    _MedicalEvents.PERM_CONDITION_RISK_STRINGS[name]={risk:[f"m_c experiences {risk} related to {name}.",f"m_c experiences {risk} related to {name}."] for risk,_ in risks}
+_register_medical_expansion()
+
+def _medical_add(cat,name,reason,born=False):
+  if name in cat.injuries or name in cat.permanent_condition or cat.dead:
+    return False
+  if name in _MEDICAL_INJURIES:
+    cat.get_injured(name,event_triggered=True)
+  else:
+    if not cat.get_permanent_condition(name,born_with=born,event_triggered=True):
+      return False
+    if name=="missing eye":
+      if not any(s in cat.pelt.scars for s in ("LEFTBLIND","RIGHTBLIND","BOTHBLIND")):
+        cat.pelt.scars.append(random.choice(("LEFTBLIND","RIGHTBLIND")))
+  game.cur_events_list.append(Single_Event(f"{cat.name} {reason} ({name}).","health",[cat.ID]))
+  return True
+
+def _medical_tick():
+  # At most two spontaneous diagnoses/accidents per Clan moon. Existing
+  # injury complications and pregnancy outcomes are separate.
+  cats=[c for c in Cat.all_cats.values() if _survival_active(c)]
+  random.shuffle(cats)
+  count=0
+  congenital=clangensim_data.setdefault("medical_birth_checks",[])
+  checked=set(congenital)
+  congenital_options=[("asthma",.003),("weakened immune system",.003),("balance disorder",.002),("heart disease",.001),("chronic digestive problems",.002)]
+  for cat in cats:
+    if cat.moons<=1 and cat.ID not in checked:
+      checked.add(cat.ID)
+      roll=random.random()
+      for name,chance in congenital_options:
+        if roll<chance:
+          _medical_add(cat,name,"is born with a chronic condition",born=True)
+          break
+        roll-=chance
+    if cat.moons>=15 and _survival_fertility_index(cat)==len(_SURVIVAL_FERTILITY)-1:
+      # Existing infertile fertility tier is a diagnosis, not a second 1% roll.
+      _medical_add(cat,"infertility","is found to be unable to have biological kits")
+    if count>=2 or cat.moons<6:
+      continue
+    # Per-cat monthly base incidence; only one result per cat.
+    options=[]
+    if not cat.not_working() and cat.status in ("warrior","deputy","leader","apprentice","medicine cat","medicine cat apprentice"):
+      options.extend([("torn claw",.0025),("muscle tear",.0018),("concussion",.0008),("broken ribs",.0005),("broken pelvis",.0002)])
+    if cat.moons>=14:
+      options.extend([("chronic anxiety",.0007),("chronic fatigue",.0005),("chronic digestive problems",.0005),("asthma",.0003),("weakened immune system",.0003)])
+    if cat.moons>=60:
+      options.extend([("arthritis",.0015),("dental disease",.0014),("chronic back pain",.0010),("heart disease",.0005),("kidney disease",.0005)])
+    if cat.moons>=100:
+      options.extend([("arthritis",.002),("dental disease",.001),("heart disease",.001),("kidney disease",.001)])
+    if "head damage" in cat.injuries:
+      options.extend([("concussion",.06),("balance disorder",.015)])
+    if "damaged eyes" in cat.injuries:
+      options.append(("missing eye",.008))
+    if "broken back" in cat.injuries:
+      options.extend([("chronic back pain",.025),("chronic nerve pain",.015)])
+    if "lingering shock" in cat.injuries or "lasting grief" in cat.permanent_condition:
+      options.extend([("trauma-related nightmares",.025),("chronic anxiety",.015)])
+    if "recovering from birth" in cat.injuries and "blood loss" in cat.injuries:
+      options.append(("infertility",.003))
+    roll=random.random()
+    for name,chance in options:
+      if roll<chance:
+        if _medical_add(cat,name,"develops a condition" if name in _MEDICAL_CHRONIC else "is injured"):
+          count+=1
+        break
+      roll-=chance
+  clangensim_data["medical_birth_checks"]=sorted(checked)
+
+_original_medical_birth=Pregnancy_Events.handle_two_moon_pregnant
+_original_medical_midpregnancy=Pregnancy_Events.handle_one_moon_pregnant
+def _medical_midpregnancy(cat,clan):
+  if cat.ID in clan.pregnancy_data and not cat.dead and not cat.outside:
+    risk=.025 + (.025 if cat.moons>=85 else 0) + (.02 if "heart disease" in cat.permanent_condition or "kidney disease" in cat.permanent_condition else 0)
+    if random.random()<risk:
+      clan.pregnancy_data.pop(cat.ID,None)
+      cat.injuries.pop("pregnant",None)
+      cat.birth_cooldown=game.config["pregnancy"]["birth_cooldown"]
+      _medical_add(cat,"miscarriage","loses the expected litter and needs time to recover")
+      return
+  return _original_medical_midpregnancy(cat,clan)
+def _medical_birth(cat,clan):
+  pregnant=cat.ID in clan.pregnancy_data
+  amount=clan.pregnancy_data.get(cat.ID,{}).get("amount",0)
+  result=_original_medical_birth(cat,clan)
+  if pregnant and cat.ID not in clan.pregnancy_data and not cat.dead and not cat.outside:
+    risk=.06+(.04 if amount>=5 else 0)+(.04 if cat.moons>=85 else 0)
+    if "blood loss" in cat.injuries or random.random()<risk:
+      _medical_add(cat,"difficult birth","needs extended care after a difficult kitting")
+  return result
+Pregnancy_Events.handle_one_moon_pregnant=staticmethod(_medical_midpregnancy)
+Pregnancy_Events.handle_two_moon_pregnant=staticmethod(_medical_birth)
+
 
 def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
@@ -2102,6 +2257,7 @@ def moonskip():
   _survival_role_events()
   _survival_mate_formation()
   _survival_ambition_events()
+  _medical_tick()
   _rival_tick()
   _war_capture_event()
   current_patrols.clear()
