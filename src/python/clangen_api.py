@@ -1133,6 +1133,14 @@ def _survival_apprentice_ex(self, cat):
   if gained <= 0:
     return
   label, speed, success = _survival_learning(cat)
+  mentor_rel = cat.relationships.get(cat.mentor)
+  if mentor_rel and not mentor_rel.cat_to.dead and not mentor_rel.cat_to.outside and not mentor_rel.cat_to.exiled and not mentor_rel.cat_to.not_working():
+    if mentor_rel.trust >= 70 and mentor_rel.dislike < 40:
+      speed *= 1.15
+      success = min(0.95, success + 0.08)
+    elif mentor_rel.dislike >= 50:
+      speed *= 0.85
+      success = max(0.05, success - 0.08)
   cat.experience = before + max(1, round(gained * speed))
   if cat.not_working() or random.random() >= 0.35:
     return
@@ -1156,6 +1164,115 @@ def _survival_apprentice_ex(self, cat):
 
 type(events_class).handle_apprentice_EX = _survival_apprentice_ex
 
+# Relationship-specific interactions. One event per pair, with bounded changes.
+# The direction is from a toward b; reciprocal changes require their own bond.
+_SURVIVAL_SOCIAL_EVENTS = {
+  "best friend": [
+    ("{a} shares a favorite memory with {b}.", {"trust": 3, "comfortable": 3}, 0),
+    ("{a} saves a comfortable spot beside {b}.", {"platonic_like": 3, "comfortable": 2}, 0)],
+  "close friend": [
+    ("{a} seeks out {b} to share news about the day.", {"trust": 3, "platonic_like": 2}, 0)],
+  "confidant": [
+    ("{a} confides a worry to {b} and feels understood.", {"trust": 4, "comfortable": 3, "dislike": -1}, 0)],
+  "soulmate": [
+    ("{a} reflects on how much their life with {b} means to them.", {"romantic_love": 3, "comfortable": 3, "dislike": -2}, 0)],
+  "romantic bond": [
+    ("{a} finds a quiet moment to spend with their mate {b}.", {"romantic_love": 3, "trust": 2}, 0)],
+  "platonic bond": [
+    ("{a} appreciates the dependable companionship of {b}.", {"platonic_like": 3, "trust": 3}, 0)],
+  "mutual crush": [
+    ("{a} looks forward to every chance to talk with {b}.", {"romantic_love": 4, "comfortable": 2}, 0)],
+  "crush": [
+    ("{a} hopes to make a good impression on {b}.", {"romantic_love": 2, "admiration": 2}, 0)],
+  "unreturned affection": [
+    ("{a} realizes that {b} may not return their feelings.", {"romantic_love": -4, "jealousy": 1}, 0)],
+  "strained mate bond": [
+    ("{a} and {b} struggle to find common ground.", {"dislike": 3, "trust": -2}, 0),
+    ("{a} decides to listen to {b} instead of arguing.", {"dislike": -4, "trust": 3}, 0)],
+  "close family bond": [
+    ("{a} takes comfort in spending time with their relative {b}.", {"comfortable": 3, "trust": 3}, 0)],
+  "strained family bond": [
+    ("{a} finds it difficult to discuss an old disagreement with {b}.", {"dislike": 2, "comfortable": -2}, 0),
+    ("{a} makes a small effort to reconnect with {b}.", {"dislike": -3, "trust": 2}, 0)],
+  "sibling rivalry": [
+    ("{a} compares their progress with their sibling {b}.", {"jealousy": 3, "admiration": 1}, 0)],
+  "friendly rival": [
+    ("{a} feels inspired to practice after watching {b} succeed.", {"admiration": 3, "platonic_like": 1}, 2)],
+  "bitter rival": [
+    ("{a} resents the praise that {b} receives.", {"jealousy": 3, "dislike": 2}, 0)],
+  "enemy": [
+    ("{a} chooses to keep their distance from {b} after a tense exchange.", {"dislike": 3, "trust": -2}, 0)],
+  "distrust": [
+    ("{a} hesitates to rely on {b}.", {"trust": -2}, 0)],
+  "envy": [
+    ("{a} struggles not to compare themselves with {b}.", {"jealousy": 2}, 0)],
+  "role model": [
+    ("{a} practices a technique they admire in {b}.", {"admiration": 2, "trust": 1}, 2)],
+  "trusted mentor": [
+    ("{a} feels comfortable asking their mentor {b} for extra help.", {"trust": 3, "comfortable": 2}, 2)],
+  "trusted apprentice": [
+    ("{a} praises the progress of their apprentice {b}.", {"admiration": 3, "trust": 2}, 0)],
+  "former mentor": [
+    ("{a} fondly recalls a lesson from their former mentor {b}.", {"admiration": 2, "platonic_like": 2}, 0)],
+  "friend": [
+    ("{a} enjoys a friendly conversation with {b}.", {"platonic_like": 3, "comfortable": 1}, 0)],
+  "acquaintance": [
+    ("{a} gets to know {b} a little better.", {"platonic_like": 2, "trust": 1}, 0)],
+}
+
+def _survival_social_events():
+  living = [c for c in Cat.all_cats.values() if not c.dead and not c.outside
+            and not c.exiled and c.moons > 0 and c.ID in game.clan.clan_cats]
+  by_id = {c.ID: c for c in living}
+  random.shuffle(living)
+  used = set()
+  recent = clangensim_data.get("survival_social_recent", [])
+  # Cap added interactions at three per moon, with no cat involved twice.
+  count = 0
+  for a in living:
+    if count >= 3:
+      break
+    if a.ID in used or random.random() >= 0.40:
+      continue
+    candidates = [(rel, by_id[tid]) for tid, rel in a.relationships.items()
+                  if tid in by_id and tid != a.ID and tid not in used]
+    random.shuffle(candidates)
+    for rel, b in candidates:
+      labels = _survival_relationship_types(a, rel)
+      eligible = [label for label in labels if label in _SURVIVAL_SOCIAL_EVENTS]
+      if not eligible:
+        continue
+      kind = random.choice(eligible)
+      templates = _SURVIVAL_SOCIAL_EVENTS[kind]
+      options = [i for i in range(len(templates)) if kind + ":" + str(i) not in recent]
+      index = random.choice(options or list(range(len(templates))))
+      template, changes, skill_bonus = templates[index]
+      actual = []
+      for stat, delta in changes.items():
+        before = getattr(rel, stat)
+        setattr(rel, stat, max(0, min(100, before + delta)))
+        diff = getattr(rel, stat) - before
+        if diff:
+          actual.append(f"{diff:+g} {stat.replace('_', ' ')}")
+      if skill_bonus and a.status in _SURVIVAL_APPRENTICES and not a.not_working():
+        skill = getattr(a.skills, "primary", None)
+        if skill:
+          before = skill.points
+          skill.points += skill_bonus
+          if skill.points != before:
+            actual.append(f"+{skill.points - before} skill points")
+      if not actual:
+        continue
+      story = template.format(a=str(a.name), b=str(b.name))
+      message = story + " (" + ", ".join(actual) + ")"
+      rel.log.append(message)
+      game.cur_events_list.append(Single_Event(message, "relation", [a.ID, b.ID]))
+      recent.append(kind + ":" + str(index))
+      used.update((a.ID, b.ID))
+      count += 1
+      break
+  clangensim_data["survival_social_recent"] = recent[-12:]
+
 def moonskip():
   _initialize_closed_clan()
   game.clan.clan_settings['12_moon_graduation'] = False
@@ -1167,6 +1284,7 @@ def moonskip():
       "misc"
     ))
   _survival_story_events()
+  _survival_social_events()
   current_patrols.clear()
 
 def get_events():
