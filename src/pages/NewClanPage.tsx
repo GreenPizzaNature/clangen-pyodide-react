@@ -37,6 +37,8 @@ const biomeVariants: { [biome: string]: string[][] } = {
 
 function NewClanPage() {
   const [cats, setCats] = useState<Cat[]>([]);
+  const [starterError, setStarterError] = useState("");
+  const [starterLoading, setStarterLoading] = useState(true);
   const [leader, setLeader] = useState<string>("");
   const [deputy, setDeputy] = useState<string>("");
   const [med, setMed] = useState<string>("");
@@ -55,8 +57,26 @@ function NewClanPage() {
     clangenRunner.getRandomClanName().then((name) => setClanName(name));
   }
 
+  function loadStarterCats() {
+    setStarterLoading(true);
+    setStarterError("");
+    clangenRunner.initializeStarterCats()
+      .then((result) => {
+        if (!result.length) throw new Error("No starter cats were generated.");
+        setCats(result);
+        setLeader("");
+        setDeputy("");
+        setMed("");
+      })
+      .catch((err) => {
+        console.error("Starter cat generation failed", err);
+        setStarterError("Could not generate starter cats. Try again or refresh this page.");
+      })
+      .finally(() => setStarterLoading(false));
+  }
+
   useEffect(() => {
-    clangenRunner.initializeStarterCats().then((cats) => setCats(cats));
+    loadStarterCats();
   }, []);
 
   useEffect(() => {
@@ -75,6 +95,10 @@ function NewClanPage() {
     e.preventDefault();
     const target = e.target as HTMLFormElement;
 
+    if (starterLoading || !cats.length || !leader || !deputy || !med || new Set([leader, deputy, med]).size !== 3) {
+      alert("Please choose three different cats for the founding roles.");
+      return;
+    }
     if (!target.reportValidity()) {
       return;
     }
@@ -181,6 +205,8 @@ function NewClanPage() {
 
         <fieldset>
           <legend>Cats</legend>
+          {starterLoading && <p role="status">Generating starter cats...</p>}
+          {starterError && <div role="alert"><p>{starterError}</p><button type="button" onClick={loadStarterCats}>Try again</button></div>}
           <div className="select-clan-cats">
             {cats.map((cat) => (
               <div className="clan-cats" key={cat.ID}>

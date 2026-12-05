@@ -168,7 +168,8 @@ def reload_clan():
   current_patrols.clear()
 
 def erase_clan():
-  shutil.rmtree("/mnt/saves")
+  if os.path.isdir("/mnt/saves"):
+    shutil.rmtree("/mnt/saves")
 
 def id_list_to_dict_list(lst):
     return list(map(lambda cat_id : cat_to_dict(Cat.all_cats[cat_id], 0), lst))
@@ -300,7 +301,7 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
 Pregnancy_Events.get_balanced_kit_chance = staticmethod(_survival_balanced_kit_chance)
 Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pregnant)
 
-def cat_to_dict(cat, depth=1):
+def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
     return None
 
@@ -315,7 +316,8 @@ def cat_to_dict(cat, depth=1):
   else:
     backstory = 'Clanborn'
 
-  if "leader" in cat.status and not cat.dead:
+  preview = preview or game.clan is None
+  if "leader" in cat.status and not cat.dead and not preview:
     leader_lives = game.clan.leader_lives
   else:
     leader_lives = None
@@ -353,11 +355,11 @@ def cat_to_dict(cat, depth=1):
     'description': description,
     'age': cat.age,
     'moons': cat.moons,
-    'ambition': _survival_goal(cat) or None,
-    'ambitionProgress': _survival_goal_progress(cat),
-    'reputationLabels': _survival_reputation_labels(cat) if depth > 0 else [],
-    'fertility': _survival_fertility(cat)[0] if cat.moons >= 14 else None,
-    'fertilityMultiplier': round(_survival_fertility(cat)[1], 2) if cat.moons >= 14 else None,
+    'ambition': (_survival_goal(cat) or None) if not preview else None,
+    'ambitionProgress': _survival_goal_progress(cat) if not preview else '',
+    'reputationLabels': _survival_reputation_labels(cat) if depth > 0 and not preview else [],
+    'fertility': _survival_fertility(cat)[0] if cat.moons >= 14 and not preview else None,
+    'fertilityMultiplier': round(_survival_fertility(cat)[1], 2) if cat.moons >= 14 and not preview else None,
     'gender': cat.genderalign,
     'sex': cat.gender,
     'pronouns': pronouns,
@@ -426,7 +428,7 @@ def initialize_starting_cats():
   cats = []
   create_example_cats()
   for _, cat in game.choose_cats.items():
-    cats.append(cat_to_dict(cat))
+    cats.append(cat_to_dict(cat, preview=True))
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, members, season):
