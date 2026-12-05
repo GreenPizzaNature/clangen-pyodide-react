@@ -89,13 +89,6 @@ function CatProfile({ cat }: { cat: Cat }) {
           </li>
         )}
       </ul>
-      {!!cat.specializedSkills?.length && <details style={{marginTop:".6em",maxWidth:"100%"}}>
-        <summary>Skills &amp; natural aptitude</summary>
-        <div style={{padding:".5em",minWidth:0}}>
-          <small>Learned skill (0–100) is separate from natural learning speed.</small>
-          {cat.specializedSkills.map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.specialty ? " — specialty" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
-        </div>
-      </details>}
     </>
   );
 }
