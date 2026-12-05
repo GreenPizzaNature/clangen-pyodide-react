@@ -36,6 +36,17 @@ export default function OtherClansPage() {
       <div style={{display:"flex",alignItems:"center",gap:12}}><ClanSymbol symbol={c.symbol}/><div><b>{c.name}Clan</b><div>{c.isEnemy ? "At war" : c.relations >= 17 ? "Allied" : c.relations <= 7 ? "Hostile" : "Neutral"}</div><div>{c.temperament}</div></div></div>
       <p>Relations: {c.relations}/30</p><progress aria-label={c.name+" relations"} value={Math.max(0,Math.min(30,c.relations))} max={30}/>
       <p>Prisoners held: {prisoners.filter(p=>p.clan===c.name).length}</p>
+      <p><b>Population: {c.roster?.filter(x=>x.state==="living").length ?? 0}</b></p>
+      <details>
+        <summary>Clan roster ({c.roster?.filter(x=>x.state==="living").length ?? 0})</summary>
+        {["leader","deputy","medicine cat","warrior","apprentice","kitten","elder"].map(rank=><div key={rank}>
+          <h4>{rank} ({c.roster?.filter(x=>x.rank===rank && x.state==="living").length ?? 0})</h4>
+          {c.roster?.filter(x=>x.rank===rank && x.state==="living").map(x=><div key={x.id} style={{padding:".4em",borderBottom:"1px solid currentColor"}}><b>{x.name}</b> · {x.moons} moons · {x.sex} · {x.trait}{x.mate && <div>Mate: {c.roster?.find(m=>m.id===x.mate)?.name ?? "unknown"}</div>}{x.parents.length>0 && <div>Parents: {x.parents.map(id=>c.roster?.find(m=>m.id===id)?.name ?? "unknown").join(", ")}</div>}</div>)}
+        </div>)}
+      </details>
+      <details><summary>Recent Clan events</summary>{[...(c.recentEvents ?? [])].reverse().map((e,i)=><p key={i}>Moon {e.moon}: {e.text}</p>)}</details>
+      <details><summary>Population history</summary>{[...(c.history ?? [])].reverse().map(e=><div key={e.moon}>Moon {e.moon}: {e.population} cats</div>)}</details>
+      <details><summary>Former and missing members</summary>{c.roster?.filter(x=>x.state!=="living").map(x=><p key={x.id}>{x.name} · {x.moons} moons · {x.state}</p>)}</details>
     </section>)}
     <h2>Prisoners ({prisoners.length})</h2>
     <p>Captured enemy warriors remain separate from Clan members. They can be released or offered voluntary recruitment.</p>

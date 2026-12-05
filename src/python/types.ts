@@ -158,7 +158,11 @@ type PatrolIntro = {
 
 type WarPrisoner = { cat: Cat; clan: string; capturedMoon: number };
 
+type RivalCat = { id: string; name: string; moons: number; sex: string; trait: string; rank: string; state: string; parents: string[]; mate: string | null };
 type OtherClan = {
+  roster?: RivalCat[];
+  history?: {moon: number; population: number}[];
+  recentEvents?: {moon: number; text: string}[];
   name: string;
   relations: number;
   temperament: string;

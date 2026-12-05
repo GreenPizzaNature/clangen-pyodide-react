@@ -197,6 +197,10 @@ def decide_recruitment(cat_id, accept):
     declined.add(cat.ID)
     clangensim_data["declined_recruits"] = sorted(declined)
     message = f"{cat.name} was declined and will remain outside the Clan."
+  if pending[cat_id].get("rivalId"):
+    _rival_return(pending[cat_id], cat, "departed" if accept else "living")
+    if not accept:
+      cat.driven_out = True
   pending.pop(cat.ID, None)
   game.cur_events_list.append(Single_Event(message, "misc", [cat.ID]))
   Cat.sort_cats()
@@ -1871,12 +1875,147 @@ def _survival_ambition_events():
 
 # Captives are generated from the existing abstract enemy Clan, not from a
 # simulated rival roster. Their identity and capture date persist in the save.
+# Independent lightweight rival Clan simulation. Roster entries are deliberately
+# not registered as local engine cats until captured, preventing local patrol,
+# breeding, food and ceremony code from treating rivals as our own members.
+_RIVAL_PREFIXES = ("Ash", "Birch", "Briar", "Cloud", "Dawn", "Dusk", "Fern", "Finch", "Flame", "Frost", "Hazel", "Holly", "Ivy", "Juniper", "Lake", "Lark", "Leaf", "Maple", "Mist", "Moss", "Night", "Oak", "Owl", "Pine", "Rain", "Reed", "River", "Rose", "Rowan", "Sage", "Shadow", "Sky", "Snow", "Sparrow", "Stone", "Storm", "Thistle", "Willow", "Wind")
+_RIVAL_SUFFIXES = ("breeze", "claw", "cloud", "fall", "feather", "flight", "flower", "fur", "heart", "leaf", "light", "pelt", "pool", "shade", "song", "step", "stream", "tail", "thorn", "whisker", "wing")
+def _rival_name(c):
+  return c["prefix"] + {"kitten":"kit", "apprentice":"paw", "leader":"star"}.get(c["rank"], c["suffix"])
+
+def _rival_new(state, rank, moons, parents=None):
+  ident = str(state["nextId"])
+  state["nextId"] += 1
+  used = {c["prefix"] for c in state["cats"] if c["state"] == "living"}
+  prefix = random.choice([p for p in _RIVAL_PREFIXES if p not in used] or _RIVAL_PREFIXES)
+  # Only valid engine adult traits are used for a capture's original identity.
+  from scripts.cat.personality import Personality
+  group = "kit_traits" if moons < 6 else "normal_traits"
+  c = {"id":ident, "prefix":prefix, "suffix":random.choice(_RIVAL_SUFFIXES),
+       "rank":rank, "moons":moons, "sex":random.choice(("female","male")),
+       "trait":random.choice(list(Personality.trait_ranges[group])),
+       "state":"living", "parents":parents or [], "mate":None, "cooldown":0}
+  state["cats"].append(c)
+  return c
+
+def _rival_log(state, message):
+  state["events"].append({"moon":game.clan.age, "text":message})
+  state["events"] = state["events"][-80:]
+
+def _rival_states():
+  states = clangensim_data.setdefault("rival_clans_v1", {})
+  for other in game.clan.all_clans:
+    if other.name in states:
+      continue
+    state = {"cats":[], "events":[], "nextId":1, "history":[], "lastMoon":game.clan.age}
+    states[other.name] = state
+    for rank, number, low, high in (("leader",1,30,85),("deputy",1,25,80),("medicine cat",1,20,85),("warrior",random.randint(4,8),12,95),("apprentice",random.randint(1,3),6,11),("kitten",random.randint(1,4),0,5),("elder",random.randint(0,2),120,145)):
+      for _ in range(number):
+        _rival_new(state,rank,random.randint(low,high))
+    state["history"].append({"moon":game.clan.age,"population":len(state["cats"])})
+    _rival_log(state, f"{other.name}Clan's population record begins.")
+  return states
+
+def _rival_tick():
+  from scripts.cat.personality import Personality
+  states = _rival_states()
+  for other in game.clan.all_clans:
+    state = states[other.name]
+    if state["lastMoon"] >= game.clan.age:
+      continue
+    state["lastMoon"] = game.clan.age
+    living = [c for c in state["cats"] if c["state"] == "living"]
+    war = game.clan.war.get("at_war") and game.clan.war.get("enemy") == other.name
+    for c in living:
+      c["moons"] += 1
+      c["cooldown"] = max(0,c.get("cooldown",0)-1)
+      age, rank = c["moons"], c["rank"]
+      risk = 0.003 + max(0,age-115)*0.002
+      if war and rank in ("warrior","deputy","leader"):
+        risk += 0.012
+      if random.random() < min(0.30,risk):
+        c["state"] = "dead"
+        _rival_log(state, f"{_rival_name(c)} joins StarClan.")
+        continue
+      if rank == "kitten" and age >= 6:
+        old = _rival_name(c)
+        c["rank"] = "apprentice"
+        c["trait"] = random.choice(list(Personality.trait_ranges["normal_traits"]))
+        _rival_log(state, f"{old} becomes {_rival_name(c)}, an apprentice.")
+      elif rank == "apprentice" and age >= 12:
+        old = _rival_name(c)
+        c["rank"] = "warrior"
+        _rival_log(state, f"{old} earns the warrior name {_rival_name(c)}.")
+      elif rank == "warrior" and age >= 120:
+        c["rank"] = "elder"
+        _rival_log(state, f"{_rival_name(c)} retires to the elders' den.")
+    living = [c for c in state["cats"] if c["state"] == "living"]
+    for c in living:
+      if c["mate"] and not any(b["id"] == c["mate"] for b in living):
+        c["mate"] = None
+    for rank, choices in (("leader",("deputy","warrior")),("deputy",("warrior",)),("medicine cat",("warrior",))):
+      if not any(c["rank"] == rank for c in living):
+        candidates = [c for c in living if c["rank"] in choices]
+        if candidates:
+          candidates.sort(key=lambda c: (choices.index(c["rank"]), -c["moons"]))
+          chosen = candidates[0]
+          chosen["rank"] = rank
+          _rival_log(state,f"{_rival_name(chosen)} becomes {rank}.")
+    adults = [c for c in living if c["rank"] in ("warrior","leader","deputy","medicine cat") and 14 <= c["moons"] < 120]
+    random.shuffle(adults)
+    def ancestors(c, seen=None):
+      seen = set() if seen is None else seen
+      for pid in c["parents"]:
+        if pid in seen: continue
+        seen.add(pid)
+        parent = next((p for p in state["cats"] if p["id"] == pid),None)
+        if parent: ancestors(parent,seen)
+      return seen
+    for a in adults:
+      if a["mate"] or random.random() >= 0.10:
+        continue
+      aa = ancestors(a)
+      options = [b for b in adults if b["id"] != a["id"] and not b["mate"] and b["sex"] != a["sex"] and b["id"] not in aa and a["id"] not in ancestors(b) and not aa.intersection(ancestors(b))]
+      if options:
+        b = random.choice(options)
+        a["mate"], b["mate"] = b["id"], a["id"]
+        _rival_log(state,f"{_rival_name(a)} and {_rival_name(b)} become mates.")
+    # Birth probability slows at larger populations, without a hard population reset.
+    if len(living) < 45:
+      for a in adults:
+        if a["sex"] != "female" or a["cooldown"] or not a["mate"]: continue
+        b = next((c for c in adults if c["id"] == a["mate"] and c["sex"] == "male"),None)
+        if not b or b["cooldown"]: continue
+        chance = 0.12 if len(living)<15 else 0.06 if len(living)<30 else 0.025
+        if random.random() < chance:
+          amount = min(45-len(living),random.choices([1,2,3,4,5],[9,13,15,8,2])[0])
+          for _ in range(amount):
+            living.append(_rival_new(state,"kitten",0,[a["id"],b["id"]]))
+          a["cooldown"] = b["cooldown"] = 6
+          _rival_log(state,f"{_rival_name(a)} and {_rival_name(b)} welcome {amount} kits.")
+    state["history"].append({"moon":game.clan.age,"population":len(living)})
+    state["history"] = state["history"][-240:]
+
+def _rival_record(record):
+  return clangensim_data.get("rival_clans_v1",{}).get(record.get("clan"),{})
+
+def _rival_return(record, cat, status):
+  state = _rival_record(record)
+  for c in state.get("cats",[]):
+    if c["id"] == record.get("rivalId"):
+      c["state"] = status
+      c["moons"] = cat.moons
+      _rival_log(state, f"{_rival_name(c)} " + {"living":"returns home.", "dead":"dies in captivity.", "departed":"leaves the Clan permanently.", "pending":"considers joining another Clan."}.get(status,"changes status."))
+      break
+
 def _war_capture_event():
   _initialize_closed_clan()
   prisoners = clangensim_data["war_prisoners"]
   for cid in list(prisoners):
     cat = Cat.all_cats.get(cid)
     if cat is None or cat.dead or cat.exiled:
+      if cat:
+        _rival_return(prisoners[cid], cat, "dead" if cat.dead else "departed")
       prisoners.pop(cid, None)
   war = game.clan.war
   enemy = next((c for c in game.clan.all_clans if c.name == war.get("enemy")), None)
@@ -1885,12 +2024,21 @@ def _war_capture_event():
   warriors = [c for c in Cat.all_cats.values() if _survival_active(c) and c.status in ("warrior", "deputy", "leader") and not c.not_working()]
   if not warriors or random.random() >= 0.15:
     return
-  cat = Cat(status="warrior", moons=random.randint(18, 95), backstory="clanborn")
+  state = _rival_states()[enemy.name]
+  candidates = [c for c in state["cats"] if c["state"] == "living" and c["rank"] == "warrior"]
+  if not candidates:
+    return
+  rival = random.choice(candidates)
+  cat = Cat(prefix=rival["prefix"], suffix=rival["suffix"], gender=rival["sex"], status="warrior", moons=rival["moons"], backstory="clanborn")
+  from scripts.cat.personality import Personality
+  cat.personality = Personality(trait=rival["trait"])
+  rival["state"] = "captured"
+  _rival_log(state, f"{_rival_name(rival)} is captured by {game.clan.name}Clan.")
   game.clan.add_cat(cat)
   cat.create_inheritance_new_cat()
   cat.outside = True
   game.clan.add_to_outside(cat)
-  prisoners[cat.ID] = {"clan": enemy.name, "moon": game.clan.age, "no_kits": cat.no_kits, "no_mates": cat.no_mates}
+  prisoners[cat.ID] = {"clan": enemy.name, "moon": game.clan.age, "no_kits": cat.no_kits, "no_mates": cat.no_mates, "rivalId": rival["id"]}
   cat.no_kits = True
   cat.no_mates = True
   actor = random.choice(warriors)
@@ -1919,7 +2067,8 @@ def decide_prisoner(cid, action):
     if random.random() >= 0.35:
       game.cur_events_list.append(Single_Event(f"{cat.name} declines the offer of membership and remains a prisoner.", "other_clans", [cid]))
       return
-    clangensim_data["pending_recruits"][cid] = {"moon": game.clan.age, "rank": "warrior"}
+    clangensim_data["pending_recruits"][cid] = {"moon": game.clan.age, "rank": "warrior", "clan": record["clan"], "rivalId": record.get("rivalId")}
+    _rival_return(record, cat, "pending")
     message = f"{cat.name} agrees to consider joining the Clan. Review their application under Pending recruits."
   else:
     released = set(clangensim_data["released_prisoners"])
@@ -1927,6 +2076,8 @@ def decide_prisoner(cid, action):
     clangensim_data["released_prisoners"] = sorted(released)
     if enemy:
       enemy.relations = min(30, enemy.relations + (3 if action == "negotiate" else 1))
+    _rival_return(record, cat, "living")
+    cat.driven_out = True
     message = f"{cat.name} is released to {record['clan']}Clan."
   cat.no_kits = record.get("no_kits", False)
   cat.no_mates = record.get("no_mates", False)
@@ -1935,6 +2086,7 @@ def decide_prisoner(cid, action):
 
 def moonskip():
   _initialize_closed_clan()
+  _rival_states()
   game.clan.clan_settings['12_moon_graduation'] = False
   before_mates = _survival_mate_pairs()
   events_class.one_moon()
@@ -1950,6 +2102,7 @@ def moonskip():
   _survival_role_events()
   _survival_mate_formation()
   _survival_ambition_events()
+  _rival_tick()
   _war_capture_event()
   current_patrols.clear()
 
@@ -2037,6 +2190,7 @@ def get_clan_info():
   return to_js(clan_info, dict_converter=js.Object.fromEntries)
 
 def get_other_clans():
+  states = _rival_states()
   other_clan_info = []
   for other_clan in game.clan.all_clans:
     other_clan_info.append({
@@ -2044,7 +2198,10 @@ def get_other_clans():
       "isEnemy": bool(game.clan.war.get("at_war")) and other_clan.name == game.clan.war.get("enemy"),
       "temperament": other_clan.temperament,
       "symbol": other_clan.chosen_symbol,
-      "relations": other_clan.relations
+      "relations": other_clan.relations,
+      "roster": [dict(c, name=_rival_name(c)) for c in states[other_clan.name]["cats"]],
+      "history": states[other_clan.name]["history"],
+      "recentEvents": states[other_clan.name]["events"]
     })
   return to_js(other_clan_info, dict_converter=js.Object.fromEntries)
 
