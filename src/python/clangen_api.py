@@ -59,6 +59,25 @@ def _survival_randomize_pattern_color(self, gender):
 
 Pelt.randomize_pattern_color = _survival_randomize_pattern_color
 
+# Lower random mortality and condition incidence without suppressing death events
+# after they occur. Larger denominators mean rarer events.
+def _configure_survival_mortality():
+  death = game.config["death_related"]
+  for key in ("leader_death_chance", "classic_death_chance",
+              "expanded_death_chance", "cruel season_death_chance"):
+    if key in death:
+      death[key] *= 2
+  if "old_age_death_curve" in death:
+    death["old_age_death_curve"] = 3.0
+  conditions = game.config["condition_related"]
+  for mode in ("classic", "expanded", "cruel season"):
+    for kind in ("illness", "injury"):
+      key = f"{mode}_{kind}_chance"
+      if key in conditions:
+        conditions[key] = int(conditions[key] * 1.5)
+
+_configure_survival_mortality()
+
 current_patrols = {}
 clangensim_data = {}
 
