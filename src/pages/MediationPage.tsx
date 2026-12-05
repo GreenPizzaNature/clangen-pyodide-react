@@ -81,7 +81,7 @@ function MediationPage() {
 
   const [screenState, setScreenState] = useState("start");
 
-  const disabled = screenState !== "start";
+  const disabled = screenState !== "start" || conflictLoading || !!conflictError;
 
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
@@ -244,14 +244,14 @@ function MediationPage() {
         <div className="button-row">
           <button
             tabIndex={0}
-            disabled={selectedCats.length < 3 || alreadyMediated}
+            disabled={disabled || new Set(selectedCats).size !== 3 || alreadyMediated || !possibleMediators.some(c=>c.ID===selectedCat1)}
             onClick={() => doMediate("mediate", allowRomantic)}
           >
             Mediate
           </button>
           <button
             tabIndex={0}
-            disabled={selectedCats.length < 3 || alreadyMediated}
+            disabled={disabled || new Set(selectedCats).size !== 3 || alreadyMediated || !possibleMediators.some(c=>c.ID===selectedCat1)}
             onClick={() => doMediate("sabotage", allowRomantic)}
           >
             Sabotage

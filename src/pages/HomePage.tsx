@@ -26,7 +26,7 @@ function HomePage() {
     const f = e.target.files[0];
     f.arrayBuffer()
       .then((buff: ArrayBuffer) => {
-        clangenRunner.importClan(buff);
+        return clangenRunner.importClan(buff);
       })
       .then(() => clangenRunner.reloadClan())
       .then(() => queryClient.invalidateQueries());

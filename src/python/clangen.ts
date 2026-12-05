@@ -30,9 +30,10 @@ class Clangen {
   }
 
   private async _syncFS(populate: boolean) {
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve, reject) => {
       this._pyodide!.FS.syncfs(populate, (err: Error) => {
-        resolve(err);
+        if (err) reject(err);
+        else resolve();
       });
     });
   }
@@ -418,7 +419,7 @@ class Clangen {
     this._pyodide!.unpackArchive(saveFile, "zip", {
       extractDir: "/mnt/saves",
     });
-    this._syncFS(false);
+    await this._syncFS(false);
   }
 
   /**

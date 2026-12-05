@@ -168,6 +168,8 @@ def _review_newcomers():
   for cid in list(pending):
     cat = Cat.all_cats.get(cid)
     if cat is None or cat.dead or cat.exiled:
+      if pending[cid].get("rivalId"):
+        _rival_return(pending[cid], cat, "dead" if cat is None or cat.dead else "departed")
       pending.pop(cid, None)
   clangensim_data["recruitment_members"] = sorted(admitted)
   return arrivals
@@ -189,6 +191,9 @@ def decide_recruitment(cat_id, accept):
     if rank not in ("warrior", "elder", "medicine cat", "mediator", "medicine cat apprentice", "mediator apprentice", "apprentice") or cat.moons < 6 or (rank.endswith("apprentice") and cat.moons >= 25):
       rank = _recruitment_rank(cat)
     cat.status_change(rank, resort=True)
+    if "originalToggles" in pending[cat_id]:
+      cat.no_kits, cat.no_mates = pending[cat_id]["originalToggles"]
+    cat.create_relationships_new_cat()
     members.add(cat.ID)
     clangensim_data["recruitment_members"] = sorted(members)
     message = f"{cat.name} has been accepted as a permanent Clan member."
@@ -230,7 +235,7 @@ def erase_clan():
     shutil.rmtree("/mnt/saves")
 
 def id_list_to_dict_list(lst):
-    return list(map(lambda cat_id : cat_to_dict(Cat.all_cats[cat_id], 0), lst))
+    return [cat_to_dict(Cat.all_cats[cid], 0) for cid in lst if cid in Cat.all_cats]
 
 # New labels share the facet ranges of related original traits.
 # Keep the underlying engine trait unchanged for event and translation compatibility.
@@ -423,6 +428,15 @@ def _register_medical_expansion():
     _MedicalEvents.PERM_CONDITION_RISK_STRINGS[name]={risk:[f"m_c experiences {risk} related to {name}.",f"m_c experiences {risk} related to {name}."] for risk,_ in risks}
 _register_medical_expansion()
 
+_original_medical_herbs = _MedicalEvents.use_herbs
+def _medical_herbs(cat, condition, conditions, source):
+  if condition in _MEDICAL_INJURIES and condition in cat.injuries:
+    conditions = cat.injuries
+  elif condition in _MEDICAL_CHRONIC and condition in cat.permanent_condition:
+    conditions = cat.permanent_condition
+  return _original_medical_herbs(cat, condition, conditions, source)
+_MedicalEvents.use_herbs = staticmethod(_medical_herbs)
+
 def _medical_add(cat,name,reason,born=False):
   if name in cat.injuries or name in cat.permanent_condition or cat.dead:
     return False
@@ -447,7 +461,7 @@ def _medical_tick():
   checked=set(congenital)
   congenital_options=[("asthma",.003),("weakened immune system",.003),("balance disorder",.002),("heart disease",.001),("chronic digestive problems",.002)]
   for cat in cats:
-    if cat.moons<=1 and cat.ID not in checked:
+    if cat.moons<=1 and cat.ID not in checked and game.clan.game_mode!="classic":
       checked.add(cat.ID)
       roll=random.random()
       for name,chance in congenital_options:
@@ -458,7 +472,7 @@ def _medical_tick():
     if cat.moons>=15 and _survival_fertility_index(cat)==len(_SURVIVAL_FERTILITY)-1:
       # Existing infertile fertility tier is a diagnosis, not a second 1% roll.
       _medical_add(cat,"infertility","is found to be unable to have biological kits")
-    if count>=2 or cat.moons<6:
+    if count>=2 or cat.moons<6 or game.clan.game_mode=="classic":
       continue
     # Per-cat monthly base incidence; only one result per cat.
     options=[]
@@ -492,7 +506,7 @@ def _medical_tick():
 _original_medical_birth=Pregnancy_Events.handle_two_moon_pregnant
 _original_medical_midpregnancy=Pregnancy_Events.handle_one_moon_pregnant
 def _medical_midpregnancy(cat,clan):
-  if cat.ID in clan.pregnancy_data and not cat.dead and not cat.outside:
+  if clan.game_mode!="classic" and cat.ID in clan.pregnancy_data and not cat.dead and not cat.outside:
     risk=.025 + (.025 if cat.moons>=85 else 0) + (.02 if "heart disease" in cat.permanent_condition or "kidney disease" in cat.permanent_condition else 0)
     if random.random()<risk:
       clan.pregnancy_data.pop(cat.ID,None)
@@ -505,7 +519,7 @@ def _medical_birth(cat,clan):
   pregnant=cat.ID in clan.pregnancy_data
   amount=clan.pregnancy_data.get(cat.ID,{}).get("amount",0)
   result=_original_medical_birth(cat,clan)
-  if pregnant and cat.ID not in clan.pregnancy_data and not cat.dead and not cat.outside:
+  if clan.game_mode!="classic" and pregnant and cat.ID not in clan.pregnancy_data and not cat.dead and not cat.outside:
     risk=.06+(.04 if amount>=5 else 0)+(.04 if cat.moons>=85 else 0)
     if "blood loss" in cat.injuries or random.random()<risk:
       _medical_add(cat,"difficult birth","needs extended care after a difficult kitting")
@@ -604,6 +618,7 @@ def _special_skill_tick():
 
 def _special_skill_display(cat):
   rec=_special_skill_record(cat)
+  _special_skill_focus(cat,rec)
   return [{"name":s,"level":round(rec["points"][s],1),"aptitude":_SKILL_APTITUDES[rec["aptitude"][s]][0],"multiplier":_SKILL_APTITUDES[rec["aptitude"][s]][1],"specialty":s==rec["focus"]} for s in _SKILL_NAMES]
 
 _SPECIAL_PATROL_SKILLS={"hunting":("hunting","stealth","tracking"),"border":("combat","tracking","endurance"),"training":("combat","agility","endurance"),"med":("herbs","healing","tracking")}
@@ -1034,7 +1049,7 @@ def get_potentional_adoptive_parents(cat_id):
     return to_js(valid_parents, dict_converter=js.Object.fromEntries)
 
 def _is_patrollable(the_cat):
-  return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status not in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and the_cat.ID not in game.patrolled and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
       ] and not the_cat.outside and not the_cat.not_working()
 
@@ -1054,7 +1069,7 @@ def get_patrollable_cats():
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def _can_mediate(the_cat):
-  return not the_cat.dead and the_cat.ID not in game.patrolled and the_cat.status in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and the_cat.ID not in game.patrolled and the_cat.status in [
             'mediator', 'mediator apprentice'
           ] and not the_cat.outside and not the_cat.not_working()
 
@@ -1105,7 +1120,7 @@ def get_possible_mediators():
 def get_possible_mediated():
   cats = []
   for the_cat in Cat.all_cats_list:
-    if the_cat.outside or the_cat.dead:
+    if not _survival_active(the_cat) or the_cat.ID not in game.clan.clan_cats:
       continue
     cats.append(cat_to_dict(the_cat))
   return to_js(cats, dict_converter=js.Object.fromEntries)
@@ -2300,7 +2315,10 @@ def _rival_return(record, cat, status):
   for c in state.get("cats",[]):
     if c["id"] == record.get("rivalId"):
       c["state"] = status
-      c["moons"] = cat.moons
+      if cat is not None:
+        c["moons"] = cat.moons
+      if state.get("history") and state["history"][-1]["moon"] == game.clan.age:
+        state["history"][-1]["population"] = sum(x["state"] == "living" for x in state["cats"])
       _rival_log(state, f"{_rival_name(c)} " + {"living":"returns home.", "dead":"dies in captivity.", "departed":"leaves the Clan permanently.", "pending":"considers joining another Clan."}.get(status,"changes status."))
       break
 
@@ -2310,8 +2328,7 @@ def _war_capture_event():
   for cid in list(prisoners):
     cat = Cat.all_cats.get(cid)
     if cat is None or cat.dead or cat.exiled:
-      if cat:
-        _rival_return(prisoners[cid], cat, "dead" if cat.dead else "departed")
+      _rival_return(prisoners[cid], cat, "dead" if cat is None or cat.dead else "departed")
       prisoners.pop(cid, None)
   war = game.clan.war
   enemy = next((c for c in game.clan.all_clans if c.name == war.get("enemy")), None)
@@ -2329,6 +2346,8 @@ def _war_capture_event():
   from scripts.cat.personality import Personality
   cat.personality = Personality(trait=rival["trait"])
   rival["state"] = "captured"
+  if state.get("history") and state["history"][-1]["moon"] == game.clan.age:
+    state["history"][-1]["population"] = sum(x["state"] == "living" for x in state["cats"])
   _rival_log(state, f"{_rival_name(rival)} is captured by {game.clan.name}Clan.")
   game.clan.add_cat(cat)
   cat.create_inheritance_new_cat()
@@ -2359,6 +2378,9 @@ def decide_prisoner(cid, action):
   record = prisoners[cid]
   enemy = next((c for c in game.clan.all_clans if c.name == record["clan"]), None)
   if action == "offer":
+    if record.get("lastOfferMoon") == game.clan.age:
+      raise ValueError("Membership has already been offered this moon.")
+    record["lastOfferMoon"] = game.clan.age
     # The offer is voluntary: a captive must agree before becoming a recruit.
     if random.random() >= 0.35:
       game.cur_events_list.append(Single_Event(f"{cat.name} declines the offer of membership and remains a prisoner.", "other_clans", [cid]))
@@ -2375,8 +2397,11 @@ def decide_prisoner(cid, action):
     _rival_return(record, cat, "living")
     cat.driven_out = True
     message = f"{cat.name} is released to {record['clan']}Clan."
-  cat.no_kits = record.get("no_kits", False)
-  cat.no_mates = record.get("no_mates", False)
+  if action == "offer":
+    clangensim_data["pending_recruits"][cid]["originalToggles"] = [record.get("no_kits",False),record.get("no_mates",False)]
+  else:
+    cat.no_kits = True
+    cat.no_mates = True
   prisoners.pop(cid)
   game.cur_events_list.append(Single_Event(message, "other_clans", [cid]))
 
@@ -2408,6 +2433,8 @@ def get_events():
   return to_js([vars(event) for event in game.cur_events_list], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type):
+  if not patrol_members or len(set(patrol_members)) != len(patrol_members) or len(patrol_members)>6:
+    raise CatCantWork
   patrol_members_obj = list(map(lambda cat_id : Cat.all_cats[cat_id], patrol_members))
   for cat in patrol_members_obj:
     if not _is_patrollable(cat):
@@ -2444,17 +2471,22 @@ def finish_patrol(id, action):
   return outcome
 
 def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
+  if len({mediator, mediated1, mediated2}) != 3:
+    raise ValueError("Choose three different cats.")
+  if any(cid not in Cat.all_cats or not _survival_active(Cat.all_cats[cid]) or cid not in game.clan.clan_cats for cid in (mediator, mediated1, mediated2)):
+    raise ValueError("Only living Clan members can participate.")
   if _mediated_together(mediated1, mediated2):
     raise PairAlreadyMediatedError
   if not _can_mediate(Cat.all_cats[mediator]):
     raise CatCantWork
-  game.mediated.append([mediated1, mediated2])
-  game.patrolled.append(mediator)
-  _special_skill_gain(Cat.all_cats[mediator],"diplomacy",2.5)
-  return Cat.mediate_relationship(Cat.all_cats[mediator], 
+  result = Cat.mediate_relationship(Cat.all_cats[mediator],
     Cat.all_cats[mediated1], Cat.all_cats[mediated2],
     allow_romantic=allow_romantic,
     sabotage=sabotage)
+  game.mediated.append([mediated1, mediated2])
+  game.patrolled.append(mediator)
+  _special_skill_gain(Cat.all_cats[mediator],"diplomacy",2.5)
+  return result
 
 def get_clan_age():
   return game.clan.age
