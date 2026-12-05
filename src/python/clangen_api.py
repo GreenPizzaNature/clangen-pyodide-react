@@ -684,6 +684,183 @@ def get_prev_and_next_cats(current_cat_id):
 
   return [previous_cat, next_cat]
 
+
+# Survival edition: contextual, narrative-only monthly events.
+_SURVIVAL_EVENTS = {
+  "kit": [
+    "{a} tries to catch a drifting leaf and tumbles into the moss.",
+    "{a} invents a new game using pebbles.",
+    "{a} proudly presents a very small feather to the nursery.",
+    "{a} practices a fierce battle cry that sounds more like a squeak.",
+    "{a} asks why the moon changes shape.",
+    "{a} makes a nest from leaves much too large to carry.",
+    "{a} imagines becoming the greatest hunter in Clan history.",
+    "{a} spends the afternoon counting pawprints.",
+    "{a} attempts to imitate the leader's speaking voice.",
+    "{a} falls asleep halfway through an imaginary patrol."
+  ],
+  "apprentice": [
+    "{a} practices silent footsteps around camp.",
+    "{a} wonders what their warrior name will be.",
+    "{a} spends extra time studying the scents at the camp entrance.",
+    "{a} admits that training is harder than expected.",
+    "{a} invents a memory trick for remembering patrol lessons.",
+    "{a} proudly recounts the first successful lesson they remember.",
+    "{a} compares their progress with other apprentices.",
+    "{a} practices balancing on a fallen branch.",
+    "{a} asks for advice on staying calm under pressure.",
+    "{a} reflects on how much has changed since the nursery."
+  ],
+  "mentor": [
+    "{a} asks {b} to explain a difficult lesson again.",
+    "{b} praises {a} for persistence during training.",
+    "{a} and {b} discuss the difference between courage and recklessness.",
+    "{b} demonstrates a quieter way to move through undergrowth to {a}.",
+    "{a} admits a mistake to {b} instead of hiding it.",
+    "{b} reminds {a} that patience is a skill too.",
+    "{a} surprises {b} with a thoughtful question about the warrior code.",
+    "{a} and {b} spend a quiet moment reviewing training goals.",
+    "{b} shares a story of their own apprenticeship with {a}.",
+    "{a} asks {b} what makes a truly good Clanmate."
+  ],
+  "family": [
+    "{a} asks their parent {b} about the day they were born.",
+    "{b} tells {a} a story from their own youth.",
+    "{a} and their parent {b} share a quiet moment together.",
+    "{b} notices how much {a} has grown.",
+    "{a} asks {b} about their family's earliest memories.",
+    "{b} tells {a} that mistakes are part of growing up.",
+    "{a} proudly shows their parent {b} a favorite place in camp.",
+    "{a} and {b} compare their favorite memories.",
+    "{b} reflects on the hopes they have for {a}.",
+    "{a} thanks their parent {b} for a small kindness."
+  ],
+  "siblings": [
+    "{a} challenges their sibling {b} to a friendly staring contest.",
+    "{a} and {b} laugh over an old family memory.",
+    "{a} asks their sibling {b} for advice.",
+    "{a} and {b} disagree about who was the more troublesome kit.",
+    "{a} saves a comfortable spot beside their sibling {b}.",
+    "{a} and {b} reminisce about games they played together.",
+    "{a} notices a familiar expression on their sibling {b}.",
+    "{a} and {b} compare their dreams for the future.",
+    "{a} enjoys a peaceful silence beside their sibling {b}.",
+    "{a} tells their sibling {b} a joke only they understand."
+  ],
+  "mates": [
+    "{a} and {b} share a quiet moment away from the bustle of camp.",
+    "{a} tells their mate {b} about a favorite memory.",
+    "{a} and {b} discuss their hopes for the Clan's future.",
+    "{a} leaves a soft feather near {b}'s nest.",
+    "{a} notices their mate {b} seems tired and offers company.",
+    "{a} and {b} remember how they first grew close.",
+    "{a} and {b} watch the sky together.",
+    "{a} tells their mate {b} something they appreciate about them.",
+    "{a} and {b} spend time grooming each other.",
+    "{a} and {b} enjoy a rare peaceful moment together."
+  ],
+  "pregnant": [
+    "{a} wonders how many kits will arrive.",
+    "{a} carefully rearranges their nesting material.",
+    "{a} thinks about possible names for the coming litter.",
+    "{a} reflects on the responsibilities of parenthood.",
+    "{a} finds comfort in the quieter corners of camp.",
+    "{a} wonders which family traits the kits might inherit.",
+    "{a} watches the nursery with growing anticipation.",
+    "{a} imagines telling their kits stories someday.",
+    "{a} takes a break to rest and think about the future.",
+    "{a} feels both nervous and excited about the coming litter."
+  ],
+  "elder": [
+    "{a} reflects on the changes they have seen in the Clan.",
+    "{a} remembers a particularly memorable greenleaf.",
+    "{a} watches younger cats with quiet amusement.",
+    "{a} recalls a lesson learned many moons ago.",
+    "{a} wonders which of their stories will survive the generations.",
+    "{a} enjoys a comfortable patch of moss.",
+    "{a} thinks about old friends and familiar faces.",
+    "{a} remembers their first day as an apprentice.",
+    "{a} reflects on the meaning of loyalty.",
+    "{a} takes pride in the Clan's perseverance."
+  ],
+  "medicine": [
+    "{a} reviews the familiar scents of stored herbs.",
+    "{a} reflects on the importance of patient care.",
+    "{a} checks whether the herb storage is tidy.",
+    "{a} thinks about how to make the medicine den more welcoming.",
+    "{a} spends a quiet moment reviewing old healing lessons.",
+    "{a} notices how much the seasons affect the work of a healer.",
+    "{a} considers how to explain a treatment to a frightened patient.",
+    "{a} reflects on the trust placed in medicine cats.",
+    "{a} takes a moment to rest between duties.",
+    "{a} considers which healing lessons are most important to pass on."
+  ],
+  "leader": [
+    "{a} reflects on the responsibility of leading a closed Clan.",
+    "{a} thinks about the needs of the youngest Clanmates.",
+    "{a} considers how the Clan will preserve its history.",
+    "{a} watches camp and reflects on how far the Clan has come.",
+    "{a} thinks about the importance of fair decisions.",
+    "{a} considers how to prepare the Clan for harder moons.",
+    "{a} reflects on the difference between respect and fear.",
+    "{a} wonders what future leaders will remember about this era.",
+    "{a} considers how to maintain unity during disagreements.",
+    "{a} takes a quiet moment to reflect on the Clan's future."
+  ]
+}
+
+def _survival_story_events():
+  living = [cat for cat in Cat.all_cats.values()
+            if not cat.dead and not cat.outside and not cat.exiled
+            and cat.ID in game.clan.clan_cats]
+  by_id = {cat.ID: cat for cat in living}
+  choices = []
+  def add(kind, a, b=None):
+    choices.append((kind, a, b))
+  for cat in living:
+    if cat.status in ("kitten", "newborn") and cat.moons > 0:
+      add("kit", cat)
+    if cat.status in ("apprentice", "medicine cat apprentice", "mediator apprentice"):
+      add("apprentice", cat)
+      if cat.mentor in by_id:
+        add("mentor", cat, by_id[cat.mentor])
+    for parent_id in cat.get_parents():
+      if parent_id in by_id and cat.moons > 0:
+        add("family", cat, by_id[parent_id])
+    for sibling_id in cat.get_siblings():
+      if sibling_id in by_id and cat.ID < sibling_id and cat.moons > 0 and by_id[sibling_id].moons > 0:
+        add("siblings", cat, by_id[sibling_id])
+    for mate_id in cat.mate:
+      if mate_id in by_id and cat.ID < mate_id and cat.ID in by_id[mate_id].mate:
+        add("mates", cat, by_id[mate_id])
+    if cat.ID in game.clan.pregnancy_data:
+      add("pregnant", cat)
+    if cat.status == "elder":
+      add("elder", cat)
+    if cat.status in ("medicine cat", "medicine cat apprentice"):
+      add("medicine", cat)
+    if cat.status == "leader":
+      add("leader", cat)
+  # Select different eligible categories and avoid reusing recent templates.
+  recent = clangensim_data.get("survival_recent_events", [])
+  for _ in range(2):
+    kinds = sorted({item[0] for item in choices})
+    if not kinds:
+      break
+    kind = random.choice(kinds)
+    _, a, b = random.choice([item for item in choices if item[0] == kind])
+    available = [i for i in range(len(_SURVIVAL_EVENTS[kind]))
+                 if kind + ":" + str(i) not in recent]
+    if not available:
+      available = list(range(len(_SURVIVAL_EVENTS[kind])))
+    index = random.choice(available)
+    story = _SURVIVAL_EVENTS[kind][index].format(a=str(a.name), b=str(b.name) if b else "")
+    category = "relation" if kind in ("family", "siblings", "mates", "mentor") else "misc"
+    game.cur_events_list.append(Single_Event(story, category, [a.ID] + ([b.ID] if b else [])))
+    recent.append(kind + ":" + str(index))
+    choices = [item for item in choices if item[0] != kind]
+  clangensim_data["survival_recent_events"] = recent[-30:]
+
 def moonskip():
   _initialize_closed_clan()
   events_class.one_moon()
@@ -693,6 +870,7 @@ def moonskip():
       "Closed Clan law: " + ", ".join(rejected) + " must remain outside the Clan.",
       "misc"
     ))
+  _survival_story_events()
   current_patrols.clear()
 
 def get_events():
