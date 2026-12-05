@@ -126,6 +126,8 @@ def _initialize_closed_clan():
     clangensim_data["recruitment_members"] = sorted(existing)
   clangensim_data.setdefault("pending_recruits", {})
   clangensim_data.setdefault("declined_recruits", [])
+  clangensim_data.setdefault("war_prisoners", {})
+  clangensim_data.setdefault("released_prisoners", [])
 
 def _recruitment_rank(cat):
   if cat.moons == 0: return "newborn"
@@ -157,7 +159,10 @@ def _review_newcomers():
       if cat.moons == 0 and any(pid in admitted for pid in (cat.parent1, cat.parent2)):
         admitted.add(cat.ID)
         continue
-      pending[cat.ID] = {"moon": game.clan.age}
+      if cat.ID in clangensim_data["war_prisoners"] or cat.ID in clangensim_data["released_prisoners"]:
+        _hold_recruit(cat)
+        continue
+      pending[cat.ID] = {"moon": game.clan.age, "rank": cat.status}
       arrivals.append(str(cat.name))
     _hold_recruit(cat)
   for cid in list(pending):
@@ -180,7 +185,10 @@ def decide_recruitment(cat_id, accept):
     cat.outside = False
     cat.exiled = False
     game.clan.add_to_clan(cat)
-    cat.status_change(_recruitment_rank(cat), resort=True)
+    rank = pending[cat_id].get("rank")
+    if rank not in ("warrior", "elder", "medicine cat", "mediator", "medicine cat apprentice", "mediator apprentice", "apprentice") or cat.moons < 6 or (rank.endswith("apprentice") and cat.moons >= 25):
+      rank = _recruitment_rank(cat)
+    cat.status_change(rank, resort=True)
     members.add(cat.ID)
     clangensim_data["recruitment_members"] = sorted(members)
     message = f"{cat.name} has been accepted as a permanent Clan member."
@@ -411,6 +419,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'pronouns': pronouns,
     'status': cat.status,
     'outside': cat.outside,
+    'prisonerClan': clangensim_data.get('war_prisoners', {}).get(cat.ID, {}).get('clan') if not preview else None,
     'pendingRecruit': not preview and cat.ID in clangensim_data.get('pending_recruits', {}) and not cat.dead and not cat.exiled,
     'exiled': cat.exiled,
     'isDrivenOff': cat.driven_out,
@@ -1860,6 +1869,70 @@ def _survival_ambition_events():
         _survival_role_event(b, cat, story, {"trust": 2, "admiration": 3})
         count += 1
 
+# Captives are generated from the existing abstract enemy Clan, not from a
+# simulated rival roster. Their identity and capture date persist in the save.
+def _war_capture_event():
+  _initialize_closed_clan()
+  prisoners = clangensim_data["war_prisoners"]
+  for cid in list(prisoners):
+    cat = Cat.all_cats.get(cid)
+    if cat is None or cat.dead or cat.exiled:
+      prisoners.pop(cid, None)
+  war = game.clan.war
+  enemy = next((c for c in game.clan.all_clans if c.name == war.get("enemy")), None)
+  if not war.get("at_war") or enemy is None or len(prisoners) >= 5:
+    return
+  warriors = [c for c in Cat.all_cats.values() if _survival_active(c) and c.status in ("warrior", "deputy", "leader") and not c.not_working()]
+  if not warriors or random.random() >= 0.15:
+    return
+  cat = Cat(status="warrior", moons=random.randint(18, 95), backstory="clanborn")
+  game.clan.add_cat(cat)
+  cat.create_inheritance_new_cat()
+  cat.outside = True
+  game.clan.add_to_outside(cat)
+  prisoners[cat.ID] = {"clan": enemy.name, "moon": game.clan.age, "no_kits": cat.no_kits, "no_mates": cat.no_mates}
+  cat.no_kits = True
+  cat.no_mates = True
+  actor = random.choice(warriors)
+  game.cur_events_list.append(Single_Event(f"{actor.name} returns from a conflict with {enemy.name}Clan with a captured warrior, {cat.name}. Visit Other Clans to decide their release.", "other_clans", [actor.ID, cat.ID]))
+  Cat.sort_cats()
+
+def get_war_prisoners():
+  result = []
+  for cid, record in clangensim_data.get("war_prisoners", {}).items():
+    cat = Cat.all_cats.get(cid)
+    if cat and not cat.dead and not cat.exiled:
+      result.append({"cat": cat_to_dict(cat), "clan": record["clan"], "capturedMoon": record["moon"]})
+  return to_js(result, dict_converter=js.Object.fromEntries)
+
+def decide_prisoner(cid, action):
+  prisoners = clangensim_data.get("war_prisoners", {})
+  cat = Cat.all_cats.get(cid)
+  if cid not in prisoners or not cat or cat.dead or cat.exiled:
+    raise ValueError("This prisoner is no longer available.")
+  if action not in ("release", "negotiate", "offer"):
+    raise ValueError("Invalid prisoner decision.")
+  record = prisoners[cid]
+  enemy = next((c for c in game.clan.all_clans if c.name == record["clan"]), None)
+  if action == "offer":
+    # The offer is voluntary: a captive must agree before becoming a recruit.
+    if random.random() >= 0.35:
+      game.cur_events_list.append(Single_Event(f"{cat.name} declines the offer of membership and remains a prisoner.", "other_clans", [cid]))
+      return
+    clangensim_data["pending_recruits"][cid] = {"moon": game.clan.age, "rank": "warrior"}
+    message = f"{cat.name} agrees to consider joining the Clan. Review their application under Pending recruits."
+  else:
+    released = set(clangensim_data["released_prisoners"])
+    released.add(cid)
+    clangensim_data["released_prisoners"] = sorted(released)
+    if enemy:
+      enemy.relations = min(30, enemy.relations + (3 if action == "negotiate" else 1))
+    message = f"{cat.name} is released to {record['clan']}Clan."
+  cat.no_kits = record.get("no_kits", False)
+  cat.no_mates = record.get("no_mates", False)
+  prisoners.pop(cid)
+  game.cur_events_list.append(Single_Event(message, "other_clans", [cid]))
+
 def moonskip():
   _initialize_closed_clan()
   game.clan.clan_settings['12_moon_graduation'] = False
@@ -1877,6 +1950,7 @@ def moonskip():
   _survival_role_events()
   _survival_mate_formation()
   _survival_ambition_events()
+  _war_capture_event()
   current_patrols.clear()
 
 def get_events():
@@ -1967,7 +2041,7 @@ def get_other_clans():
   for other_clan in game.clan.all_clans:
     other_clan_info.append({
       "name": other_clan.name,
-      "isEnemy": other_clan.name == game.clan.war["enemy"],
+      "isEnemy": bool(game.clan.war.get("at_war")) and other_clan.name == game.clan.war.get("enemy"),
       "temperament": other_clan.temperament,
       "symbol": other_clan.chosen_symbol,
       "relations": other_clan.relations
@@ -2033,6 +2107,8 @@ def next_focus_change():
   return max(0, next_possible_change - game.clan.age)
 
 def schedule_outsider_interaction(cat_id, interaction_type):
+  if cat_id in clangensim_data.get("pending_recruits", {}) or cat_id in clangensim_data.get("war_prisoners", {}):
+    raise ValueError("Use the recruitment or prisoner interface for this cat.")
   if "lead_den_interaction" not in game.clan.clan_settings:
       game.clan.clan_settings["lead_den_interaction"] = False
   if "lead_den_clan_event" not in game.clan.clan_settings:
@@ -2043,7 +2119,7 @@ def schedule_outsider_interaction(cat_id, interaction_type):
   game.clan.clan_settings["lead_den_interaction"] = True
 
   success_chance = (int(game.clan.reputation) / 100) / 1.5
-  if game.clan.leader.not_working:
+  if game.clan.leader and game.clan.leader.not_working():
       success_chance = success_chance / 1.2
   # searching should be extra hard, after all those kitties are LOST
   if interaction_type == "search":

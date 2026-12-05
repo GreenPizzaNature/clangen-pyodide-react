@@ -41,6 +41,7 @@ function Navbar() {
       <Link tabIndex={0} className=" nav-item" to="/mediate">
         Mediate
       </Link>
+      <Link tabIndex={0} className="nav-item" to="/other-clans">Other Clans</Link>
       <Menu>
         <MenuButton tabIndex={0} className="nav-item">
           Dens

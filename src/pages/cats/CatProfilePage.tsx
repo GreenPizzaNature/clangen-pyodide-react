@@ -118,6 +118,7 @@ function CatProfilePage() {
               <TbFileAlert size={25} />
             </Link>
             <div>{cat.thought}</div>
+            {cat.prisonerClan && <p>Prisoner of {cat.prisonerClan}Clan — <Link to="/other-clans">Review prisoner</Link></p>}
             {cat.pendingRecruit && <p>Temporary visitor — awaiting approval. <Link to="/cats?category=pending_recruits">Review recruitment</Link></p>}
           </div>
           <div className="flex">

@@ -72,7 +72,7 @@ function LeadersDenPage() {
     clangenRunner
       .getCats()
       .then((c) =>
-        setCats(c.filter((c) => c.outside && !c.dead && !c.isDrivenOff)),
+        setCats(c.filter((c) => c.outside && !c.dead && !c.isDrivenOff && !c.pendingRecruit && !c.prisonerClan)),
       );
     document.title = "Leader's Den | ClanGen Simulator";
   }, []);

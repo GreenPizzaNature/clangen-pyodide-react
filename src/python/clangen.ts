@@ -14,6 +14,7 @@ import type {
   Family,
   Name,
   OtherClan,
+  WarPrisoner,
 } from "./types";
 
 import clangenApiUrl from "./clangen_api.py?url";
@@ -438,6 +439,15 @@ class Clangen {
   /**
    * Gets data about other Clans.
    */
+  public async getWarPrisoners(): Promise<WarPrisoner[]> {
+    return this._clangenApi.get_war_prisoners();
+  }
+
+  public async decidePrisoner(id: string, action: "release" | "negotiate" | "offer"): Promise<void> {
+    this._clangenApi.decide_prisoner(id, action);
+    await this.saveGame();
+  }
+
   public async getOtherClans(): Promise<OtherClan[]> {
     return this._clangenApi.get_other_clans();
   }

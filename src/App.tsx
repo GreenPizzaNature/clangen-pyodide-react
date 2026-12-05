@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router";
+import OtherClansPage from "./pages/OtherClansPage";
 import HomePage from "./pages/HomePage";
 import NewClanPage from "./pages/NewClanPage";
 import EventsPage from "./pages/EventsPage";
@@ -33,6 +34,7 @@ function App() {
             <Route path="/events" element={<EventsPage />} />
             <Route path="/patrols" element={<PatrolsPage />} />
             <Route path="/mediate" element={<MediationPage />} />
+            <Route path="/other-clans" element={<OtherClansPage />} />
             <Route path="/cats" element={<CatsPage />} />
             <Route path="/cats/:id" element={<CatProfilePage />} />
             <Route path="/cats/:id/edit" element={<CatEditPage />} />

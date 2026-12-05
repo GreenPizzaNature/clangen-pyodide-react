@@ -201,7 +201,7 @@ function CatsPage() {
               return;
             } else if (
               screenState === "outside_cats" &&
-              (cat.dead || !cat.outside || cat.isDrivenOff || cat.pendingRecruit)
+              (cat.dead || !cat.outside || cat.isDrivenOff || cat.pendingRecruit || cat.prisonerClan)
             ) {
               return;
             } else if (

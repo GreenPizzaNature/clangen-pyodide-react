@@ -72,6 +72,7 @@ type Cat = {
   age: string;
   outside: boolean;
   pendingRecruit?: boolean;
+  prisonerClan?: string | null;
   exiled: boolean;
   isDrivenOff: boolean;
   experienceLevel: string;
@@ -155,6 +156,8 @@ type PatrolIntro = {
   patrolArt: string;
 };
 
+type WarPrisoner = { cat: Cat; clan: string; capturedMoon: number };
+
 type OtherClan = {
   name: string;
   relations: number;
@@ -178,4 +181,5 @@ export type {
   Family,
   Name,
   OtherClan,
+  WarPrisoner,
 };
