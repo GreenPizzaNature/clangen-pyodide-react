@@ -18,6 +18,7 @@ from scripts.cat.names import Name
 from scripts.patrol.patrol import Patrol
 from scripts.clan import Clan, clan_symbol_sprite
 from scripts.events import events_class
+from scripts.event_class import Single_Event
 from scripts.clan import clan_class
 from scripts.utility import get_alive_status_cats
 from scripts.housekeeping.datadir import get_save_dir
@@ -38,6 +39,7 @@ with open("resources/clansettings.json", "r", encoding="utf-8") as f:
 
 def load_clan():
   global clangensim_data
+  clangensim_data = {}
   clan_list = game.read_clans()
   if clan_list:
       game.switches['clan_list'] = clan_list
@@ -60,6 +62,42 @@ def load_clan():
           clangensim_data = json.load(f)
       except (FileNotFoundError, AttributeError):
         print("No clangensim-exclusive data found.")
+      _initialize_closed_clan()
+
+# Track admitted members rather than relying on their current backstory:
+# a previously admitted cat may become lost and should be allowed to return.
+def _initialize_closed_clan():
+  if game.clan is None:
+    return
+  if "closed_clan_members" not in clangensim_data:
+    clangensim_data["closed_clan_members"] = sorted(
+      cat.ID for cat in Cat.all_cats.values()
+      if cat.ID in game.clan.clan_cats and (
+        not cat.outside or (
+          not cat.exiled and cat.backstory in ("clanborn", "clan_founder")
+          and cat.status not in ("loner", "rogue", "kittypet", "former Clancat")
+        )
+      )
+    )
+
+def _enforce_closed_clan():
+  _initialize_closed_clan()
+  admitted = set(clangensim_data["closed_clan_members"])
+  rejected = []
+  # A newborn with at least one admitted biological parent is eligible.
+  # Unknown second parents remain allowed; unrelated found/adopted kits do not.
+  for cat in list(Cat.all_cats.values()):
+    if cat.ID in admitted or cat.ID not in game.clan.clan_cats:
+      continue
+    if cat.moons == 0 and not cat.outside and any(
+      parent in admitted for parent in cat.get_parents()
+    ):
+      admitted.add(cat.ID)
+    elif not cat.dead and not cat.outside:
+      cat.gone()
+      rejected.append(str(cat.name))
+  clangensim_data["closed_clan_members"] = sorted(admitted)
+  return rejected
 
 def unload_clan():
   game.mediated.clear()
@@ -213,6 +251,7 @@ def initialize_starting_cats():
 
 def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, members, season):
   erase_clan()
+  clangensim_data.clear()
 
   game.mediated.clear()
   game.patrolled.clear()
@@ -232,6 +271,15 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
   )
   game.clan.chosen_symbol = clan_symbol_sprite(game.clan, return_string=True)
   game.clan.create_clan()
+  # Survival edition defaults; existing saves keep their player settings.
+  game.clan.clan_settings.update({
+    "single parentage": True,
+    "deputy": True,
+    "showxp": True,
+    "fading": False,
+    "same sex adoption": False,
+  })
+  _initialize_closed_clan()
   #game.clan.starclan_cats.clear()
   game.cur_events_list.clear()
   game.herb_events_list.clear()
@@ -637,7 +685,14 @@ def get_prev_and_next_cats(current_cat_id):
   return [previous_cat, next_cat]
 
 def moonskip():
+  _initialize_closed_clan()
   events_class.one_moon()
+  rejected = _enforce_closed_clan()
+  if rejected:
+    game.cur_events_list.append(Single_Event(
+      "Closed Clan law: " + ", ".join(rejected) + " must remain outside the Clan.",
+      "misc"
+    ))
   current_patrols.clear()
 
 def get_events():
@@ -663,7 +718,12 @@ def start_patrol(patrol_members, patrol_type):
   return to_js(p, dict_converter=js.Object.fromEntries)
 
 def finish_patrol(id, action):
+  _initialize_closed_clan()
   outcome = current_patrols.pop(id).proceed_patrol(action)
+  rejected = _enforce_closed_clan()
+  if rejected:
+    outcome = list(outcome)
+    outcome[1] = (outcome[1] or "") + "\nClosed Clan law: " + ", ".join(rejected) + " must remain outside the Clan."
   return outcome
 
 def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
@@ -686,6 +746,8 @@ def export_clan():
   game.clan.save_clan()
   game.clan.save_pregnancy(game.clan)
   game.save_events()
+  if clangensim_data:
+    save_clangensim_data()
 
   import shutil
   shutil.make_archive("/exported", "zip", "saves")
