@@ -81,6 +81,7 @@ function CatsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
+      <p><Link to="/skills">Compare Clan skills and natural talents</Link></p>
       <div className="cats-list__nav">
         <div className="button-row" style={{ marginLeft: "0.25em" }}>
           {showLiving && (

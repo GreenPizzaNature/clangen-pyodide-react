@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { Cat, PatrolAction, PatrolType, ClanInfo } from "../python/types";
 import { clangenRunner } from "../python/clangenRunner";
 import BasePage from "../layout/BasePage";
@@ -152,6 +153,7 @@ function PatrolsPage() {
 
       <p>If you edit a cat that is currently on patrol, the patrol will end.</p>
 
+      <p><Link to="/skills">View Clan skill rankings</Link></p>
       <fieldset disabled={screenState !== "start"}>
         <legend>Cats</legend>
         <CatSearch
