@@ -10,7 +10,9 @@ import "../styles/relationships-page.css";
 // TODO: switch alert to Dialog
 function RelationshipDisplay({ relationship }: { relationship: Relationship }) {
   return (
-    <details className="relationship"><summary>{relationship.cat_to.name.display} · {relationship.cat_to.status}</summary>
+    <details className="relationship"><summary><strong>{relationship.cat_to.name.display}</strong> · {relationship.cat_to.status}
+        <span className="relationship-labels">{relationship.relationshipTypes?.map(label => <span key={label} className="relationship-label">{label}</span>)}</span>
+      </summary>
       <Link to={`/cats/${relationship.cat_to_id}`}>
         <CatDisplay cat={relationship.cat_to} />
         {relationship.cat_to.name.display}
@@ -61,7 +63,7 @@ function RelationshipDisplay({ relationship }: { relationship: Relationship }) {
   );
 }
 
-const categories = ["Mates", "Family", "Mentors & apprentices", "Friends", "Rivals & enemies", "Other Clanmates", "Outsiders", "Deceased"] as const;
+const categories = ["Mates", "Family", "Mentors & apprentices", "Romantic interests", "Friends", "Rivals & enemies", "Other Clanmates", "Outsiders", "Deceased"] as const;
 type Category = typeof categories[number];
 
 function categoryFor(rel: Relationship, cat?: Cat): Category {
@@ -70,6 +72,8 @@ function categoryFor(rel: Relationship, cat?: Cat): Category {
   if (target.dead) return "Deceased";
   if (target.outside || target.exiled) return "Outsiders";
   if (rel.mates || cat?.mates.some(c => c.ID === id)) return "Mates";
+  const labels = rel.relationshipTypes ?? [];
+  if (labels.some(l => ["parent", "adoptive parent", "child", "adopted child", "sibling", "littermate", "grandparent", "grandkit", "aunt / uncle", "niece / nephew", "cousin", "relative"].includes(l))) return "Family";
   if (rel.family || cat?.parents.some(c => c.ID === id) ||
       cat?.adoptiveParents.some(c => c.ID === id) ||
       target.parents.some(c => c.ID === rel.cat_from_id) ||
@@ -77,6 +81,8 @@ function categoryFor(rel: Relationship, cat?: Cat): Category {
   if (cat?.mentor?.ID === id || cat?.apprentices.some(c => c.ID === id) ||
       cat?.formerApprentices.some(c => c.ID === id) ||
       target.formerApprentices.some(c => c.ID === rel.cat_from_id)) return "Mentors & apprentices";
+  if (labels.some(l => ["mentor", "apprentice", "former mentor", "former apprentice"].includes(l))) return "Mentors & apprentices";
+  if (labels.some(l => ["crush", "mutual crush", "unreturned affection"].includes(l))) return "Romantic interests";
   if (Number(rel.dislike) >= 40) return "Rivals & enemies";
   if (Number(rel.platonic_like) >= 40 || Number(rel.romantic_love) >= 40) return "Friends";
   return "Other Clanmates";
@@ -95,7 +101,7 @@ function RelationshipsDisplay({ relationships, cat }: {
   const filtered = relationships.filter(rel =>
     (showDead || !rel.cat_to.dead) &&
     (showOutside || !(rel.cat_to.outside || rel.cat_to.exiled)) &&
-    rel.cat_to.name.display.toLowerCase().includes(search.trim().toLowerCase())
+    [rel.cat_to.name.display, ...(rel.relationshipTypes ?? [])].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
   const sorted = [...filtered].sort((a, b) => {
     if (sort === "name") return a.cat_to.name.display.localeCompare(b.cat_to.name.display);
@@ -107,7 +113,7 @@ function RelationshipsDisplay({ relationships, cat }: {
   return (
     <div className="relationship-browser">
       <div className="relationship-controls">
-        <input aria-label="Search relationships" placeholder="Search for a cat..." value={search} onChange={e => setSearch(e.target.value)} />
+        <input aria-label="Search relationships" placeholder="Search cats or relationship types..." value={search} onChange={e => setSearch(e.target.value)} />
         <label>Sort: <select value={sort} onChange={e => setSort(e.target.value)}>
           <option value="default">Original order</option><option value="name">Name</option>
           <option value="age">Oldest first</option><option value="affection">Affection</option>

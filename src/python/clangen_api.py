@@ -692,6 +692,117 @@ def get_potential_mentors(apprentice_role):
         potential_mentors.append(cat_to_dict(cat))
   return to_js(potential_mentors, dict_converter=js.Object.fromEntries)
 
+# Directional relationship identities: computed from existing engine state.
+# No relationship values or mate decisions are modified here.
+def _survival_relationship_types(cat, rel):
+  target = rel.cat_to
+  tid = target.ID
+  if not cat.inheritance:
+    cat.create_inheritance_new_cat()
+  if not target.inheritance:
+    target.create_inheritance_new_cat()
+  labels = []
+  family = None
+  if tid in cat.get_parents():
+    family = "adoptive parent" if tid in cat.inheritance.get_adoptive_parents() else "parent"
+  elif tid in cat.get_children():
+    family = "adopted child" if cat.ID in target.inheritance.get_adoptive_parents() else "child"
+  elif cat.is_sibling(target):
+    family = "littermate" if cat.is_littermate(target) else "sibling"
+  elif target.is_grandparent(cat):
+    family = "grandparent"
+  elif cat.is_grandparent(target):
+    family = "grandkit"
+  elif target.is_uncle_aunt(cat):
+    family = "aunt / uncle"
+  elif cat.is_uncle_aunt(target):
+    family = "niece / nephew"
+  elif cat.is_cousin(target):
+    family = "cousin"
+  elif rel.family or cat.is_related(target, False):
+    family = "relative"
+  if family:
+    labels.append(family)
+  if cat.mentor == tid:
+    labels.append("mentor")
+  elif tid in cat.apprentice:
+    labels.append("apprentice")
+  elif tid in cat.former_apprentices:
+    labels.append("former apprentice")
+  elif cat.ID in target.former_apprentices:
+    labels.append("former mentor")
+
+  love, like, dislike = rel.romantic_love, rel.platonic_like, rel.dislike
+  admiration, comfort, jealousy, trust = rel.admiration, rel.comfortable, rel.jealousy, rel.trust
+  reverse = target.relationships.get(cat.ID)
+  other_love = reverse.romantic_love if reverse else 0
+  mates = tid in cat.mate
+  if mates:
+    labels.append("mate")
+    if target.dead and not cat.dead:
+      labels.append("late mate")
+    elif love >= 85 and other_love >= 85 and trust >= 75 and reverse and reverse.trust >= 75 and dislike < 25 and reverse.dislike < 25:
+      labels.append("soulmate")
+    elif dislike >= 50 or (love < 25 and comfort < 25 and trust < 25):
+      labels.append("strained mate bond")
+    elif love >= 60 and other_love >= 60:
+      labels.append("romantic bond")
+    elif love < 30 and other_love < 30 and like >= 60 and reverse and reverse.platonic_like >= 60:
+      labels.append("platonic bond")
+    elif love >= 60:
+      labels.append("strong romantic affection")
+  elif not family and not cat.dead and not target.dead and cat.is_potential_mate(target, for_love_interest=True):
+    if love >= 40:
+      if other_love >= 40:
+        labels.append("mutual crush")
+      elif love >= 65 and other_love < 20:
+        labels.append("unreturned affection")
+      else:
+        labels.append("crush")
+
+  if like >= 85 and trust >= 75 and dislike < 25:
+    labels.append("best friend")
+  elif like >= 65 and dislike < 40:
+    labels.append("close friend")
+  elif like >= 40 and dislike < 40:
+    labels.append("friend")
+  elif like >= 25 and dislike < 40:
+    labels.append("friendly acquaintance")
+  if comfort >= 75 and trust >= 75 and dislike < 30:
+    labels.append("confidant")
+  elif comfort >= 65 and dislike < 40:
+    labels.append("comforting companion")
+  if admiration >= 75 and dislike < 40:
+    labels.append("role model")
+  elif admiration >= 50:
+    labels.append("respected cat")
+  if trust >= 70 and dislike < 40:
+    if cat.mentor == tid:
+      labels.append("trusted mentor")
+    elif tid in cat.apprentice:
+      labels.append("trusted apprentice")
+    else:
+      labels.append("trusted companion")
+  if family and like >= 65 and trust >= 60 and dislike < 30:
+    labels.append("close family bond")
+  if family in ("sibling", "littermate") and dislike >= 35 and jealousy >= 35:
+    labels.append("sibling rivalry")
+  if dislike >= 75:
+    labels.append("enemy")
+  elif dislike >= 50 and jealousy >= 40:
+    labels.append("bitter rival")
+  elif dislike >= 40:
+    labels.append("disliked cat")
+  elif jealousy >= 35 and like >= 50:
+    labels.append("friendly rival")
+  if jealousy >= 50:
+    labels.append("envy")
+  if trust <= 20 and dislike >= 30:
+    labels.append("distrust")
+  if family and dislike >= 55:
+    labels.append("strained family bond")
+  return labels or ["acquaintance"]
+
 def get_relationships(cat_id):
   rels = []
   cat = Cat.all_cats[cat_id]
@@ -701,6 +812,7 @@ def get_relationships(cat_id):
                           reverse=True)
   for rel in cat_rels:
     rels.append({
+      'relationshipTypes': _survival_relationship_types(cat, rel),
       'cat_to_id': rel.cat_to.ID,
       'cat_to': cat_to_dict(Cat.all_cats[rel.cat_to.ID]),
       'cat_from_id': cat_id,

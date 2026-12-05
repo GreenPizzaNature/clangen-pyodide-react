@@ -91,6 +91,7 @@ type Cat = {
 };
 
 type Relationship = {
+  relationshipTypes?: string[];
   cat_to_id: string;
   cat_from_id: string;
   cat_to: Cat;
