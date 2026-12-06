@@ -63,12 +63,16 @@ function PatrolsPage() {
   const [screenState, setScreenState] = useState<ScreenState>("start");
 
   const [busy,setBusy]=useState(false);
+  const [patrolError,setPatrolError]=useState("");
+  const [declined,setDeclined]=useState(false);
   const disabled = screenState !== "start" || busy;
 
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
   async function reset() {
     setSelectedCats([]);
+    setPatrolError("");
+    setDeclined(false);
     setResultText("");
     setPatrolText("");
     setScreenState("start");
@@ -83,9 +87,7 @@ function PatrolsPage() {
   }
 
   useEffect(() => {
-    reset().then(() => {
-      setIsFirstLoad(false);
-    });
+    reset().catch(e=>setPatrolError(String(e))).finally(()=>setIsFirstLoad(false));
   }, []);
 
   useEffect(() => {
@@ -121,10 +123,12 @@ function PatrolsPage() {
       }
       setPatrolText(outcomeText);
       setResultText(outcomeResult);
+      setDeclined(action==="decline");
       setScreenState("wrap-up");
+      setPatrolError("");
+      try {setClanInfo(await clangenRunner.getClanInfo());} catch(e) {console.error(e);}
     } catch (exception: any) {
-      alert(exception);
-      await reset();
+      setPatrolError("Could not finish the patrol: "+String(exception)+". Return to patrol selection to refresh available cats.");
     } finally {setBusy(false);}
   }
 
@@ -136,9 +140,10 @@ function PatrolsPage() {
     );
   }
 
-  if (possibleCats.length <= 0) {
+  if (possibleCats.length <= 0 && screenState==="start") {
     return (
       <BasePage crumbs={crumbs}>
+        {patrolError&&<p role="alert">{patrolError} <button onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>Retry</button></p>}
         <img style={{ imageRendering: "pixelated" }} src={confusedCat}></img>
 
         <p>
@@ -262,6 +267,8 @@ function PatrolsPage() {
         ></img>
       )}
 
+      {patrolError&&<p role="alert">{patrolError} <button disabled={busy} onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>Return to patrol selection</button></p>}
+      {declined&&<h3>Patrol declined</h3>}
       <p>{formatText(patrolText)}</p>
 
       <p>{formatText(resultText)}</p>
@@ -278,7 +285,7 @@ function PatrolsPage() {
         </div>
       )}
 
-      {screenState === "in-progress" && (
+      {screenState === "in-progress" && !patrolError && (
         <div className="button-row">
           <button tabIndex={0} disabled={busy} onClick={() => endPatrol("proceed")}>
             Proceed
@@ -296,8 +303,8 @@ function PatrolsPage() {
 
       {screenState === "wrap-up" && (
         <>
-          <button tabIndex={0} onClick={reset}>
-            New Patrol
+          <button tabIndex={0} onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>
+            {declined?"Return to patrol selection":"New Patrol"}
           </button>
         </>
       )}

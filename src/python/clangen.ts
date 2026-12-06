@@ -379,7 +379,7 @@ class Clangen {
       const p = this._clangenApi.finish_patrol(uuid, action);
       await this.saveGame();
       // for some reason it doesn't work with comlink unless you do this
-      return [p[0], p[1], p[2]];
+      return [String(p[0] ?? ""), String(p[1] ?? ""), p[2] == null ? undefined : String(p[2])];
     } catch (exception: any) {
       // have to throw again because the pyodide errors don't work with comlink
       if (exception.type === "KeyError") {

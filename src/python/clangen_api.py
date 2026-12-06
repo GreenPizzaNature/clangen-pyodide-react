@@ -2969,7 +2969,19 @@ def start_patrol(patrol_members, patrol_type):
 def finish_patrol(id, action):
   _initialize_closed_clan()
   patrol = current_patrols.pop(id)
-  if action != "decline" and any(not _is_patrollable(c) for c in patrol.patrol_cats):
+  if action == "decline":
+    # A refusal is a completed decision, not a new patrol or a reroll.
+    # Do not invoke encounter outcomes, recruitment, or skill rewards.
+    try:
+      text, _, _ = patrol.proceed_patrol("decline")
+      if not text or text.startswith("Error") or "report as a bug" in text:
+        text = "The patrol decides not to get involved and returns to camp."
+    except Exception as exc:
+      print("Decline narrative fallback:", exc)
+      text = "The patrol decides not to get involved and returns to camp."
+    _training_spend(patrol.patrol_cats)
+    return to_js([str(text), "Patrol declined. The cats return to camp without resolving the encounter. Their patrol allowance is used for this moon.", None])
+  if any(not _is_patrollable(c) for c in patrol.patrol_cats):
     raise CatCantWork
   outcome = patrol.proceed_patrol(action)
   if action != "decline":
@@ -2983,7 +2995,7 @@ def finish_patrol(id, action):
   if arrivals:
     outcome = list(outcome)
     outcome[1] = (outcome[1] or "") + "\nRecruitment: " + ", ".join(arrivals) + " await your decision in Cats > Pending recruits."
-  return outcome
+  return to_js(list(outcome))
 
 def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   if len({mediator, mediated1, mediated2}) != 3:
