@@ -177,6 +177,7 @@ function NewClanPage() {
 
         <fieldset>
           <legend>Game Mode</legend>
+          <p><button type="button" onClick={()=>navigate("/dawn")}>Dawn of the Clans (separate save)</button></p>
           <div className="radio-row">
             <input
               tabIndex={0}

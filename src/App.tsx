@@ -1,3 +1,4 @@
+import DawnPage from "./pages/DawnPage";
 import { BrowserRouter, Route, Routes } from "react-router";
 import SkillsPage from "./pages/SkillsPage";
 import JusticePage from "./pages/JusticePage";
@@ -32,6 +33,7 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
+            <Route path="/dawn" element={<DawnPage />} />
             <Route path="/" element={<HomePage />} />
             <Route path="/new-clan" element={<NewClanPage />} />
             <Route path="/moonskip" element={<NextMoonPage />} />
