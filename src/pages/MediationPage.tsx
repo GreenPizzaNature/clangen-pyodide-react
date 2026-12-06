@@ -105,6 +105,7 @@ function MediationPage() {
   }, []);
 
   function doMediate(kind: "sabotage" | "mediate", allowRomantic: boolean) {
+    if(disabled||alreadyMediated||new Set(selectedCats).size!==3)return;
     setScreenState("in-progress");
     let doSabotage;
     if (kind == "sabotage") {
@@ -120,7 +121,7 @@ function MediationPage() {
         doSabotage,
         allowRomantic,
       )
-      .then(async (m) => {setMediationText(m);setConflicts(await clangenRunner.getMediationConflicts());setMediatedPairs(await clangenRunner.getMediatedPairs());setPossibleMediators(await clangenRunner.getPossibleMediators());setScreenState("complete");})
+      .then(async (m) => {setMediationText(m);setScreenState("complete");try{const [f,p,ms,c]=await Promise.all([clangenRunner.getMediationConflicts(),clangenRunner.getMediatedPairs(),clangenRunner.getPossibleMediators(),clangenRunner.getPossibleMediated()]);setConflicts(f);setMediatedPairs(p);setPossibleMediators(ms);setPossibleCats(c);}catch(e){console.error(e);setConflictError("Mediation saved, but the conflict list could not refresh. Retry to reload.");}})
       .catch((exception) => {
         alert(exception);
         reset();
@@ -238,7 +239,7 @@ function MediationPage() {
         <p>This pair of cats has already been mediated together this moon.</p>
       )}
 
-      <p>{mediationText}</p>
+      {mediationText&&<section style={{border:"1px solid currentColor",borderRadius:8,padding:12,margin:"12px 0"}}><h3>Mediation results</h3>{mediationText.split("\n").map((line,i)=><p key={i} style={{overflowWrap:"anywhere"}}>{line}</p>)}</section>}
 
       {screenState === "start" && (
         <div className="button-row">

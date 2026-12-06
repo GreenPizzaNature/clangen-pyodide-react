@@ -1414,13 +1414,14 @@ def _can_mediate(the_cat):
           ] and not the_cat.outside and not the_cat.not_working()
 
 def _mediated_together(cat_id1, cat_id2):
-  for pair in game.mediated:
+  for pair in game.mediated + _training_turn().get("mediated",[]):
     if cat_id1 in pair and cat_id2 in pair:
       return True
   return False
 
 def get_mediated_pairs():
-  return to_js(game.mediated)
+  pairs={tuple(sorted(p)) for p in game.mediated + _training_turn().get("mediated",[]) if len(p)==2}
+  return to_js([list(p) for p in sorted(pairs)])
 
 def get_mediation_conflicts():
   # Read existing directional relationships only; do not create relationships
@@ -2912,14 +2913,49 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
     raise PairAlreadyMediatedError
   if not _can_mediate(Cat.all_cats[mediator]):
     raise CatCantWork
-  result = Cat.mediate_relationship(Cat.all_cats[mediator],
-    Cat.all_cats[mediated1], Cat.all_cats[mediated2],
-    allow_romantic=allow_romantic,
-    sabotage=sabotage)
-  game.mediated.append([mediated1, mediated2])
-  _training_spend([Cat.all_cats[mediator]])
-  _special_skill_gain(Cat.all_cats[mediator],"diplomacy",2.5)
-  return result
+  counselor,a,b=(Cat.all_cats[cid] for cid in (mediator,mediated1,mediated2))
+  diplomacy=_special_skill_record(counselor)["points"]["diplomacy"]
+  experience={"untrained":0,"trainee":1,"prepared":2,"proficient":3,"expert":4,"master":5}.get(counselor.experience_level,2)
+  bonus=min(5,int(diplomacy/25)+experience//2)
+  # Conflict resolution always addresses both negative stats if present.
+  # Difficult sessions are weaker, never secretly reverse the requested action.
+  difficult=random.random()<max(.04,.20-diplomacy/500-experience*.015)
+  romantic=bool(allow_romantic and (b.ID in a.mate or a.is_potential_mate(b)))
+  lines=[]
+  for source,target in ((a,b),(b,a)):
+    rel=source.create_one_relationship(target)
+    if rel is None:raise ValueError("Relationship unavailable.")
+    before={stat:getattr(rel,stat) for stat in _EVENT_STATS}
+    factor=.5 if difficult else 1
+    direction=-1 if sabotage else 1
+    changes={
+      "dislike":-direction*max(1,round((random.randint(5,9)+bonus)*factor)),
+      "jealousy":-direction*max(1,round((random.randint(4,7)+bonus)*factor)),
+      "platonic_like":direction*max(1,round((random.randint(4,7)+bonus)*factor)),
+      "trust":direction*max(1,round((random.randint(3,6)+bonus)*factor)),
+      "comfortable":direction*max(1,round((random.randint(3,6)+bonus)*factor)),
+      "admiration":direction*max(1,round((random.randint(1,3)+bonus//2)*factor))
+    }
+    if romantic:changes["romantic_love"]=direction*max(1,round((random.randint(2,5)+bonus)*factor))
+    _survival_change_relation(source,target,changes)
+    details=[]
+    for stat in changes:
+      new=getattr(rel,stat)
+      old=before[stat]
+      if new!=old:details.append(f"{_EVENT_LABELS.get(stat,stat)} {old:g} → {new:g} ({new-old:+g})")
+    line=f"{source.name} → {target.name}: "+("; ".join(details) if details else "No change (stats already at their limits).")
+    lines.append(line)
+    rel.log.append(f"{counselor.name} {'sabotaged' if sabotage else 'mediated'} the relationship. "+line)
+  pairs=_training_turn().setdefault("mediated",[])
+  pairs.append([mediated1,mediated2])
+  game.mediated.append([mediated1,mediated2])
+  _training_spend([counselor])
+  counselor.experience+=2 if difficult else 4
+  _special_skill_gain(counselor,"diplomacy",1.5 if difficult else 2.5)
+  title=f"{counselor.name}: "+("Difficult session — smaller changes" if difficult else "Sabotage completed" if sabotage else "Mediation completed")
+  message=title+"\n"+"\n".join(lines)
+  game.cur_events_list.append(Single_Event(message,"relation",[mediated1,mediated2,mediator]))
+  return message
 
 def get_clan_age():
   return game.clan.age
