@@ -1593,6 +1593,9 @@ def initialize_starting_cats():
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, members, season):
+  dawn = game_mode.startswith("dawn:")
+  background = game_mode.split(":",1)[1] if dawn else None
+  if dawn: game_mode = "expanded"
   erase_clan()
   clangensim_data.clear()
 
@@ -1604,16 +1607,23 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
   game.clan = Clan(
     name=clan_name,
     leader=Cat.all_cats[leader],
-    deputy=Cat.all_cats[deputy],
-    medicine_cat=Cat.all_cats[med_cat],
+    deputy=None if dawn else Cat.all_cats[deputy],
+    medicine_cat=None if dawn else Cat.all_cats[med_cat],
     biome=biome,
     camp_bg=camp,
     game_mode=game_mode,
-    starting_members=list(map(lambda cat_id : Cat.all_cats[cat_id], members)),
+    starting_members=[] if dawn else list(map(lambda cat_id : Cat.all_cats[cat_id], members)),
     starting_season=season
   )
   game.clan.chosen_symbol = clan_symbol_sprite(game.clan, return_string=True)
   game.clan.create_clan()
+  if dawn:
+    founder=Cat.all_cats[leader]
+    game.clan.all_clans.clear()
+    clangensim_data["dawn"]={"day":0,"founder":leader,"background":background,"research":{}}
+    game.clan.leader_lives=1
+    founder.name.suffix=""
+    founder.name.specsuffix_hidden=True
   # Survival edition defaults; existing saves keep their player settings.
   game.clan.clan_settings.update({
     "single parentage": True,
@@ -1629,6 +1639,8 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
   Cat.grief_strings.clear()
   Cat.sort_cats()
   current_patrols.clear()
+  if dawn:
+    game.cur_events_list.append(Single_Event(f"{founder.name}, a {background}, dreams of StarClan asking them to found a new Clan.", "misc", [leader]))
 
 def get_cat(cat_id):
   cat = Cat.all_cats[cat_id]
@@ -4632,7 +4644,20 @@ def _century_disaster():
     record["clans"][other.name]={"before":len(living),"deaths":[_rival_name(c) for c in victims],"survivors":len(survivors)}
   game.cur_events_list.insert(1,Single_Event("Regional disaster report: "+"; ".join(f"{name}Clan: {len(data['deaths'])} dead, {data['survivors']} survivors" for name,data in record["clans"].items())+".",["century_disaster","other_clans"]))
 
+def dawn_skip(days):
+  state=clangensim_data.get("dawn")
+  if state is None or days not in (1,7,30): raise ValueError("Invalid Dawn time skip")
+  for _ in range(days):
+    state["day"]+=1
+    if state["day"]%30==0: _native_moonskip()
+    elif random.random()<.08:
+      game.cur_events_list.append(Single_Event("Another day passes as the founding cats explore their new home.", "misc"))
+
 def moonskip():
+  if "dawn" in clangensim_data: return dawn_skip(30)
+  return _native_moonskip()
+
+def _native_moonskip():
   _initialize_closed_clan()
   _migrate_grief_severity()
   _org_snapshot()
@@ -4915,7 +4940,8 @@ def get_clan_info():
   clan_info = {
     "name": game.clan.name + "Clan",
     "age": game.clan.age,
-    "gameMode": game.clan.game_mode,
+    "gameMode": "dawn" if "dawn" in clangensim_data else game.clan.game_mode,
+    "dawnDay": clangensim_data.get("dawn",{}).get("day",0),
     "season": game.clan.current_season,
     "campBg": game.clan.camp_bg,
     "biome": game.clan.biome,

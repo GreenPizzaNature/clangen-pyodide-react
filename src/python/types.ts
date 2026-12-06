@@ -2,6 +2,7 @@ type ClanInfo = {
   name: string;
   age: number;
   gameMode: string;
+  dawnDay?: number;
   season: string;
   biome: string;
   campBg: string;

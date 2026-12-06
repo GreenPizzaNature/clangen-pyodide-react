@@ -84,7 +84,7 @@ function HomePage() {
         </Link>
       </div>
 
-      <p><Link className="btn" to="/dawn">Dawn of the Clans — New / Continue</Link></p>
+      <p><Link className="btn" to="/dawn">Dawn of the Clans — New game</Link></p>
       <div className="button-row">
         <FileUploadButton
           accept=".sav,.zip,application/zip,application/octet-stream"

@@ -1,3 +1,6 @@
+import {clangenRunner} from "../python/clangenRunner";
+import {useQueryClient} from "@tanstack/react-query";
+import {useState} from "react";
 import Breadcrumbs from "./Breadcrumbs";
 import { Breadcrumb } from "./Breadcrumbs";
 import Navbar from "./Navbar";
@@ -17,6 +20,8 @@ function BasePage({
   crumbs?: Breadcrumb[];
 }) {
   const navigator = useNavigate();
+  const qc=useQueryClient();const [busy,setBusy]=useState(false);
+  async function skip(days:number){if(busy)return;setBusy(true);try{await clangenRunner.dawnSkip(days);await qc.invalidateQueries();navigator("/events");}catch(e){console.error(e);alert("Time skip failed.");}finally{setBusy(false);}}
   const query = useClanInfo();
 
   const clanInfo = query.data;
@@ -83,13 +88,13 @@ function BasePage({
               </li>
             </ul>
           </div>
-          <Link
+          {clanInfo?.gameMode==="dawn"?<div className="button-row"><span>Day {(clanInfo.dawnDay||0)+1}</span>{[1,7,30].map((d,i)=><button key={d} disabled={busy} onClick={()=>skip(d)}>+1 {["Day","Week","Moon"][i]}</button>)}</div>:<Link
             to="/moonskip"
             tabIndex={0}
             className="btn btn-secondary profile-info_next-moon"
           >
             Next Moon →
-          </Link>
+          </Link>}
         </div>
       </div>
 

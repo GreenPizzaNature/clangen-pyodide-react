@@ -47,6 +47,7 @@ function NewClanPage() {
   const [biome, setBiome] = useState<string>("Plains");
   const [campNum, setCampNum] = useState<string>("camp1");
   const [gamemode, setGamemode] = useState<string>("classic");
+  const [background,setBackground]=useState("loner");
   const [season, setSeason] = useState<string>("Newleaf");
 
   const navigate = useNavigate();
@@ -95,7 +96,7 @@ function NewClanPage() {
     e.preventDefault();
     const target = e.target as HTMLFormElement;
 
-    if (starterLoading || !cats.length || !leader || !deputy || !med || new Set([leader, deputy, med]).size !== 3) {
+    if (starterLoading || !cats.length || !leader || (gamemode!=="dawn" && (!deputy || !med || new Set([leader, deputy, med]).size !== 3))) {
       alert("Please choose three different cats for the founding roles.");
       return;
     }
@@ -104,7 +105,7 @@ function NewClanPage() {
     }
 
     const otherCats: string[] = [];
-    target["other-cats-checkbox"].forEach((el: any) => {
+    if(gamemode!=="dawn") target["other-cats-checkbox"].forEach((el: any) => {
       if (el.value === leader) {
         return;
       }
@@ -128,7 +129,7 @@ function NewClanPage() {
         med,
         biome,
         campNum,
-        gamemode,
+        gamemode==="dawn"?"dawn:"+background:gamemode,
         otherCats,
         season,
       )
@@ -177,7 +178,7 @@ function NewClanPage() {
 
         <fieldset>
           <legend>Game Mode</legend>
-          <p><button type="button" onClick={()=>navigate("/dawn")}>Dawn of the Clans (separate save)</button></p>
+          <div className="radio-row"><input type="radio" name="game-mode" id="dawn-radio" checked={gamemode==="dawn"} onChange={()=>setGamemode("dawn")}/><label htmlFor="dawn-radio">Dawn of the Clans</label></div>{gamemode==="dawn"&&<p>Founder background <select value={background} onChange={e=>setBackground(e.target.value)}><option>rogue</option><option>loner</option><option>kittypet</option></select></p>}
           <div className="radio-row">
             <input
               tabIndex={0}
@@ -222,9 +223,9 @@ function NewClanPage() {
           </div>
 
           <fieldset>
-            <legend>Roles*</legend>
+            <legend>{gamemode==="dawn"?"Founder":"Roles*"}</legend><button type="button" onClick={()=>{const adults=cats.filter(c=>c.status==="warrior"||c.status==="elder");if(adults.length)setLeader(adults[Math.floor(Math.random()*adults.length)].ID)}}>Randomize founder</button>
             <div>
-              Leader
+              {gamemode==="dawn"?"Founder":"Leader"}
               <div className="dropdown">
                 <select
                   name="leader"
@@ -254,7 +255,7 @@ function NewClanPage() {
               </div>
             </div>
 
-            <div>
+            {gamemode!=="dawn"&&<><div>
               Deputy
               <div className="dropdown">
                 <select
@@ -315,9 +316,10 @@ function NewClanPage() {
                 <div className="dropdown-button"></div>
               </div>
             </div>
+          </>}
           </fieldset>
 
-          <fieldset>
+          {gamemode!=="dawn"&&<fieldset>
             <legend>Other Cats</legend>
             {cats.map((cat) => {
               const id = `${cat.ID}-cat-checkbox`;
@@ -343,7 +345,7 @@ function NewClanPage() {
                 </div>
               );
             })}
-          </fieldset>
+          </fieldset>}
         </fieldset>
 
         <fieldset>

@@ -335,6 +335,7 @@ class Clangen {
   /**
    * Skips one moon. Also saves the game.
    */
+  public async dawnSkip(days:number):Promise<void>{this._clangenApi.dawn_skip(days);await this.saveGame();}
   public async moonskip(): Promise<void> {
     this._clangenApi.moonskip();
     await this.saveGame();
