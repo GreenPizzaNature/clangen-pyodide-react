@@ -93,6 +93,8 @@ type Cat = {
      The following fields are only Cats for the first "layer".
      After that, they're strings. */
   mentor: Cat | undefined;
+  mentorUnwell?: boolean;
+  patrolSubstitutes?: string[];
   apprentices: Cat[];
   formerApprentices: Cat[];
   parents: Cat[];

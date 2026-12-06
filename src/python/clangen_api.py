@@ -1702,11 +1702,39 @@ def _end_patrol_containing(cat_id):
 def cancel_pending_patrols():
   current_patrols.clear()
 
+# Temporary supervision is scoped to the patrol, never the family/mentor record.
+def _patrol_mentor_score(cat, apprentice):
+  skills=("herbs","healing","tracking") if apprentice.status=="medicine cat apprentice" else ("hunting","combat","tracking","stealth","agility","endurance")
+  points=_special_skill_record(cat)["points"]
+  return sum(points[s] for s in skills)/len(skills)*.7+points["teaching"]*.3
+
+def _patrol_substitute(apprentice,excluded=()):
+  if apprentice.status not in ("apprentice","medicine cat apprentice"):return None
+  mentor=_training_mentor(apprentice)
+  if mentor is None or not mentor.not_working():return None
+  candidates=[c for c in Cat.all_cats.values()
+    if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
+    and _is_patrollable(c) and not c.apprentice
+    and not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values())]
+  return max(candidates,key=lambda c:(_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
+
 def get_patrollable_cats():
   cats = []
   for the_cat in Cat.all_cats_list:
     if _is_patrollable(the_cat):
-      cats.append(cat_to_dict(the_cat))
+      data=cat_to_dict(the_cat)
+      mentor=_training_mentor(the_cat)
+      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and mentor.not_working():
+        data["mentorUnwell"]=True
+        candidates=[]
+        excluded=set()
+        while True:
+          substitute=_patrol_substitute(the_cat,excluded)
+          if substitute is None:break
+          excluded.add(substitute.ID)
+          candidates.append(substitute.ID)
+        data["patrolSubstitutes"]=candidates
+      cats.append(data)
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def _can_mediate(the_cat):
@@ -3438,14 +3466,30 @@ def start_patrol(patrol_members, patrol_type):
     if cat.status == "medicine cat" or cat.status == "medicine cat apprentice":
       patrol_type = "med"
 
+  # Use highest ranked selected eligible substitute, at most one apprentice
+  # per substitute. Other ordinary patrol compositions remain available.
+  temporary={}
+  reserved=set()
+  for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
+    if cat.status not in ("apprentice","medicine cat apprentice"):continue
+    mentor=_training_mentor(cat)
+    if mentor and mentor.not_working():
+      outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
+      substitute=_patrol_substitute(cat,outside_selection|reserved)
+      if substitute:
+        temporary[cat.ID]=substitute.ID
+        reserved.add(substitute.ID)
   id = str(uuid.uuid4())
   patrol = Patrol()
   patrol.survival_skill_type = patrol_type
+  patrol.survival_temporary_mentors=temporary
   # Native add_patrol_cats marks participants used during setup. Reserve
   # them via current_patrols instead, and only spend the turn on completion.
   previous_patrolled = list(game.patrolled)
   try:
     intro = patrol.setup_patrol(patrol_members_obj, patrol_type)
+    if temporary:
+      intro="; ".join(f"{Cat.all_cats[mid].name} is supervising {Cat.all_cats[aid].name} while their mentor recovers" for aid,mid in temporary.items())+".\n\n"+intro
     p = {
       "text": intro,
       "canAntagonize": len(patrol.patrol_event.antag_success_outcomes) > 0,
@@ -3479,9 +3523,12 @@ def finish_patrol(id, action):
     _training_spend(patrol.patrol_cats)
     skills = _SPECIAL_PATROL_SKILLS.get(getattr(patrol,"survival_skill_type",""),())
     for cat in patrol.patrol_cats:
-      mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
+      temporary_id=getattr(patrol,"survival_temporary_mentors",{}).get(cat.ID)
+      mentor=Cat.all_cats.get(temporary_id) if temporary_id else Cat.fetch_cat(cat.mentor) if cat.mentor else None
       for i,skill in enumerate(skills):
         _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5),mentor)
+      if temporary_id and _survival_active(cat) and _survival_active(mentor) and not mentor.not_working():
+        _special_skill_gain(mentor,"teaching",1.0)
   arrivals = _review_newcomers()
   if arrivals:
     outcome = list(outcome)

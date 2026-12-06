@@ -66,6 +66,10 @@ function PatrolsPage() {
   const [patrolError,setPatrolError]=useState("");
   const [declined,setDeclined]=useState(false);
   const disabled = screenState !== "start" || busy;
+  const pairs=possibleCats.flatMap(c=>{const m=possibleCats.find(m=>m.ID===c.mentor?.ID);return m?[{cat:c,mentor:m,temporary:false}]:[];});
+  const reserved=new Set<string>();
+  const substitutes=possibleCats.filter(c=>c.mentorUnwell).sort((a,b)=>b.moons-a.moons||a.ID.localeCompare(b.ID)).flatMap(c=>{const m=c.patrolSubstitutes?.find(id=>!reserved.has(id)&&possibleCats.some(p=>p.ID===id));if(!m)return [];reserved.add(m);return [{cat:c,mentor:possibleCats.find(p=>p.ID===m)!,temporary:true}];});
+  const allPairs=[...pairs,...substitutes];
 
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
@@ -160,19 +164,19 @@ function PatrolsPage() {
       {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>Required food<strong>{clanInfo.requiredFreshkill}</strong></div></div>}
       {screenState==="start" && <>
       <details className="manage-section"><summary>Patrol information</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">Skill rankings</Link> · <Link to="/training">Apprentice training</Link></p></details>
-      <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({possibleCats.filter(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID)).length})</summary>
+      <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({allPairs.length})</summary>
       <fieldset disabled={disabled}>
         <legend>Mentor & apprentice pairs</legend>
-        {possibleCats.filter(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID)).map(c=>{
-          const m=possibleCats.find(m=>m.ID===c.mentor?.ID)!;
+        {allPairs.map(({cat:c,mentor:m,temporary})=>{
           const both=selectedCats.includes(c.ID)&&selectedCats.includes(m.ID);
           const next=Array.from(new Set([...selectedCats,c.ID,m.ID]));
           return <div key={c.ID} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"6px 0"}}>
-            <span>{m.name.display} &amp; {c.name.display}</span>
+            <span>{m.name.display} &amp; {c.name.display}{temporary&&<><br/><small>Substitute mentor · {c.mentor?.name.display} unwell</small></>}</span>
             <button disabled={!both&&next.length>6} onClick={()=>setSelectedCats(both?selectedCats.filter(id=>id!==c.ID&&id!==m.ID):next)}>{both?"Remove pair":"Add pair"}</button>
           </div>;
         })}
-        {!possibleCats.some(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID))&&<p>No available pairs. See Training for unavailable apprentices.</p>}
+        {!allPairs.length&&<p>No available pairs. See Training for unavailable apprentices.</p>}
+        {possibleCats.filter(c=>c.mentorUnwell&&!substitutes.some(p=>p.cat.ID===c.ID)).map(c=><p key={c.ID}><small>{c.name.display}: mentor unwell; no free substitute available.</small></p>)}
       </fieldset></details>
       <details className="manage-section" open><summary>Choose cats ({selectedCats.length}/6)</summary><fieldset disabled={disabled}>
         <legend>Cats</legend>
