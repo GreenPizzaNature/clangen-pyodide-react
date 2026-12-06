@@ -804,9 +804,9 @@ Patrol.calculate_success=_special_patrol_success
 
 # Persistent life development; memories come from actual state transitions.
 _DEV_ASSESSMENTS={
- "apprentice":{"hunting":18,"combat":18,"tracking":13,"endurance":13},
- "medicine cat apprentice":{"herbs":18,"healing":18,"tracking":13},
- "mediator apprentice":{"diplomacy":18,"teaching":13},
+ "apprentice":{"hunting":20,"combat":20,"tracking":15,"endurance":15},
+ "medicine cat apprentice":{"herbs":20,"healing":20,"tracking":15},
+ "mediator apprentice":{"diplomacy":20,"teaching":15},
 }
 _DEV_PARENT_STYLES=("nurturing","protective","strict","neglectful","permissive","demanding","overprotective","encouraging")
 def _development_record(cat):
@@ -933,13 +933,23 @@ def _development_before_moon():
       _development_record(cat)
     _dev_before[cat.ID]=_development_snapshot(cat)
 
+def _early_graduation_eligible(cat):
+  if cat.moons>=12:return True
+  if cat.moons<10:return False
+  learning=_survival_learning(cat)[0]
+  # Only the top 5% learning tier may graduate at ten; top 25% at eleven.
+  return learning=="Exceptional" if cat.moons==10 else learning in ("Exceptional","Quick learner")
+
+def _assessment_multiplier(cat):
+  return 1.60 if cat.moons<=10 else 1.30 if cat.moons==11 else 1.0
+
 def _dev_assessment(cat):
   req=_DEV_ASSESSMENTS.get(cat.status)
   if not req:return None
   points=_special_skill_record(cat)["points"]
   rec=_development_record(cat)
-  return {"requirements":[{"name":s,"level":round(points[s],1),"required":round(n*(1.25 if cat.moons==10 else 1.10 if cat.moons==11 else 1),1)} for s,n in req.items()],
-    "ready":cat.moons>=10 and all(points[s]>=n*(1.25 if cat.moons==10 else 1.10 if cat.moons==11 else 1) for s,n in req.items()),
+  return {"requirements":[{"name":s,"level":round(points[s],1),"required":round(n*_assessment_multiplier(cat),1)} for s,n in req.items()],
+    "ready":_early_graduation_eligible(cat) and all(points[s]>=n*_assessment_multiplier(cat) for s,n in req.items()),
     "last":rec.get("assessment")}
 
 def _dev_career(cat,rec):
@@ -1644,14 +1654,15 @@ def _training_history(cat):
 def _training_pass(cat):
   return any(a.get("role")==cat.status and a.get("passed") for a in _training_history(cat))
 def _training_review(cat):
-  return cat.moons>=18
+  return cat.moons>=16
 def _training_assessment_reason(cat):
   if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
   if cat.moons<10:return "Minimum age is 10 moons"
   if cat.moons<12 and not _training_pass(cat):
     points=_special_skill_record(cat)["points"]
     req=_DEV_ASSESSMENTS[cat.status]
-    if not all(points[s]>=n*(1.25 if cat.moons==10 else 1.10) for s,n in req.items()):return "Early assessment requires above-average skills; standard assessment begins at 12 moons"
+    if not _early_graduation_eligible(cat):return "Standard assessment begins at 12 moons; early graduation requires exceptional learning aptitude"
+    if not all(points[s]>=n*_assessment_multiplier(cat) for s,n in req.items()):return "Early assessment requires advanced skills"
   if _training_pass(cat):return "Passed; awaiting ceremony"
   if any(a["moon"]==game.clan.age for a in _training_history(cat)):return "Assessment already attempted this moon"
   if cat.not_working():return "Apprentice is unwell"
@@ -1719,9 +1730,9 @@ def assess_apprentice(cid):
   margin=sum(points[s]-n for s,n in req.items())/len(req)
   e=rec["emotions"]
   # A prepared average apprentice should usually pass on the first try.
-  age_bonus=max(-.12,min(.08,(cat.moons-12)*.06))
+  age_bonus=max(-.30,min(.10,(cat.moons-12)*.12))
   retries=sum(1 for a in _training_history(cat) if a.get("role")==cat.status and not a.get("passed"))
-  chance=max(.60,min(.98,.84+age_bonus+min(.06,retries*.02)+margin/300+(e["confidence"]-50)/500-e["stress"]/800))
+  chance=max(.35,min(.98,.92+age_bonus+min(.06,retries*.02)+margin/300+(e["confidence"]-50)/500-e["stress"]/800))
   roll=random.random()
   # Age-limit review is a formal supported assessment, not automatic graduation.
   result="supported pass" if review else "exceptional pass" if roll<chance*.12 else "pass" if roll<chance*.8 else "barely passed" if roll<chance else "failed"

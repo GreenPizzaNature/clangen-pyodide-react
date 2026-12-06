@@ -19,7 +19,7 @@ export default function TrainingPage(){
  const waiting=rows.filter(c=>c.passed);
  const available=rows.filter(c=>!c.trainingReason);
  return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/training",label:"Training"}]}>
- <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Early assessments at 10–11 moons require above-average skills. Most apprentices should graduate around 12–14 moons; supported reviews still start at 18 moons.</p></details>
+ <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
  <div className="manage-summary"><div>Apprentices<strong>{rows.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
