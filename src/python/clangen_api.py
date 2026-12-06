@@ -715,9 +715,10 @@ def _dev_career(cat,rec):
   target=rec["career"]
   if target and not rec["careerAchieved"] and _special_skill_record(cat)["points"][target]>=85:
     rec["careerAchieved"]=True
-    _dev_memory(cat,f"Achieved career ambition: excel at {target}.","positive")
+    label="parenting" if target=="kit care" else target
+    _dev_memory(cat,f"Achieved career ambition: excel at {label}.","positive")
     _dev_emotion(rec,happiness=12,confidence=10)
-    game.cur_events_list.append(Single_Event(f"{cat.name} has achieved their career ambition in {target}.","misc",[cat.ID]))
+    game.cur_events_list.append(Single_Event(f"{cat.name} has achieved their career ambition in {label}.","misc",[cat.ID]))
 
 def _development_after_moon():
   from scripts.cat.personality import Personality
@@ -2080,6 +2081,7 @@ def _survival_role_event(a, b, message, changes):
 
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
+  assessment_result=None
   if cat.status in _DEV_ASSESSMENTS and promoted_to in ("warrior","medicine cat","mediator"):
     rec=_development_record(cat)
     maximum=game.config["graduation"]["max_apprentice_age"][cat.status]
@@ -2090,9 +2092,7 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
         _dev_emotion(rec,stress=4,confidence=-3)
         game.cur_events_list.append(Single_Event(f"{cat.name} needs more practice before passing the assessment.","ceremony",[cat.ID]))
       return
-    if not rec.get("assessment") or rec["assessment"].get("result") not in ("passed","age-limit graduation"):
-      rec["assessment"]={"moon":game.clan.age,"result":"passed" if assessment["ready"] else "age-limit graduation"}
-      _dev_memory(cat,"Passed the apprenticeship assessment." if assessment["ready"] else "Graduated at the maximum training age.","positive")
+    assessment_result="passed" if assessment["ready"] else "age-limit graduation"
   leader = game.clan.leader
   if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
     trait = _survival_trait_label(leader)
@@ -2117,7 +2117,12 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       game.cur_events_list.append(Single_Event(text, "ceremony", [leader.ID, cat.ID]))
       _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
       return
-  return _original_survival_ceremony(self, cat, promoted_to, preparedness)
+  result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
+  if assessment_result and cat.status==promoted_to:
+    rec=_development_record(cat)
+    rec["assessment"]={"moon":game.clan.age,"result":assessment_result}
+    _dev_memory(cat,"Passed the apprenticeship assessment." if assessment_result=="passed" else "Graduated at the maximum training age.","positive")
+  return result
 
 type(events_class).ceremony = _survival_ceremony
 

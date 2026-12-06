@@ -8,9 +8,9 @@ import { Cat } from "../python/types";
 const groups=[
   {label:"Warriors & apprentices",skills:["hunting","combat","tracking","stealth","agility","endurance"]},
   {label:"Medicine cats",skills:["herbs","healing"]},
-  {label:"Leaders & deputies",skills:["leadership","teaching"]},
+  {label:"Leaders, deputies & mentors",skills:["leadership","teaching"]},
   {label:"Mediators",skills:["diplomacy"]},
-  {label:"Nursery & elders",skills:["parenting","teaching"]},
+  {label:"Nursery & elders",skills:["parenting"]},
 ];
 const roles=["all","leader","deputy","warrior","apprentice","medicine cat","medicine cat apprentice","mediator","mediator apprentice","elder","kitten","newborn"];
 const specialistLevel=80;

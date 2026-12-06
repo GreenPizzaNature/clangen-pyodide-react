@@ -50,7 +50,7 @@ function relationshipText(text:string):string {
   const legacy=/\s*\((?:(?:low|medium|high) )?(?:positive|negative|neutral) effect\)\s*$/i;
   if(legacy.test(text))return text.replace(legacy," (stat changes not recorded)");
   // Earlier numerical logs included a direction even for a single changed bond.
-  return text.replace(/\(([^();]+?)\s*→\s*([^();]+?):\s*([+-]\d+(?:\.\d+)?\s+[^();]+)\)\s*$/,"($3)");
+  return text.replace(/\(([^();]+?)\s*→\s*([^();]+?):\s*([+-]\d+(?:\.\d+)?\s+[^();]+)\)\s*$/,"($3)").replace(/\bcomfortable\b(?=[,;)])/g,"comfort");
 }
 
 function EventsPage() {
