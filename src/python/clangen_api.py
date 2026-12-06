@@ -211,7 +211,13 @@ def decide_recruitment(cat_id, accept):
     clangensim_data["declined_recruits"] = sorted(declined)
     message = f"{cat.name} was declined and will remain outside the Clan."
   if pending[cat_id].get("rivalId"):
-    _rival_return(pending[cat_id], cat, "departed" if accept else "living")
+    refugee=pending[cat_id].get("refugee")
+    if refugee and accept:
+      origin=next((o for o in game.clan.all_clans if o.name==pending[cat_id].get("clan")),None)
+      if origin:
+        policy=_rival_record(pending[cat_id]).get("leadership",{}).get("policies",{})
+        if policy.get("diplomacy")=="aggressive":origin.relations=max(0,origin.relations-4)
+    _rival_return(pending[cat_id], cat, "departed" if accept or refugee else "living")
     if not accept:
       cat.driven_out = True
   pending.pop(cat.ID, None)
@@ -3955,9 +3961,109 @@ def _rival_change(state,a,b,**changes):
 def _rival_news(state,text,category="everyday",cats=()):
   _rival_log(state,text)
   state["events"][-1].update({"category":category,"cats":[c["id"] for c in cats]})
+# Leadership preferences are tendencies, not deterministic personality scripts.
+_RIVAL_LEADER_TRAITS={
+ "bloodthirsty":{"militarism":35,"mercy":-30,"diplomacy":-25,"discipline":15},
+ "cruel":{"mercy":-35,"welfare":-30,"discipline":20,"favoritism":30},
+ "ambitious":{"militarism":20,"ambition":25,"discipline":10},
+ "compassionate":{"mercy":30,"welfare":30,"diplomacy":20},
+ "strict":{"discipline":30,"tradition":25,"mercy":-15},
+ "wise":{"diplomacy":25,"welfare":20,"favoritism":-20},
+ "reckless":{"militarism":25,"diplomacy":-20,"welfare":-15},
+ "nervous":{"militarism":-25,"diplomacy":20,"discipline":-10},
+ "vengeful":{"militarism":20,"mercy":-25,"diplomacy":-20},
+ "cunning":{"favoritism":25,"diplomacy":15,"ambition":15},
+ "loyal":{"tradition":20,"loyalty":25,"favoritism":15},
+ "responsible":{"welfare":30,"discipline":15,"favoritism":-15},
+ "bold":{"militarism":20,"discipline":10},
+ "cold":{"welfare":-25,"mercy":-20},
+ "forgiving":{"mercy":30,"diplomacy":20,"discipline":-15},
+ "playful":{"discipline":-25,"welfare":15,"militarism":-10},
+ "righteous":{"discipline":25,"favoritism":-25,"tradition":15},
+ "protective":{"welfare":25,"militarism":10,"loyalty":15}
+}
+def _rival_leader(state):
+  return next((c for c in state["cats"] if c["state"]=="living" and c["rank"]=="leader"),None)
+def _rival_leader_targets(state,leader):
+  b=_rival_develop(state,leader)["beliefs"]
+  targets={k:b[k] for k in ("tradition","mercy","loyalty","ambition")}
+  targets.update({"militarism":(b["ambition"]+b["courage"]+100-b["mercy"])/3,"discipline":(b["tradition"]+b["justice"])/2,"diplomacy":(b["mercy"]+100-b["ambition"])/2,"welfare":(b["mercy"]+b["justice"])/2,"favoritism":(b["loyalty"]+100-b["justice"])/2})
+  for k,v in _RIVAL_LEADER_TRAITS.get(leader["trait"],{}).items():targets[k]+=v
+  return {k:round(max(0,min(100,v))) for k,v in targets.items()}
+def _rival_policy_tick(state,living):
+  leader=_rival_leader(state)
+  if not leader:return
+  targets=_rival_leader_targets(state,leader)
+  record=state["leadership"]
+  if record.get("leader")!=leader["id"]:
+    record["leader"]=leader["id"]
+    record["legacy"].append({"moon":game.clan.age,"leader":_rival_name(leader),"trait":leader["trait"],"inherited":dict(state["culture"])})
+    record["legacy"]=record["legacy"][-30:]
+    _rival_news(state,f"{_rival_name(leader)} begins a new era of leadership.","leadership",(leader,))
+  for k,target in targets.items():
+    cur=state["culture"].get(k,50)
+    state["culture"][k]=cur+max(-2,min(2,target-cur))
+  old=record["policies"]
+  # Policies reflect both the leader's preferences and inherited culture.
+  v={k:(targets[k]+state["culture"][k])/2 for k in targets}
+  new={"outsiders":"welcoming" if v["welfare"]>=60 else "closed" if v["tradition"]>=65 or v["welfare"]<38 else "cautious",
+       "apprenticeAge":5 if v["discipline"]>=68 and v["welfare"]<48 else 6,
+       "graduationAge":13 if v["discipline"]>=70 else 11 if v["militarism"]>=70 and v["welfare"]<45 else 12,
+       "crossClanMates":"forbidden" if v["tradition"]>=65 else "tolerated",
+       "punishment":"harsh" if v["mercy"]<38 else "lenient" if v["mercy"]>=65 else "balanced",
+       "priority":"combat" if v["militarism"]>=65 else "medicine" if v["welfare"]>=65 else "food",
+       "diplomacy":"aggressive" if v["militarism"]>=65 and v["diplomacy"]<48 else "peaceful" if v["diplomacy"]>=60 else "pragmatic"}
+  for k,value in new.items():
+    if k in old and old[k]!=value:_rival_news(state,f"{_rival_name(leader)} changes {k} policy to {value}.","leadership",(leader,))
+  record["policies"]=new
+  deputy=next((c for c in living if c["rank"]=="deputy"),None)
+  if deputy:
+    db=_rival_develop(state,deputy)["beliefs"];lb=leader["development"]["beliefs"]
+    agreement=round(max(0,min(100,75-sum(abs(db[k]-lb[k]) for k in ("mercy","tradition","justice","ambition"))/4+(_rival_bond(state,deputy,leader)["trust"]-50)/3)))
+    record["deputyAgreement"]=agreement
+    if agreement<45 and random.random()<.16:
+      _rival_change(state,deputy,leader,trust=-4,dislike=3)
+      _rival_news(state,f"{_rival_name(deputy)} challenges {_rival_name(leader)} over Clan policy.","politics",(deputy,leader))
+    elif agreement>=65 and random.random()<.12:
+      _rival_change(state,deputy,leader,trust=3,like=2)
+      _rival_news(state,f"{_rival_name(deputy)} publicly supports {_rival_name(leader)}.","politics",(deputy,leader))
+  else:record["deputyAgreement"]=None
+
+def _rival_deputy_score(state,leader,c):
+  d=_rival_develop(state,c)
+  if not leader:return sum(d["skills"].get(k,0) for k in ("combat","hunting","teaching"))/3
+  target=_rival_leader_targets(state,leader);rel=_rival_bond(state,leader,c)
+  competence=sum(d["skills"].get(k,0) for k in ("combat","hunting","teaching","diplomacy"))/4
+  friendship=(rel["like"]+rel["trust"]-rel["dislike"])/2
+  return competence*(1-target["favoritism"]/130)+friendship*(target["favoritism"]/75)+d["beliefs"]["loyalty"]/8+random.uniform(0,8)
+
+def _rival_refugee_tick(state,name,living):
+  leader=_rival_leader(state)
+  if not leader or len(living)<5:return
+  if sum(bool(r.get("refugee")) for r in clangensim_data.get("pending_recruits",{}).values())>=4:return
+  p=state["politics"]
+  options=[c for c in living if c["rank"]=="warrior" and c["mate"] is None and not any(c["id"] in k["parents"] and k["moons"]<6 for k in living) and next((m["stance"] for m in p["members"] if m["id"]==c["id"]),None)=="opposition"]
+  if not options:return
+  pressure=max(0,(55-state["culture"]["welfare"])/100)+p["stage"]*.025
+  if random.random()>=min(.22,pressure):return
+  rival=random.choice(options)
+  cat=Cat(prefix=rival["prefix"],suffix=rival["suffix"],gender=rival["sex"],status="warrior",moons=rival["moons"],backstory="clanborn")
+  from scripts.cat.personality import Personality
+  cat.personality=Personality(trait=rival["trait"])
+  game.clan.add_cat(cat);cat.create_inheritance_new_cat()
+  cat.outside=True;game.clan.add_to_outside(cat)
+  _initialize_closed_clan()
+  clangensim_data["pending_recruits"][cat.ID]={"moon":game.clan.age,"rank":"warrior","clan":name,"rivalId":rival["id"],"refugee":True}
+  rival["state"]="pending"
+  _rival_news(state,f"{_rival_name(rival)} flees {_rival_name(leader)}'s rule and seeks sanctuary in {game.clan.name}Clan.","politics",(rival,leader))
+  game.cur_events_list.append(Single_Event(f"{cat.name} of {name}Clan seeks sanctuary from their leader. Decide under Pending recruits.","other_clans",[cat.ID]))
+  Cat.sort_cats()
+
 def _rival_extended_state(state,name):
   state.setdefault("identity",name)
-  state.setdefault("culture",{"tradition":50,"mercy":50,"loyalty":50,"ambition":50})
+  culture=state.setdefault("culture",{"tradition":50,"mercy":50,"loyalty":50,"ambition":50})
+  for k in ("militarism","discipline","diplomacy","welfare","favoritism"):culture.setdefault(k,50)
+  state.setdefault("leadership",{"leader":None,"policies":{},"legacy":[],"deputyAgreement":None})
   state.setdefault("politics",{"stage":0,"oppositionMoons":0,"leader":None,"approval":None,"members":[]})
   state.setdefault("cases",[])
   state.setdefault("territory",10)
@@ -3982,9 +4088,11 @@ def _rival_social_tick(state,living):
       if random.random()<.25:_rival_news(state,f"{_rival_name(a)} and {_rival_name(b)} grow closer while sharing duties.","relationships",(a,b))
 def _rival_health_tick(state,living):
   workers=[c for c in living if c["rank"] in ("warrior","leader","deputy","apprentice")]
-  state["food"]=max(0,min(len(living)*3,state["food"]+sum(2 if not any(v>0 for v in c["development"]["conditions"].values()) else 0 for c in workers)-len(living)))
+  policies=state["leadership"]["policies"]
+  yield_per=2.3 if policies.get("priority")=="food" else 1.8 if policies.get("priority")=="combat" else 2
+  state["food"]=max(0,min(len(living)*3,round(state["food"]+sum(yield_per if not any(v>0 for v in c["development"]["conditions"].values()) else 0 for c in workers)-len(living))))
   med=any(c["rank"]=="medicine cat" for c in living)
-  state["herbs"]=max(0,min(30,state["herbs"]+(2 if med else 0)))
+  state["herbs"]=max(0,min(30,state["herbs"]+((4 if policies.get("priority")=="medicine" else 2) if med else 0)))
   for c in living:
     d=c["development"];e=d["emotions"]
     for k,base in (("happiness",60),("stress",20),("grief",0),("confidence",50)):
@@ -3999,7 +4107,7 @@ def _rival_health_tick(state,living):
     if c["moons"]>=6:
       role=("herbs","healing") if c["rank"]=="medicine cat" else ("hunting","combat","tracking","endurance")
       if c["rank"]!="elder":
-        k=random.choice(role);d["skills"][k]=round(min(100,d["skills"][k]+d["aptitudes"][k]*(.5 if d["conditions"] else 1)),1)
+        k="combat" if c["rank"] in ("warrior","apprentice","leader","deputy") and policies.get("priority")=="combat" and random.random()<.5 else random.choice(role);d["skills"][k]=round(min(100,d["skills"][k]+d["aptitudes"][k]*(.5 if d["conditions"] else 1)),1)
     goal=d["ambition"]
     if "achieved" not in d:
       if (goal=="become leader" and c["rank"]=="leader") or (goal=="raise a family" and sum(c["id"] in k["parents"] for k in state["cats"])>=3) or (goal=="master a skill" and max(d["skills"].values())>=100) or (goal=="be respected" and d["reputation"].get("helpful",0)>=5):
@@ -4037,7 +4145,7 @@ def _rival_justice_tick(state,living):
       judge=leader if leader and leader!=a else next((c for c in adults if c["rank"]=="deputy" and c!=a),None)
       if judge:
         jb=judge["development"]["beliefs"];bias=_rival_bond(state,judge,a)["like"]
-        case["punishment"]="dismissed" if bias>65 and jb["justice"]<50 else "reprimand" if jb["mercy"]>55 else "supervised duties"
+        case["punishment"]="dismissed" if bias>65 and jb["justice"]<50 else "reprimand" if jb["mercy"]>55 else "camp restriction" if state["leadership"]["policies"].get("punishment")=="harsh" else "supervised duties"
       else:case["punishment"]="unresolved"
       for c in adults:
         if c!=a:_rival_change(state,c,a,trust=-case["severity"]*2,dislike=case["severity"]*2)
@@ -4051,7 +4159,10 @@ def _rival_justice_tick(state,living):
     if c==leader:continue
     b=c["development"]["beliefs"];r=_rival_bond(state,c,leader)
     score=round(max(0,min(100,50+(r["like"]+r["trust"])/5-r["dislike"]*.6+(b["loyalty"]-50)/4-public*(1+b["justice"]/70))))
-    members.append({"id":c["id"],"approval":score,"stance":"supporter" if score>=65 else "opposition" if score<=35 else "neutral"})
+    mismatch=sum(abs(b[k]-state["culture"][k]) for k in ("mercy","tradition","ambition"))/3
+    score=round(max(0,min(100,score-max(0,mismatch-15)*.7-max(0,50-state["culture"]["welfare"])*.35)))
+    faction="loyalist" if score>=65 else "rebel" if score<=35 and b["courage"]>=55 else "reformer" if score<=45 or b["justice"]>=65 else "traditionalist" if b["tradition"]>=60 else "unaffiliated"
+    members.append({"id":c["id"],"approval":score,"stance":"supporter" if score>=65 else "opposition" if score<=35 else "neutral","faction":faction})
   ratio=sum(m["stance"]=="opposition" for m in members)/max(1,len(members))
   p["approval"]=round(sum(m["approval"] for m in members)/max(1,len(members)));p["members"]=members
   p["oppositionMoons"]=p["oppositionMoons"]+1 if ratio>=.3 else max(0,p["oppositionMoons"]-1)
@@ -4064,8 +4175,7 @@ def _rival_justice_tick(state,living):
       leader["rank"]="elder";deputy["rank"]="leader";_rival_news(state,f"{old} steps down under pressure; {_rival_name(deputy)} takes leadership.","politics",(leader,deputy));p.update({"stage":0,"oppositionMoons":0})
     else:
       _rival_news(state,f"{old} promises reforms after a bitter dispute.","politics",(leader,));p["oppositionMoons"]=2
-  for k in state["culture"]:
-    target=leader["development"]["beliefs"][k];state["culture"][k]+=max(-1,min(1,target-state["culture"][k]))
+  # Culture is updated once per moon by the leadership policy tick.
 def _rival_extended_tick(state,name):
   _rival_extended_state(state,name)
   living=[c for c in state["cats"] if c["state"]=="living"]
@@ -4073,15 +4183,23 @@ def _rival_extended_tick(state,name):
     if state["status"]!="extinct":state["status"]="extinct";_rival_news(state,f"{name}Clan has lost its last living member.","politics")
     return
   state["status"]="active"
-  _rival_social_tick(state,living);_rival_health_tick(state,living);_rival_justice_tick(state,living)
+  _rival_social_tick(state,living);_rival_health_tick(state,living);_rival_justice_tick(state,living);_rival_refugee_tick(state,name,living)
 def _rival_diplomacy_tick(states):
   world=clangensim_data.setdefault("rival_world_v1",{"relations":{},"connections":[],"gatherings":[]})
   names=[n for n,s in states.items() if s.get("status")!="extinct" and any(c["state"]=="living" for c in s["cats"])]
   for i,a in enumerate(names):
     for b in names[i+1:]:
       key="|".join(sorted((a,b)));rel=world["relations"].setdefault(key,{"clans":sorted((a,b)),"score":15,"war":False,"alliance":False,"lastChange":game.clan.age})
-      if random.random()<.12:
-        delta=random.choice([-3,-2,1,2,3]);rel["score"]=max(0,min(30,rel["score"]+delta))
+      la,lb=_rival_leader(states[a]),_rival_leader(states[b])
+      affinity=0
+      if la and lb:
+        key2=a+":"+la["id"]+"|"+b+":"+lb["id"]
+        personal=world.setdefault("leaderRelations",{}).setdefault(key2,{"clans":[a,b],"leaders":[_rival_name(la),_rival_name(lb)],"affinity":50})
+        tendency=(states[a]["culture"]["diplomacy"]+states[b]["culture"]["diplomacy"]-states[a]["culture"]["militarism"]-states[b]["culture"]["militarism"])/2
+        personal["affinity"]=max(0,min(100,personal["affinity"]+round(random.uniform(-4,4)+tendency/12)))
+        affinity=(personal["affinity"]-50)/20+tendency/25
+      if random.random()<.18:
+        delta=round(random.choice([-3,-2,1,2,3])+affinity);rel["score"]=max(0,min(30,rel["score"]+delta))
         message=None
         if rel["score"]<=5 and not rel["war"]:rel["war"]=True;rel["alliance"]=False;message=f"{a}Clan and {b}Clan enter a border war."
         elif rel["war"] and rel["score"]>=12:rel["war"]=False;message=f"{a}Clan and {b}Clan agree to peace."
@@ -4092,7 +4210,8 @@ def _rival_diplomacy_tick(states):
           for n in (a,b):_rival_news(states[n],message,"diplomacy")
           game.cur_events_list.append(Single_Event(message,"other_clans"))
       if rel["war"] and random.random()<.10:
-        winner,loser=random.choice(((a,b),(b,a)))
+        strengths=[sum(c["development"]["skills"].get("combat",0)+10 for c in states[n]["cats"] if c["state"]=="living" and c["rank"] in ("warrior","deputy","leader")) for n in (a,b)]
+        winner=random.choices((a,b),weights=[max(1,x) for x in strengths])[0];loser=b if winner==a else a
         if states[loser]["territory"]>1:
           states[loser]["territory"]-=1;states[winner]["territory"]+=1
           msg=f"{winner}Clan gains disputed territory from {loser}Clan."
@@ -4116,7 +4235,7 @@ def _rival_diplomacy_tick(states):
       if hostile:connection["rivalry"]=min(100,connection["rivalry"]+8)
       else:
         connection["like"]=min(100,connection["like"]+8);connection["trust"]=min(100,connection["trust"]+5)
-        if x["mate"] is None and y["mate"] is None and connection["like"]>=45 and random.random()<.2:connection["romance"]=min(100,connection["romance"]+10)
+        if x["mate"] is None and y["mate"] is None and connection["like"]>=45 and random.random()<(.06 if any(states[n]["leadership"]["policies"].get("crossClanMates")=="forbidden" for n in (a,b)) else .2):connection["romance"]=min(100,connection["romance"]+10)
       msg=f"{_rival_name(x)} of {a}Clan and {_rival_name(y)} of {b}Clan {'exchange tense words' if hostile else 'talk at the Gathering'}."
       news.append({"clan":a,"text":msg})
       world["connections"]=world["connections"][-150:]
@@ -4136,7 +4255,7 @@ def _rival_diplomacy_tick(states):
   world["gatherings"].append({"moon":game.clan.age,"news":news[:20]});world["gatherings"]=world["gatherings"][-60:]
 def _rival_world_display(name):
   world=clangensim_data.get("rival_world_v1",{})
-  return {"diplomacy":[r for r in world.get("relations",{}).values() if name in r["clans"]],"connections":[c for c in world.get("connections",[]) if name in (c["aClan"],c["bClan"])],"gatherings":world.get("gatherings",[])[-12:],"playerConnections":[x for x in world.get("playerConnections",[]) if x["clan"]==name]}
+  return {"leaderRelations":[r for r in world.get("leaderRelations",{}).values() if name in r["clans"]],"diplomacy":[r for r in world.get("relations",{}).values() if name in r["clans"]],"connections":[c for c in world.get("connections",[]) if name in (c["aClan"],c["bClan"])],"gatherings":world.get("gatherings",[])[-12:],"playerConnections":[x for x in world.get("playerConnections",[]) if x["clan"]==name]}
 
 def _rival_tick():
   from scripts.cat.personality import Personality
@@ -4148,6 +4267,8 @@ def _rival_tick():
     state["lastMoon"] = game.clan.age
     _rival_extended_state(state,other.name)
     living = [c for c in state["cats"] if c["state"] == "living"]
+    _rival_policy_tick(state,living)
+    policies=state["leadership"]["policies"]
     war = game.clan.war.get("at_war") and game.clan.war.get("enemy") == other.name
     for c in living:
       c["moons"] += 1
@@ -4156,6 +4277,8 @@ def _rival_tick():
       risk = 0.003 + max(0,age-115)*0.002
       if war and rank in ("warrior","deputy","leader"):
         risk += 0.012
+      if rank in ("warrior","deputy","leader","apprentice") and state["culture"]["militarism"]>=70:risk+=.003
+      if rank=="leader" and c["trait"] in ("bold","reckless") and war:risk+=.008
       if random.random() < min(0.30,risk):
         c["state"] = "dead"
         _rival_news(state, f"{_rival_name(c)} joins StarClan." ,"deaths",(c,))
@@ -4163,12 +4286,12 @@ def _rival_tick():
           if peer["id"]!=c["id"] and (peer["mate"]==c["id"] or c["id"] in peer["parents"] or peer["id"] in c["parents"]):
             _rival_memory(state,peer,"Lost "+_rival_name(c));peer["development"]["emotions"]["grief"]=min(100,peer["development"]["emotions"]["grief"]+25)
         continue
-      if rank == "kitten" and age >= 6:
+      if rank == "kitten" and age >= policies.get("apprenticeAge",6):
         old = _rival_name(c)
         c["rank"] = "apprentice"
         c["trait"] = random.choice(list(Personality.trait_ranges["normal_traits"]))
         _rival_log(state, f"{old} becomes {_rival_name(c)}, an apprentice.")
-      elif rank == "apprentice" and age >= 12:
+      elif rank == "apprentice" and age >= policies.get("graduationAge",12):
         old = _rival_name(c)
         c["rank"] = "warrior"
         _rival_log(state, f"{old} earns the warrior name {_rival_name(c)}.")
@@ -4184,7 +4307,7 @@ def _rival_tick():
         candidates = [c for c in living if c["rank"] in choices]
         if candidates:
           candidates.sort(key=lambda c: (choices.index(c["rank"]), -c["moons"]))
-          chosen = candidates[0]
+          chosen = max(candidates,key=lambda c:_rival_deputy_score(state,_rival_leader(state),c)) if rank=="deputy" else candidates[0]
           chosen["rank"] = rank
           _rival_news(state,f"{_rival_name(chosen)} becomes {rank}.","leadership",(chosen,))
     adults = [c for c in living if c["rank"] in ("warrior","leader","deputy","medicine cat") and 14 <= c["moons"] < 120]
@@ -4734,7 +4857,7 @@ def get_other_clans():
     state=states[other_clan.name]
     _rival_extended_state(state,other_clan.name)
     other_clan_info.append({
-      "extended":{"culture":state["culture"],"politics":state["politics"],"cases":state["cases"],"territory":state["territory"],"food":state["food"],"herbs":state["herbs"],"status":state["status"],**_rival_world_display(other_clan.name)},
+      "extended":{"leadership":state["leadership"],"culture":state["culture"],"politics":state["politics"],"cases":state["cases"],"territory":state["territory"],"food":state["food"],"herbs":state["herbs"],"status":state["status"],**_rival_world_display(other_clan.name)},
       "name": other_clan.name,
       "isEnemy": bool(game.clan.war.get("at_war")) and other_clan.name == game.clan.war.get("enemy"),
       "temperament": other_clan.temperament,
