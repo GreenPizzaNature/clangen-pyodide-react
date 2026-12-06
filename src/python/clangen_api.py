@@ -118,6 +118,7 @@ def load_clan():
         print("No clangensim-exclusive data found.")
       clangensim_data.pop("survival_illnesses", None)
       _initialize_closed_clan()
+      _migrate_grief_severity()
 
 # Track admitted members rather than relying on their current backstory:
 # a previously admitted cat may become lost and should be allowed to return.
@@ -832,6 +833,67 @@ def _dev_emotion(rec,**changes):
     rec["emotions"][key]=max(0,min(100,rec["emotions"][key]+value))
 
 # Routine training belongs in event history and assessment records, not life memories.
+# Ordinary mourning does not prevent duties. Only unusually severe grief
+# remains a disabling illness; preserve native healing and complication logic.
+_original_grief=Cat.grief
+_original_grief_get_ill=Cat.get_ill
+_grief_context=[]
+def _severe_grief_chance(cat,deceased):
+  rel=cat.relationships.get(deceased.ID) if deceased else None
+  rec=_development_record(cat)
+  existing=rec["emotions"]["grief"]
+  close=bool(deceased and (deceased.ID in cat.mate or deceased.ID in cat.get_children() or deceased.ID in cat.get_parents() or cat.is_sibling(deceased)))
+  bond=max(rel.platonic_like,rel.romantic_love) if rel else 0
+  trusted=rel.trust if rel else 0
+  # Ordinary positive relationships alone never qualify.
+  if not close and not (bond>=85 and trusted>=70) and existing<60:return 0
+  chance=.06+(.12 if close else 0)+(.12 if bond>=85 else 0)+(.12 if existing>=60 else 0)
+  if cat.personality.stability<5:chance+=.08
+  return min(.48,chance)
+def _grief_get_ill(self,name,event_triggered=False,lethal=True,severity="default"):
+  if name!="grief stricken":
+    return _original_grief_get_ill(self,name,event_triggered,lethal,severity)
+  prior=self.illnesses.get(name)
+  deceased=_grief_context[-1] if _grief_context else None
+  severe=severity=="severe" or (prior is not None and prior.get("severity")=="severe")
+  if not severe and severity!="minor":
+    severe=random.random()<_severe_grief_chance(self,deceased)
+  result=_original_grief_get_ill(self,name,event_triggered,lethal,"severe" if severe else "minor")
+  condition=self.illnesses.get(name)
+  if condition:
+    condition["severity"]="severe" if severe else "minor"
+  return result
+Cat.get_ill=_grief_get_ill
+def _balanced_grief(self,body):
+  counts={cid:len(entries) for cid,entries in Cat.grief_strings.items()}
+  _grief_context.append(self)
+  try:
+    result=_original_grief(self,body)
+  finally:
+    _grief_context.pop()
+  for cid,entries in Cat.grief_strings.items():
+    cat=Cat.all_cats.get(cid)
+    if not cat:continue
+    condition=cat.illnesses.get("grief stricken",{})
+    for i in range(counts.get(cid,0),len(entries)):
+      text,ids,kind=entries[i]
+      if kind!="major":continue
+      if condition.get("severity")=="severe":
+        text=f"{cat.name} is overwhelmed by the loss of {self.name} and needs time away from duties (severe grief)."
+      else:
+        text=f"{cat.name} is grieving the loss of {self.name}, but continues to help the Clan (ordinary grief)."
+      entries[i]=(text,ids,kind)
+  return result
+Cat.grief=_balanced_grief
+
+def _migrate_grief_severity():
+  for cat in Cat.all_cats.values():
+    illness=cat.illnesses.get("grief stricken")
+    if illness and illness.get("severity") not in ("minor","severe"):
+      rec=clangensim_data.get("cat_development_v1",{}).get(cat.ID,{})
+      grief=rec.get("emotions",{}).get("grief",0)
+      illness["severity"]="severe" if grief>=65 else "minor"
+
 def _dev_keep_memory(memory):
   text=memory.get("text","")
   if text.startswith("Began training with "):
@@ -3347,6 +3409,7 @@ def decide_prisoner(cid, action):
 
 def moonskip():
   _initialize_closed_clan()
+  _migrate_grief_severity()
   _org_snapshot()
   org_before={c.ID:c.dead for c in _org_members()}
   _rival_states()
