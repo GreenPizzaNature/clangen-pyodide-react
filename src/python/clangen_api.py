@@ -611,7 +611,12 @@ def _special_skill_tick():
     roles=_SKILL_ROLE.get(cat.status,())
     mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
     for skill in roles:
-      _special_skill_gain(cat,skill,1.8 if skill==focus else .85,mentor)
+      if cat.status in _DEV_ASSESSMENTS and skill in _DEV_ASSESSMENTS[cat.status]:
+        # Regular education develops core skills even without manual patrols.
+        base=3.0 if skill==focus else 2.4
+      else:
+        base=1.8 if skill==focus else .85
+      _special_skill_gain(cat,skill,base,mentor)
     if cat.apprentice:
       _special_skill_gain(cat,"teaching",1.5)
     if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
@@ -644,9 +649,9 @@ Patrol.calculate_success=_special_patrol_success
 
 # Persistent life development; memories come from actual state transitions.
 _DEV_ASSESSMENTS={
- "apprentice":{"hunting":25,"combat":25,"tracking":15,"endurance":15},
- "medicine cat apprentice":{"herbs":25,"healing":25,"tracking":15},
- "mediator apprentice":{"diplomacy":25,"teaching":15},
+ "apprentice":{"hunting":14,"combat":14,"tracking":10,"endurance":10},
+ "medicine cat apprentice":{"herbs":14,"healing":14,"tracking":10},
+ "mediator apprentice":{"diplomacy":14,"teaching":10},
 }
 _DEV_PARENT_STYLES=("nurturing","protective","strict","neglectful","permissive","demanding","overprotective","encouraging")
 def _development_record(cat):
@@ -1277,7 +1282,7 @@ def _training_history(cat):
 def _training_pass(cat):
   return any(a.get("role")==cat.status and a.get("passed") for a in _training_history(cat))
 def _training_review(cat):
-  return cat.moons>=game.config["graduation"]["max_apprentice_age"].get(cat.status,25)
+  return cat.moons>=18
 def _training_assessment_reason(cat):
   if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
   if cat.moons<10:return "Minimum age is 10 moons"
@@ -1290,7 +1295,7 @@ def _training_assessment_reason(cat):
     if not _training_review(cat) or not any(_training_member(c) and c.status in _TRAINING_MENTORS[cat.status] and not c.not_working() for c in Cat.all_cats.values()):
       return "No healthy assessor available"
   if not _training_review(cat):
-    if cat.experience_level in ("untrained","trainee"):return "Needs more experience"
+    if cat.experience_level in ("untrained","trainee") and cat.moons<15:return "Needs more experience"
     if not _dev_assessment(cat)["ready"]:return "Skill requirements not met"
   return ""
 def _training_run(cat,lesson):
@@ -1306,7 +1311,7 @@ def _training_run(cat,lesson):
   chance=max(.15,min(.95,chance))
   roll=random.random()
   outcome="exceptional" if roll<chance*.15 else "successful" if roll<chance else "difficult"
-  factor={"exceptional":1.5,"successful":1,"difficult":.45}[outcome]
+  factor={"exceptional":1.5,"successful":1,"difficult":.65}[outcome]
   gains=[]
   for i,skill in enumerate(_TRAINING_LESSONS[cat.status][lesson]):
     gain=_special_skill_gain(cat,skill,(5 if i==0 else 3)*factor,mentor)
@@ -1347,7 +1352,10 @@ def assess_apprentice(cid):
   req=_DEV_ASSESSMENTS[cat.status]
   margin=sum(points[s]-n for s,n in req.items())/len(req)
   e=rec["emotions"]
-  chance=max(.35,min(.97,.78+margin/150+(e["confidence"]-50)/250-e["stress"]/400))
+  # A prepared average apprentice should usually pass on the first try.
+  age_bonus=max(0,min(.06,(cat.moons-10)*.02))
+  retries=sum(1 for a in _training_history(cat) if a.get("role")==cat.status and not a.get("passed"))
+  chance=max(.75,min(.99,.90+age_bonus+min(.04,retries*.02)+margin/300+(e["confidence"]-50)/500-e["stress"]/800))
   roll=random.random()
   # Age-limit review is a formal supported assessment, not automatic graduation.
   result="supported pass" if review else "exceptional pass" if roll<chance*.12 else "pass" if roll<chance*.8 else "barely passed" if roll<chance else "failed"
