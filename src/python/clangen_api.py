@@ -3867,6 +3867,112 @@ def decide_prisoner(cid, action):
   prisoners.pop(cid)
   game.cur_events_list.append(Single_Event(message, "other_clans", [cid]))
 
+
+# One regional disaster per century moon. Only the scheduled event adds
+# casualties; ordinary mortality is untouched. Keep a viable core in small Clans.
+_CENTURY_DISASTERS=(
+ ("Great flood","Floodwaters sweep through the territory, forcing cats to flee their dens.","was swept away during the great flood","flooding"),
+ ("Twoleg encroachment","Twolegs move into the territory, destroying familiar shelter and disrupting the Clan's home.","died during the Twoleg encroachment","Twolegs"),
+ ("Wildfire","A wildfire spreads through the territory, cutting off familiar paths to safety.","perished during the wildfire","fire"),
+ ("Devastating storm","A violent storm brings down trees and damages the camp.","died during the devastating storm","storms"),
+ ("Earth collapse","A sudden collapse of unstable ground destroys shelter and traps cats.","died during the earth collapse","unstable ground"),
+ ("Severe epidemic","A devastating outbreak spreads through the Clans despite the medicine cats' efforts.","succumbed to the epidemic","illness")
+)
+def _century_loss_count(n):
+  if n<=5:return 0
+  if n<=10:return min(n-5,random.randint(0,2))
+  if n<=20:return min(n-6,max(1,round(n*random.uniform(.10,.20))))
+  if n<=40:return min(n-8,round(n*random.uniform(.15,.25)))
+  return min(n-10,round(n*random.uniform(.22,.35)))
+def _century_disaster():
+  moon=game.clan.age
+  if moon<=0 or moon%100:return
+  records=clangensim_data.setdefault("century_disasters_v1",{})
+  if str(moon) in records:return
+  title,story,cause,fear=random.choice(_CENTURY_DISASTERS)
+  record={"moon":moon,"name":title,"clans":{}}
+  records[str(moon)]=record
+  cats=[c for c in Cat.all_cats.values() if _training_member(c)]
+  n=len(cats);losses=_century_loss_count(n)
+  # When possible preserve one working healer and one other adult.
+  healers=[c for c in cats if c.status=="medicine cat"]
+  adults=[c for c in cats if c.status in ("warrior","deputy","leader")]
+  protected=set()
+  if healers:protected.add(random.choice(healers).ID)
+  if adults:protected.add(random.choice(adults).ID)
+  candidates=[c for c in cats if c.ID not in protected]
+  dead=[];lost_lives=[]
+  for _ in range(min(losses,len(candidates))):
+    weights=[1.3 if c.moons<6 or c.moons>=120 or c.not_working() else 1 for c in candidates]
+    victim=random.choices(candidates,weights=weights)[0];candidates.remove(victim)
+    name=str(victim.name)
+    if victim.status=="leader":game.clan.leader_lives=max(0,game.clan.leader_lives-1)
+    victim.die(body=True)
+    History.add_death(victim,cause if victim.dead else "lost a life during the "+title.lower())
+    if victim.dead:
+      dead.append(victim)
+      game.clan.pregnancy_data.pop(victim.ID,None)
+    else:lost_lives.append(victim)
+  survivors=[c for c in cats if _training_member(c)]
+  for c in survivors:
+    rec=_development_record(c)
+    _dev_emotion(rec,stress=12,happiness=-8)
+    _dev_memory(c,f"Survived the {title.lower()} of Moon {moon}.","negative")
+    if random.random()<.20:_dev_fear(c,fear,20)
+  injured=[]
+  if game.clan.game_mode!="classic" and title!="Severe epidemic":
+    eligible=[c for c in survivors if c.moons>=6 and not c.not_working()]
+    for c in random.sample(eligible,min(len(eligible),max(0,n//12))):
+      if _medical_add(c,random.choice(("muscle tear","torn claw")),f"is injured while escaping the {title.lower()}"):injured.append(c)
+  # This runs after the native moon's grief processing, so flush the new
+  # grief messages explicitly rather than carrying them to another moon.
+  for cid,entries in list(Cat.grief_strings.items()):
+    c=Cat.all_cats.get(cid)
+    if not _training_member(c):continue
+    for text,ids,kind in entries:
+      if kind!="minor":game.cur_events_list.append(Single_Event(text,["birth_death","relation"],list(ids)))
+  Cat.grief_strings.clear()
+  Cat.dead_cats.clear()
+  if dead:
+    events_class.check_and_promote_leader()
+    events_class.check_and_promote_deputy()
+  summary=f"Century disaster — {title} (Moon {moon}). {story} {len(dead)} cats died, {len(lost_lives)} leaders lost a life, and {len(injured)} survivors were injured. {len(survivors)} Clan members survived."
+  if dead:summary+=" Lost: "+", ".join(str(c.name) for c in dead)+"."
+  game.cur_events_list.insert(0,Single_Event(summary,["century_disaster","birth_death"],[c.ID for c in dead+lost_lives+injured]))
+  record["clans"][game.clan.name]={"before":n,"deaths":[str(c.name) for c in dead],"survivors":len(survivors),"lostLives":len(lost_lives),"injured":len(injured)}
+  # Regional event uses the same hazard, but local casualties are independent.
+  for other in game.clan.all_clans:
+    state=_rival_states()[other.name]
+    _rival_extended_state(state,other.name)
+    living=[c for c in state["cats"] if c["state"]=="living"]
+    count=_century_loss_count(len(living))
+    healers=[c for c in living if c["rank"]=="medicine cat"]
+    adults=[c for c in living if c["rank"] in ("warrior","deputy","leader")]
+    spared={x["id"] for x in ([random.choice(healers)] if healers else [])+([random.choice(adults)] if adults else [])}
+    victims=random.sample([c for c in living if c["id"] not in spared],min(count,len([c for c in living if c["id"] not in spared])))
+    for c in victims:
+      c["state"]="dead";_rival_memory(state,c,"Died during the "+title.lower())
+    ids={c["id"] for c in victims}
+    survivors=[c for c in living if c["id"] not in ids]
+    for c in survivors:
+      d=_rival_develop(state,c)
+      d["emotions"]["stress"]=min(100,d["emotions"]["stress"]+12)
+      if c["mate"] in ids or ids.intersection(c["parents"]) or any(c["id"] in v["parents"] for v in victims):
+        d["emotions"]["grief"]=min(100,d["emotions"]["grief"]+25)
+      if c["mate"] in ids:c["mate"]=None
+      _rival_memory(state,c,"Survived the "+title.lower())
+    for rank,choices in (("leader",("deputy","warrior")),("deputy",("warrior",)),("medicine cat",("warrior",))):
+      if not any(c["rank"]==rank for c in survivors):
+        pool=[c for c in survivors if c["rank"] in choices]
+        if pool:
+          chosen=min(pool,key=lambda c:(choices.index(c["rank"]),-c["moons"]))
+          chosen["rank"]=rank;_rival_news(state,f"{_rival_name(chosen)} becomes {rank} after the disaster.","leadership",(chosen,))
+    if state["history"] and state["history"][-1]["moon"]==moon:state["history"][-1]["population"]=len(survivors)
+    state["food"]=max(0,state["food"]//2);state["herbs"]=max(0,state["herbs"]//2)
+    _rival_news(state,f"Century disaster: {title}. {len(victims)} cats died; {len(survivors)} survived."+(" Lost: "+", ".join(_rival_name(c) for c in victims)+"." if victims else ""),"deaths",victims)
+    record["clans"][other.name]={"before":len(living),"deaths":[_rival_name(c) for c in victims],"survivors":len(survivors)}
+  game.cur_events_list.insert(1,Single_Event("Regional disaster report: "+"; ".join(f"{name}Clan: {len(data['deaths'])} dead, {data['survivors']} survivors" for name,data in record["clans"].items())+".",["century_disaster","other_clans"]))
+
 def moonskip():
   _initialize_closed_clan()
   _migrate_grief_severity()
@@ -3892,9 +3998,10 @@ def moonskip():
   _special_skill_tick()
   _survival_ambition_events()
   _medical_tick()
+  _rival_tick()
+  _century_disaster()
   _development_after_moon()
   _justice_tick()
-  _rival_tick()
   _war_capture_event()
   _org_after_moon(org_before)
   current_patrols.clear()
