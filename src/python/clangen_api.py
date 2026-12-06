@@ -1336,7 +1336,7 @@ def get_organization():
   patients=[dict(_org_ref(c),canWork=not c.not_working(),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -2550,12 +2550,89 @@ def _survival_population_pressure(living):
   # A thriving nursery is not an extinction emergency.
   return max(0, min(3, 10 - adults - young))
 
+_MATE_ADULT_ROLES=("warrior","deputy","leader","medicine cat","mediator","elder")
+
+def _mate_active_partner(c):
+  # Preserve deceased partners in the family history, but allow widows to remate.
+  # Living partners outside the Clan still count as partners.
+  return any(Cat.all_cats.get(tid) is not None and not Cat.all_cats[tid].dead for tid in c.mate)
+
+def _mate_blockers(c):
+  reasons=[]
+  if c.moons<14 or c.status not in _MATE_ADULT_ROLES:reasons.append("Too young or not an adult rank")
+  if c.no_mates:reasons.append("Prevent Mates enabled")
+  if _mate_active_partner(c):reasons.append("Already has a living mate")
+  return reasons
+
+def _mate_pair_blockers(a,b):
+  reasons=[]
+  for c in (a,b):
+    reasons.extend(f"{c.name}: {r}" for r in _mate_blockers(c))
+  if a.is_related(b,game.clan.clan_settings["first cousin mates"]) or b.is_related(a,game.clan.clan_settings["first cousin mates"]):
+    reasons.append("Related (family or adoption restriction)")
+  if (game.config["mates"].get("override_same_age_group",False) or a.age!=b.age) and abs(a.moons-b.moons)>game.config["mates"]["age_range"]+1:
+    reasons.append("Age gap exceeds game limit")
+  if b.ID in a.apprentice or a.ID in b.apprentice:reasons.append("Current mentor/apprentice")
+  if (b.ID in a.former_apprentices or a.ID in b.former_apprentices) and not game.clan.clan_settings["romantic with former mentor"]:
+    reasons.append("Former mentor restriction")
+  if not reasons and (not a.is_potential_mate(b) or not b.is_potential_mate(a)):
+    reasons.append("Original game eligibility restriction")
+  return reasons
+
+def _mate_reasons(a,b,ab,ba,pressure):
+  love = min(ab.romantic_love, ba.romantic_love)
+  like = min(ab.platonic_like, ba.platonic_like)
+  trust = min(ab.trust, ba.trust)
+  comfort = min(ab.comfortable, ba.comfortable)
+  admiration = min(ab.admiration, ba.admiration)
+  # Survival partnerships require mutually positive feelings and a
+  # potentially reproductive pair; this does not force a pregnancy.
+  reasons = []
+  if love >= 30 and trust >= 20 and like >= 25:
+    reasons.append(("love", 0.12))
+  if like >= 55 and trust >= 35:
+    reasons.append(("friendship", 0.075))
+  if comfort >= 45 and trust >= 35 and like>=30:
+    reasons.append(("companionship", 0.065))
+  if admiration >= 65 and trust >= 55 and like >= 40:
+    reasons.append(("mutual respect", 0.018))
+  if trust >= 65 and comfort >= 45 and like >= 45:
+    reasons.append(("practicality", 0.018))
+  if b.ID in a.previous_mates and a.ID in b.previous_mates and trust >= 55 and love >= 35:
+    reasons.append(("reconciliation", 0.035))
+  if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 20 and like >= 25 and comfort >= 15:
+    reasons.append(("Clan survival", 0.055 * pressure))
+  return reasons
+
+def _mate_report(living):
+  adults=[c for c in living if c.moons>=14 and c.status in _MATE_ADULT_ROLES]
+  singles=[c for c in adults if not _mate_active_partner(c)]
+  pressure=_survival_population_pressure(living)
+  rows=[]
+  for a in singles:
+    pairs=[]
+    for b in adults:
+      if a.ID==b.ID:continue
+      blockers=_mate_pair_blockers(a,b)
+      ab,ba=a.relationships.get(b.ID),b.relationships.get(a.ID)
+      stats={name:min(getattr(ab,attr),getattr(ba,attr)) if ab and ba else 0 for name,attr in (("love","romantic_love"),("like","platonic_like"),("trust","trust"),("comfort","comfortable"),("admiration","admiration"))}
+      stats["dislike"]=max(getattr(ab,"dislike",0),getattr(ba,"dislike",0))
+      reasons=[] if blockers or not ab or not ba or stats["dislike"]>=30 else [r for r,_ in _mate_reasons(a,b,ab,ba,pressure)]
+      state="blocked" if blockers else "conflict" if stats["dislike"]>=30 else "ready" if reasons else "developing"
+      if not blockers:
+        if state=="conflict":blockers=["Dislike is too high"]
+        elif not ab or not ba:blockers=["Relationship not established yet"]
+        elif not reasons:blockers=["Mutual feelings have not reached a partnership threshold"]
+      pairs.append({"cat":_org_ref(b),"state":state,"reasons":blockers,"motives":reasons,"stats":stats})
+    pairs.sort(key=lambda p:({"ready":0,"developing":1,"conflict":2,"blocked":3}[p["state"]],-p["stats"]["love"],-p["stats"]["like"],p["cat"]["name"]))
+    rows.append({"cat":_org_ref(a),"widowed":any(Cat.all_cats.get(tid) is not None and Cat.all_cats[tid].dead for tid in a.mate),"blockers":_mate_blockers(a),"pairs":pairs})
+  return {"adults":len(adults),"singles":rows,"tooYoung":sum(c.moons<14 for c in living),"firstCousins":bool(game.clan.clan_settings["first cousin mates"])}
+
 def _survival_mate_formation():
   living = [c for c in Cat.all_cats.values() if c.ID in game.clan.clan_cats
             and not c.dead and not c.outside and not c.exiled]
   pressure = _survival_population_pressure(living)
-  candidates = [c for c in living if c.moons >= 14 and not c.mate and not c.no_mates
-                and c.status in ("warrior", "deputy", "leader", "medicine cat", "mediator", "elder")]
+  candidates = [c for c in living if not _mate_blockers(c)]
   random.shuffle(candidates)
   choices = []
   for i, a in enumerate(candidates):
@@ -2565,28 +2642,7 @@ def _survival_mate_formation():
       ab, ba = a.relationships.get(b.ID), b.relationships.get(a.ID)
       if not ab or not ba or max(ab.dislike, ba.dislike) >= 30:
         continue
-      love = min(ab.romantic_love, ba.romantic_love)
-      like = min(ab.platonic_like, ba.platonic_like)
-      trust = min(ab.trust, ba.trust)
-      comfort = min(ab.comfortable, ba.comfortable)
-      admiration = min(ab.admiration, ba.admiration)
-      # Survival partnerships require mutually positive feelings and a
-      # potentially reproductive pair; this does not force a pregnancy.
-      reasons = []
-      if love >= 30 and trust >= 20 and like >= 25:
-        reasons.append(("love", 0.12))
-      if like >= 55 and trust >= 35:
-        reasons.append(("friendship", 0.075))
-      if comfort >= 45 and trust >= 35 and like>=30:
-        reasons.append(("companionship", 0.065))
-      if admiration >= 65 and trust >= 55 and like >= 40:
-        reasons.append(("mutual respect", 0.018))
-      if trust >= 65 and comfort >= 45 and like >= 45:
-        reasons.append(("practicality", 0.018))
-      if b.ID in a.previous_mates and a.ID in b.previous_mates and trust >= 55 and love >= 35:
-        reasons.append(("reconciliation", 0.035))
-      if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 20 and like >= 25 and comfort >= 15:
-        reasons.append(("Clan survival", 0.055 * pressure))
+      reasons = _mate_reasons(a,b,ab,ba,pressure)
       for reason, chance in reasons:
         motivation = 1.0
         for partner in (a, b):
@@ -2596,23 +2652,33 @@ def _survival_mate_formation():
             motivation *= 0.90
         if random.random() < chance * motivation * _survival_trait_factor(a, 'mate') * _survival_trait_factor(b, 'mate'):
           choices.append((a, b, reason))
-  if not choices:
-    # Give compatible unattached adults opportunities to build a bond instead
-    # of waiting indefinitely for the native random relationship events.
-    possible=[]
-    for i,a in enumerate(candidates):
-      for b in candidates[i+1:]:
-        if not a.is_potential_mate(b) or not b.is_potential_mate(a):continue
-        ab,ba=a.relationships.get(b.ID),b.relationships.get(a.ID)
-        if not ab or not ba or max(ab.dislike,ba.dislike)>=25:continue
-        score=min(ab.platonic_like,ba.platonic_like)+min(ab.trust,ba.trust)+min(ab.comfortable,ba.comfortable)
-        if score>=20:possible.append((a,b,score))
-    if possible and random.random()<(.85 if pressure else .50):
-      a,b,_=random.choices(possible,weights=[p[2]+10 for p in possible])[0]
-      for source,target in ((a,b),(b,a)):
-        _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":4,"trust":3,"comfortable":3,"romantic_love":2})
-    return
-  a, b, reason = random.choice(choices)
+  # Even when one couple forms, other compatible cats may get acquainted.
+  # Never pair hostile cats or bypass native family, age or mentor restrictions.
+  reserved=set()
+  chosen=random.choice(choices) if choices else None
+  if chosen:reserved.update((chosen[0].ID,chosen[1].ID))
+  possible=[]
+  for i,a in enumerate(candidates):
+    for b in candidates[i+1:]:
+      if a.ID in reserved or b.ID in reserved:continue
+      if not a.is_potential_mate(b) or not b.is_potential_mate(a):continue
+      ab,ba=a.relationships.get(b.ID),b.relationships.get(a.ID)
+      if max(getattr(ab,"dislike",0),getattr(ba,"dislike",0))>=25:continue
+      score=sum(min(getattr(ab,k,0),getattr(ba,k,0)) for k in ("platonic_like","trust","comfortable"))
+      possible.append((a,b,score))
+  # Scale modestly with population; at most one courtship interaction per cat.
+  for _ in range(min(4,max(1,len(candidates)//4))):
+    eligible=[p for p in possible if p[0].ID not in reserved and p[1].ID not in reserved]
+    if not eligible or random.random()>=(.9 if pressure else .75):break
+    a,b,_=random.choices(eligible,weights=[p[2]+20 for p in eligible])[0]
+    reserved.update((a.ID,b.ID))
+    for source,target in ((a,b),(b,a)):
+      rel=source.relationships.get(target.ID) or source.create_one_relationship(target)
+      if rel is None:continue
+      warmth=max(1,round(3*_survival_trait_factor(source,"warmth")))
+      _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":warmth+1,"trust":warmth,"comfortable":warmth,"romantic_love":2 if random.random()<.5 else 0})
+  if not chosen:return
+  a, b, reason = chosen
   # Preserve original romance scores for nonromantic origins; set_mate normally
   # adds romantic affection automatically, which would misrepresent the reason.
   ab, ba = a.relationships[b.ID], b.relationships[a.ID]
