@@ -75,7 +75,7 @@ def _configure_survival_mortality():
     if key in death:
       death[key] *= 2
   if "old_age_death_curve" in death:
-    death["old_age_death_curve"] = 3.0
+    death["old_age_death_curve"] = 3.15
   conditions = game.config["condition_related"]
   for mode in ("classic", "expanded", "cruel season"):
     for kind in ("illness", "injury"):
@@ -2850,6 +2850,33 @@ def _survival_goal_progress(cat):
 # and consequences, then reweight eligible events using role-specific motives.
 from scripts.events_module.generate_events import GenerateEvents as _BehaviorGenerate
 from scripts.events_module.handle_short_events import HandleShortEvents as _BehaviorHandle
+
+# Additional death narratives enter the existing event pool only after the
+# engine rolls a death. No extra death checks or additional victims.
+_original_death_event_dicts=_BehaviorGenerate.get_short_event_dicts
+_DEATH_STORIES=(
+  ("old_age","m_c passes away peacefully after settling down to rest following a long day.","m_c died peacefully of old age.",["senior"],["any"],["all_lives"]),
+  ("old_age","As the camp wakes, the Clan discovers that m_c has slipped away during the night.","m_c died in their sleep from old age.",["senior"],["any"],["all_lives"]),
+  ("old_age","m_c grows increasingly frail over several days before passing away in the comfort of the camp.","m_c succumbed to old age.",["senior"],["any"],["all_lives"]),
+  ("old_age","m_c spends a final afternoon resting in the sunshine before quietly passing away.","m_c passed away from old age.",["senior"],["any"],["all_lives"]),
+  ("old_age","The medicine cats remain beside m_c as their strength fades for the last time.","m_c died of old age.",["senior"],["any"],["all_lives"]),
+  ("accident","m_c loses their footing on loose stones and dies after a terrible fall.","m_c died after falling on rocky ground.",["young adult","adult","senior adult"],["warrior","deputy","leader","medicine cat","mediator"],[]),
+  ("accident","A heavy branch breaks overhead while m_c is passing beneath it. The Clan cannot save them.","m_c was killed by a falling branch.",["young adult","adult","senior adult"],["warrior","deputy","leader","medicine cat","mediator"],[]),
+  ("accident","m_c is caught beneath a sudden collapse of earth while exploring a narrow bank.","m_c died in a bank collapse.",["young adult","adult","senior adult"],["warrior","deputy","leader","medicine cat","mediator"],[]),
+  ("accident","m_c is badly injured trying to escape a startled wild animal and does not survive.","m_c died from injuries sustained while escaping a wild animal.",["young adult","adult","senior adult"],["warrior","deputy","leader","medicine cat"],[]),
+  ("accident","m_c fails to return to camp after a short outing. A search reveals that they died in an accident on uneven ground.","m_c died in an accident outside camp.",["young adult","adult","senior adult"],["warrior","deputy","leader","medicine cat","mediator"],[])
+)
+def _death_story_dicts(file_path):
+  base=_original_death_event_dicts(file_path)
+  if not file_path.endswith("/death/general.json") or base is None:return base
+  extra=[]
+  for i,(kind,story,history,ages,ranks,tags) in enumerate(_DEATH_STORIES):
+    extra.append({"event_id":f"survival_death_story_{i}","location":["any"],"season":["any"],
+      "sub_type":["old_age"] if kind=="old_age" else [],"tags":tags,"weight":8,
+      "event_text":story,"m_c":{"age":ages,"status":ranks,"dies":True},
+      "history":[{"cats":["m_c"],"reg_death":history,"lead_death":"succumbed to old age" if kind=="old_age" else "died in an accident"}]})
+  return list(base)+extra
+_BehaviorGenerate.get_short_event_dicts=staticmethod(_death_story_dicts)
 _original_behavior_filter=_BehaviorGenerate.filter_possible_short_events
 _original_behavior_handle=_BehaviorHandle.handle_event
 def _behavior_kind(event):
