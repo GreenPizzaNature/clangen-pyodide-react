@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router";
 import SkillsPage from "./pages/SkillsPage";
+import OrganizationPage from "./pages/OrganizationPage";
 import TrainingPage from "./pages/TrainingPage";
 import OtherClansPage from "./pages/OtherClansPage";
 import HomePage from "./pages/HomePage";
@@ -39,6 +40,12 @@ function App() {
             <Route path="/mediate" element={<MediationPage />} />
             <Route path="/other-clans" element={<OtherClansPage />} />
             <Route path="/skills" element={<SkillsPage />} />
+            <Route path="/nursery" element={<OrganizationPage key="nursery" view="nursery" />} />
+            <Route path="/medicine" element={<OrganizationPage key="medicine" view="medicine" />} />
+            <Route path="/family" element={<OrganizationPage key="family" view="family" />} />
+            <Route path="/history" element={<OrganizationPage key="history" view="history" />} />
+            <Route path="/statistics" element={<OrganizationPage key="statistics" view="statistics" />} />
+            <Route path="/favorites" element={<OrganizationPage key="favorites" view="favorites" />} />
             <Route path="/cats" element={<CatsPage />} />
             <Route path="/cats/:id" element={<CatProfilePage />} />
             <Route path="/cats/:id/edit" element={<CatEditPage />} />

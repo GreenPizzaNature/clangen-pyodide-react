@@ -949,7 +949,75 @@ def save_clangensim_data():
   with open(path, "w", encoding="utf8") as f:
     json.dump(clangensim_data, f)
 
+
+# Organization dashboards: read native state, archive observed history only.
+def _org_state():
+  return clangensim_data.setdefault("organization_v1",{"started":game.clan.age,"months":{},"favorites":[],"births":[],"deaths":[]})
+def _org_members():
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  return [c for c in Cat.all_cats.values() if c.ID in admitted or c.ID in game.clan.clan_cats]
+def _org_living(c):
+  return _survival_active(c) and c.ID in game.clan.clan_cats
+def _org_ref(c):
+  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":c.status,"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
+def _org_snapshot():
+  state=_org_state()
+  cats=_org_members()
+  living=[c for c in cats if _org_living(c)]
+  state["months"][str(game.clan.age)]={"moon":game.clan.age,"population":len(living),"kits":sum(c.moons<6 for c in living),"apprentices":sum(c.status in _SURVIVAL_APPRENTICES for c in living),"births":sum(b["moon"]==game.clan.age for b in state["births"]),"deaths":sum(d["moon"]==game.clan.age for d in state["deaths"]),"events":[{"text":e.text,"types":list(e.types),"ids":list(e.cats_involved or [])} for e in game.cur_events_list],"leader":str(game.clan.leader.name) if _survival_active(game.clan.leader) else None,"war":game.clan.war.get("enemy") if game.clan.war.get("at_war") else None}
+def _org_after_moon(before):
+  state=_org_state()
+  for c in _org_members():
+    if c.ID not in before and c.moons==0 and c.ID in clangensim_data.get("recruitment_members",[]):
+      state["births"].append(dict(_org_ref(c),moon=game.clan.age))
+    elif c.ID in before and not before[c.ID] and c.dead:
+      state["deaths"].append(dict(_org_ref(c),moon=game.clan.age))
+  _org_snapshot()
+def _org_conditions(c):
+  result=[]
+  for kind,conditions in (("condition",c.permanent_condition),("illness",c.illnesses),("injury",c.injuries)):
+    for name,d in conditions.items():
+      start=d.get("moon_start")
+      duration=d.get("duration")
+      result.append({"name":name,"kind":kind,"severity":d.get("severity","unknown"),"moons":max(0,game.clan.age-start) if isinstance(start,(int,float)) else None,"remaining":max(0,duration) if kind!="condition" and isinstance(duration,(int,float)) else None,"infectious":bool(d.get("infectiousness",0))})
+  return result
+def get_organization():
+  _org_snapshot()
+  state=_org_state()
+  members=_org_members()
+  living=[c for c in members if _org_living(c)]
+  byid={c.ID:c for c in Cat.all_cats.values()}
+  def ref(cid):
+    c=byid.get(cid)
+    return _org_ref(c) if c else None
+  pregnancies=[]
+  for cid,d in game.clan.pregnancy_data.items():
+    c=byid.get(cid)
+    if not c or not _org_living(c):continue
+    pregnancies.append({"cat":_org_ref(c),"parent":ref(d.get("second_parent")),"moons":d.get("moons",0),"due":max(0,2-d.get("moons",0)),"conditions":[x["name"] for x in _org_conditions(c) if x["name"]!="pregnant"]})
+  litters={}
+  for c in living:
+    if c.moons>=6:continue
+    parents=sorted(set(p for p in (c.parent1,c.parent2) if p))
+    key=(tuple(parents),c.moons,c.ID if not parents else "")
+    group=litters.setdefault(key,{"parents":[ref(p) for p in parents if ref(p)],"kits":[],"age":c.moons})
+    rec=_development_record(c)
+    group["kits"].append(dict(_org_ref(c),emotions=rec["emotions"],adoptive=[ref(p) for p in c.adoptive_parents if ref(p)]))
+  patients=[dict(_org_ref(c),canWork=not c.not_working(),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
+  family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
+  dead=[c for c in members if c.dead]
+  return to_js({"moon":game.clan.age,"started":state["started"],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+def toggle_favorite(cid):
+  if cid not in Cat.all_cats:raise ValueError("Cat not found")
+  favorites=_org_state()["favorites"]
+  if cid in favorites:favorites.remove(cid)
+  else:favorites.append(cid)
+  return cid in favorites
+def get_favorites():
+  return to_js(list(_org_state()["favorites"]))
+
 def save_game():
+  _org_snapshot()
   game.save_cats()
   game.clan.save_clan()
   game.clan.save_pregnancy(game.clan)
@@ -2760,6 +2828,8 @@ def decide_prisoner(cid, action):
 
 def moonskip():
   _initialize_closed_clan()
+  _org_snapshot()
+  org_before={c.ID:c.dead for c in _org_members()}
   _rival_states()
   _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
@@ -2783,6 +2853,7 @@ def moonskip():
   _development_after_moon()
   _rival_tick()
   _war_capture_event()
+  _org_after_moon(org_before)
   current_patrols.clear()
 
 

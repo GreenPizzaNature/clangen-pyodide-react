@@ -19,6 +19,7 @@ import type {
 } from "./types";
 
 import clangenApiUrl from "./clangen_api.py?url";
+import type {OrganizationData} from "./organizationTypes";
 import type {TrainingRow,TrainingHistory} from "./trainingTypes";
 
 class Clangen {
@@ -214,6 +215,9 @@ class Clangen {
     await this.saveGame();
   }
 
+  public async getOrganization():Promise<OrganizationData>{return this._clangenApi.get_organization();}
+  public async getFavorites():Promise<string[]>{return Array.from(this._clangenApi.get_favorites());}
+  public async toggleFavorite(id:string):Promise<boolean>{const value=this._clangenApi.toggle_favorite(id);await this.saveGame();return value;}
   public async getCats(): Promise<Cat[]> {
     return this._clangenApi.get_cats();
   }
