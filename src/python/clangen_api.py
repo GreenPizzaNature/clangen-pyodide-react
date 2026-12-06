@@ -2659,12 +2659,16 @@ def _event_exact_effects(start,before,cats):
       if (aid,bid) not in before:
         unknown=True
         continue
-      diffs=[f"{new-old:+d} {_EVENT_LABELS.get(k,k)}" for k,old,new in zip(_EVENT_STATS,before[(aid,bid)],values) if new!=old]
+      diffs=[f"{new-old:+g} {_EVENT_LABELS.get(k,k)}" for k,old,new in zip(_EVENT_STATS,before[(aid,bid)],values) if new!=old]
       if diffs:
         a,b=Cat.all_cats.get(aid),Cat.all_cats.get(bid)
-        if a and b:parts.append(f"{a.name} → {b.name}: "+", ".join(diffs))
-    if unknown:parts.append("new relationship: starting values not recorded")
-    suffix=" ("+"; ".join(parts)+")" if parts else " (no stat changes)"
+        if a and b:parts.append((aid,bid,", ".join(diffs)))
+    if len(parts)==1:
+      labels=[parts[0][2]]
+    else:
+      labels=[f"{Cat.all_cats[aid].name} → {Cat.all_cats[bid].name}: {changes}" for aid,bid,changes in parts]
+    if unknown: labels.append("new relationship: exact changes unavailable")
+    suffix=" ("+"; ".join(labels)+")" if labels else " (no stat changes)"
     old_text=event.text
     event.text=_EVENT_EFFECT_RE.sub("",old_text)+suffix
     # Update the corresponding recent relationship log entries as well.

@@ -44,6 +44,15 @@ function groupFor(event: Event): Group {
   return "Everyday life";
 }
 
+// Saved events predating numerical logging cannot be reconstructed accurately.
+// Normalize their presentation without guessing the old stat changes.
+function relationshipText(text:string):string {
+  const legacy=/\s*\((?:(?:low|medium|high) )?(?:positive|negative|neutral) effect\)\s*$/i;
+  if(legacy.test(text))return text.replace(legacy," (stat changes not recorded)");
+  // Earlier numerical logs included a direction even for a single changed bond.
+  return text.replace(/\(([^();]+?)\s*→\s*([^();]+?):\s*([+-]\d+(?:\.\d+)?\s+[^();]+)\)\s*$/,"($3)");
+}
+
 function EventsPage() {
   const eventsQuery = useQuery({
     queryKey: ["events"],
@@ -102,7 +111,7 @@ function EventsPage() {
             </button>
             {isOpen && (() => {
               const renderEvent=(event:Event,i:number)=><li className="event-display" key={i}>
-                <div className="event-display__text">{formatText(event.text)}</div>
+                <div className="event-display__text">{formatText(group==="Relationships & romance"?relationshipText(event.text):event.text)}</div>
                 <div className="event-display__cats">
                   {Array.from(new Set(event.cats_involved)).filter(id=>!!cats[id]).map(id=><Link tabIndex={0} key={id} to={`/cats/${id}`} title={cats[id].name.display}><CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]}/>{cats[id].name.display}</Link>)}
                 </div>
@@ -117,7 +126,7 @@ function EventsPage() {
               }
               const title=(ids:string[])=>ids.length?ids.map(id=>cats[id]?.name.display??`Cat #${id}`).sort((a,b)=>a.localeCompare(b)).join(" & "):"Unspecified cats";
               return <div style={{padding:"0 4px"}}>
-                <p><small>Grouped by cat pair or group. Older events may still show qualitative effects because exact changes were not saved.</small></p>
+                <p><small>Grouped by cat pair or group. Exact changes appear inline; older unrecorded changes are marked as such.</small></p>
                 {[...pairs.entries()].sort((a,b)=>title(a[1].ids).localeCompare(title(b[1].ids))).map(([key,pair])=><details key={key} open={!!search.trim()||undefined} style={{margin:"8px 0",border:"1px solid currentColor",borderRadius:6,padding:8}}>
                   <summary>{title(pair.ids)} ({pair.events.length})</summary>
                   <ul className="row-list">{pair.events.map(renderEvent)}</ul>
