@@ -42,7 +42,7 @@ function HomePage() {
   return (
     <BasePage>
       <ClanInfoDisplay />
-      {clanInfo?.gameMode==="dawn"&&<p>Day {(clanInfo.dawnDay||0)+1} · Week {Math.floor((clanInfo.dawnDay||0)/7)+1} · Moon {clanInfo.age}</p>}
+      {clanInfo?.gameMode==="dawn"&&<p>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} weeks · {((clanInfo.dawnDay||0)%30)%7} days · Moon {clanInfo.age}</p>}
       <img
         style={{ maxWidth: "100%", maxHeight: "400px" }}
         src={getCampBGPathByClan(clanInfo)}

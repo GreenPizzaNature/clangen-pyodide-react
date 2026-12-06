@@ -4920,11 +4920,11 @@ def start_patrol(patrol_members, patrol_type):
         temporary[cat.ID]=substitute.ID
         reserved.add(substitute.ID)
   id = str(uuid.uuid4())
-  if "dawn" in clangensim_data and len(patrol_members_obj)==1 and patrol_type=="hunting":
+  if "dawn" in clangensim_data and not game.clan.all_clans and patrol_type in ("hunting","border","training","med"):
     from types import SimpleNamespace
     cat=patrol_members_obj[0]
-    current_patrols[id]=SimpleNamespace(patrol_cats=[cat],dawn_solo=True)
-    return to_js({"text":f"{cat.name} spots fresh prey tracks and prepares to hunt alone.","canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
+    current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type)
+    return to_js({"text":f"{cat.name} prepares for "+{"hunting":"a hunt","border":"a territory survey","training":"a practice session","med":"a herb search"}[patrol_type]+".","canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
   patrol = Patrol()
   patrol.survival_skill_type = patrol_type
   patrol.survival_temporary_mentors=temporary
@@ -4950,18 +4950,23 @@ def finish_patrol(id, action):
   _initialize_closed_clan()
   patrol = current_patrols.pop(id)
   if getattr(patrol,"dawn_solo",False):
-    cat=patrol.patrol_cats[0]
-    if not _is_patrollable(cat):raise CatCantWork
-    if action=="decline":
-      _training_spend([cat])
-      return to_js([f"{cat.name} returns without hunting.","No prey caught.",None])
-    points=_special_skill_record(cat)["points"].get("hunting",0)
+    cats=patrol.patrol_cats
+    if any(not _is_patrollable(c) for c in cats):raise CatCantWork
+    _training_spend(cats)
+    if action=="decline":return to_js(["The patrol returns to camp.","No encounter resolved.",None])
+    kind=patrol.kind
+    skills={"hunting":"hunting","border":"combat","training":"agility","med":"herbs"}
+    skill=skills[kind]
+    points=sum(_special_skill_record(c)["points"].get(skill,0) for c in cats)/len(cats)
     success=random.random()<min(.95,.55+points/250)
-    prey=1 if success else 0
-    if prey:game.clan.freshkill_pile.add_freshkill(prey)
-    _training_spend([cat])
-    _special_skill_gain(cat,"hunting",(2.4 if success else 1.2)*_dawn_action_scale())
-    return to_js([f"{cat.name} "+("successfully catches prey." if success else "loses the prey trail."),f"Fresh-kill added: {prey}.",None])
+    result={"hunting":"The patrol catches prey.","border":"The patrol surveys the territory and finds a safe route.","training":"The cats practice their field skills.","med":"The cats locate promising plants."}[kind] if success else "The patrol makes little progress today."
+    detail=""
+    if kind=="hunting" and success and game.clan.freshkill_pile:
+      game.clan.freshkill_pile.add_freshkill(len(cats))
+      detail=f"Fresh-kill added: {len(cats)}."
+    for c in cats:_special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale())
+    game.cur_events_list.append(Single_Event(result,["misc"],[c.ID for c in cats]))
+    return to_js([result,detail,None])
   if action == "decline":
     # A refusal is a completed decision, not a new patrol or a reroll.
     # Do not invoke encounter outcomes, recruitment, or skill rewards.

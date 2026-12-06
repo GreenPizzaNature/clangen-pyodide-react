@@ -88,6 +88,8 @@ function PatrolsPage() {
 
     setPossibleCats(cats);
     setClanInfo(info);
+    const preset=sessionStorage.getItem("deputy-next-patrol");
+    if(preset){sessionStorage.removeItem("deputy-next-patrol");try{const p=JSON.parse(preset);setSelectedCats(p.members.filter((id:string)=>cats.some(c=>c.ID===id)).slice(0,6));setPatrolType(p.type);}catch(e){console.error(e);}}
   }
 
   useEffect(() => {
@@ -110,8 +112,8 @@ function PatrolsPage() {
       setResultText("");
       setScreenState("in-progress");
     } catch (exception) {
-      alert(exception);
       await reset();
+      setPatrolError("Could not start patrol: "+String(exception));
     } finally {setBusy(false);}
   }
 
@@ -160,7 +162,7 @@ function PatrolsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <h2>Patrols</h2>
+      <h2>Patrols</h2><p><Link to="/deputy">Deputy assignments & presets</Link></p>
       {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>Required food<strong>{clanInfo.requiredFreshkill}</strong></div></div>}
       {screenState==="start" && <>
       <details className="manage-section"><summary>Patrol information</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">Skill rankings</Link> · <Link to="/training">Apprentice training</Link></p></details>

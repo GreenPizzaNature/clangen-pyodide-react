@@ -88,7 +88,7 @@ function BasePage({
               </li>
             </ul>
           </div>
-          {clanInfo?.gameMode==="dawn"?<div className="button-row"><span>Day {(clanInfo.dawnDay||0)+1} · Week {Math.floor((clanInfo.dawnDay||0)/7)+1}</span>{[1,7,30].map((d,i)=><button key={d} disabled={busy} onClick={()=>skip(d)}>+1 {["Day","Week","Moon"][i]}</button>)}</div>:<Link
+          {clanInfo?.gameMode==="dawn"?<div className="button-row"><span>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} weeks · {((clanInfo.dawnDay||0)%30)%7} days</span>{[1,7,30].map((d,i)=><button key={d} disabled={busy} onClick={()=>skip(d)}>+1 {["Day","Week","Moon"][i]}</button>)}</div>:<Link
             to="/moonskip"
             tabIndex={0}
             className="btn btn-secondary profile-info_next-moon"
