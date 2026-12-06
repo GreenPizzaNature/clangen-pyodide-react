@@ -344,6 +344,7 @@ class Clangen {
   /**
    * Gets this moon's events.
    */
+  public async getStoryJournal():Promise<{events:(Event&{moon:number;day:number|null})[];arcs:{id:string;title:string;cats:string[];start:number;status:string;chapters:{moon:number;text:string}[]}[]}>{return this._clangenApi.get_story_journal();}
   public async getEvents(): Promise<Event[]> {
     return this._clangenApi.get_events();
   }

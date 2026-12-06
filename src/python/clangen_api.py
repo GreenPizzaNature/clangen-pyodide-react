@@ -1577,6 +1577,7 @@ def get_favorites():
   return to_js(list(_org_state()["favorites"]))
 
 def save_game():
+  _story_archive()
   _org_snapshot()
   game.save_cats()
   game.clan.save_clan()
@@ -4557,7 +4558,10 @@ def _century_loss_count(n):
   return min(n-10,round(n*random.uniform(.22,.35)))
 def _century_disaster():
   moon=game.clan.age
-  if moon<=0 or moon%100:return
+  if moon<=0:return
+  if clangensim_data.get("last_disaster_roll")==moon:return
+  clangensim_data["last_disaster_roll"]=moon
+  if random.random()>=.001:return
   records=clangensim_data.setdefault("century_disasters_v1",{})
   if str(moon) in records:return
   title,story,cause,fear=random.choice(_CENTURY_DISASTERS)
@@ -4607,7 +4611,7 @@ def _century_disaster():
   if dead:
     events_class.check_and_promote_leader()
     events_class.check_and_promote_deputy()
-  summary=f"Century disaster — {title} (Moon {moon}). {story} {len(dead)} cats died, {len(lost_lives)} leaders lost a life, and {len(injured)} survivors were injured. {len(survivors)} Clan members survived."
+  summary=f"Major disaster — {title} (Moon {moon}). {story} {len(dead)} cats died, {len(lost_lives)} leaders lost a life, and {len(injured)} survivors were injured. {len(survivors)} Clan members survived."
   if dead:summary+=" Lost: "+", ".join(str(c.name) for c in dead)+"."
   game.cur_events_list.insert(0,Single_Event(summary,["century_disaster","birth_death"],[c.ID for c in dead+lost_lives+injured]))
   record["clans"][game.clan.name]={"before":n,"deaths":[str(c.name) for c in dead],"survivors":len(survivors),"lostLives":len(lost_lives),"injured":len(injured)}
@@ -4657,7 +4661,88 @@ def moonskip():
   if "dawn" in clangensim_data: return dawn_skip(30)
   return _native_moonskip()
 
+# Shared persistent event journal and follow-up arcs.
+def _story_journal():
+  return clangensim_data.setdefault("story_journal_v1",{"events":[],"arcs":[],"cooldowns":{}})
+def _story_archive():
+  journal=_story_journal()
+  moon=game.clan.age
+  day=clangensim_data.get("dawn",{}).get("day")
+  seen={(e["moon"],e["text"],tuple(e["cats_involved"])) for e in journal["events"] if e["moon"]==moon}
+  for event in game.cur_events_list:
+    ids=list(event.cats_involved or [])
+    key=(moon,event.text,tuple(ids))
+    if key in seen:continue
+    seen.add(key)
+    journal["events"].append({"moon":moon,"day":day,"text":event.text,"types":list(event.types),"cats_involved":ids})
+def get_story_journal():
+  _story_archive()
+  return to_js(_story_journal(),dict_converter=js.Object.fromEntries)
+
+_STORY_TEMPLATES={
+ "friendship":("A fractured friendship","An old disagreement still weighs on {a} and {b}.","{a} and {b} finally talk through their differences.","{a} struggles to forgive {b}, and their resentment deepens."),
+ "grief":("Learning to live with loss","{a} finds themself thinking about {b} again.","{a} finds comfort in remembering the good times with {b}.","{a} finds the absence of {b} especially painful this moon."),
+ "recovery":("The road to recovery","{a} worries about returning to ordinary life after being unwell.","{a} feels more confident about returning to their duties.","{a} is frustrated by how difficult recovery has been."),
+ "mentor":("Growing into a new role","{a} reflects on their training and the expectations placed on them.","{a} begins to feel proud of their progress.","{a} worries that they have not lived up to expectations."),
+ "family":("A changing family","{a} reflects on the changes in their family.","{a} finds joy in their growing family.","{a} feels overwhelmed by the changes in their family."),
+ "romance":("Building a life together","{a} and {b} consider what their future together might look like.","{a} and {b} grow more comfortable relying on one another.","{a} and {b} struggle to agree on their hopes for the future."),
+ "belonging":("Finding belonging","{a} wonders what it means to belong here.","{a} begins to feel at home among their Clanmates.","{a} still feels like an outsider."),
+ "ambition":("A personal ambition","{a} wonders what they want to achieve in their lifetime.","{a} feels encouraged to pursue their goals.","{a} doubts whether their goals are within reach.")
+}
+def _story_tick():
+  j=_story_journal();moon=game.clan.age
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  active=[x for x in j["arcs"] if x["status"]=="active"]
+  def emit(arc,text):
+    a=Cat.all_cats.get(arc["cats"][0]);b=Cat.all_cats.get(arc["cats"][-1])
+    line=text.format(a=str(a.name) if a else "A Clanmate",b=str(b.name) if b else "a lost Clanmate")
+    arc["chapters"].append({"moon":moon,"text":line})
+    game.cur_events_list.append(Single_Event(line,["storyline",arc["kind"]],arc["cats"]))
+  for arc in active:
+    if moon<arc["next"]:continue
+    a=Cat.all_cats.get(arc["cats"][0]);b=Cat.all_cats.get(arc["cats"][-1])
+    if not a or not _training_member(a) or (arc["kind"] in ("friendship","romance") and (not b or not _training_member(b))):
+      arc["status"]="interrupted";continue
+    rec=_development_record(a);rel=a.relationships.get(b.ID) if b and b!=a else None
+    chance=.55+(rec["emotions"].get("confidence",50)-50)/200
+    if rel and arc["kind"] in ("friendship","romance"):chance+=(rel.trust-rel.dislike)/250
+    positive=random.random()<max(.15,min(.85,chance))
+    emit(arc,_STORY_TEMPLATES[arc["kind"]][2 if positive else 3])
+    if game.clan.game_mode!="classic":
+      _dev_emotion(rec,stress=-5 if positive else 5,confidence=4 if positive else -3)
+      _dev_memory(a,arc["chapters"][-1]["text"],"positive" if positive else "negative")
+      if rel and arc["kind"] in ("friendship","romance"):
+        rel.trust=max(0,min(100,rel.trust+(4 if positive else -4)))
+    arc["status"]="resolved" if positive or len(arc["chapters"])>=5 else "active"
+    arc["next"]=moon+random.randint(2,5)
+  if len(active)>=max(2,min(12,len(living)//3+1)):return
+  candidates=[]
+  for event in list(game.cur_events_list):
+    if "storyline" in event.types:continue
+    ids=[cid for cid in event.cats_involved if cid in Cat.all_cats]
+    live=[cid for cid in ids if _training_member(Cat.all_cats[cid])]
+    dead=[cid for cid in ids if Cat.all_cats[cid].dead]
+    t=event.text.lower();kind=None;pair=live[:1]
+    if dead and live:kind="grief";pair=[live[0],dead[0]]
+    elif len(live)>=2 and ("new_mates" in event.types or "became mates" in t):kind="romance";pair=live[:2]
+    elif len(live)>=2 and any(w in t for w in ("argue","argument","disagreement","quarrel")):kind="friendship";pair=live[:2]
+    elif "health" in event.types and any(w in t for w in ("recover","healed")):kind="recovery"
+    elif any(w in t for w in ("gave birth","expecting kits","pregnant")):kind="family"
+    elif "ceremony" in event.types or "ceremonies" in event.types:kind="mentor"
+    elif "recruitment" in t or "accepted as" in t:kind="belonging"
+    if kind and pair:candidates.append((kind,pair))
+  if living and random.random()<.12:candidates.append(("ambition",[random.choice(living).ID]))
+  random.shuffle(candidates)
+  for kind,ids in candidates:
+    key=kind+":"+":".join(sorted(ids))
+    if moon-j["cooldowns"].get(key,-100)<18 or random.random()>.45:continue
+    if any(x["status"]=="active" and set(x["cats"])==set(ids) and x["kind"]==kind for x in j["arcs"]):continue
+    arc={"id":str(uuid.uuid4()),"kind":kind,"title":_STORY_TEMPLATES[kind][0],"cats":ids,"start":moon,"next":moon+random.randint(2,5),"status":"active","chapters":[]}
+    j["arcs"].append(arc);j["cooldowns"][key]=moon
+    emit(arc,_STORY_TEMPLATES[kind][1]);break
+
 def _native_moonskip():
+  _story_archive()
   _initialize_closed_clan()
   _migrate_grief_severity()
   _org_snapshot()
@@ -4692,6 +4777,8 @@ def _native_moonskip():
   _justice_tick()
   _war_capture_event()
   _org_after_moon(org_before)
+  _story_tick()
+  _story_archive()
   current_patrols.clear()
 
 

@@ -32,3 +32,5 @@
 .mate-announcement{padding:10px 0;overflow-wrap:anywhere;}
 .mate-announcement+.mate-announcement{border-top:1px solid var(--link-color);}
 .mate-announcement .event-display__cats{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px;}
+
+.story-entry{border:1px solid currentColor;border-radius:8px;padding:.75rem;margin:.65rem 0;overflow-wrap:anywhere;min-width:0}.events-browser{min-width:0;max-width:100%;overflow-wrap:anywhere}.events-browser input{max-width:100%;box-sizing:border-box}.events-actions{display:flex;flex-wrap:wrap;gap:.4rem}.events-actions button{white-space:normal;max-width:100%}.event-display__cats{flex-wrap:wrap;min-width:0}
