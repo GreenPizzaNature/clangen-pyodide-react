@@ -545,6 +545,105 @@ def _medical_reason(cat,name):
   choices=_MEDICAL_ACCIDENT_STORIES.get(name) or _MEDICAL_DIAGNOSIS_STORIES.get(name)
   return random.choice(choices) if choices else "is diagnosed with an ongoing condition of uncertain origin"
 
+# Persistent progression for acquired illnesses, separate from stable disabilities.
+# Values are fictional game balance, not real-world clinical probabilities.
+_PROGRESSIVE_DISEASES=("dental disease","heart disease","kidney disease")
+_FLARE_CONDITIONS=("asthma","arthritis","balance disorder","chronic anxiety","chronic nerve pain","chronic fatigue","chronic digestive problems","chronic back pain","trauma-related nightmares")
+_original_chronic_work=Cat.not_working
+def _chronic_not_working(cat):
+  if _original_chronic_work(cat):return True
+  if game.clan is None or game.clan.game_mode=="classic":return False
+  records=clangensim_data.get("chronic_progression_v1",{}).get(cat.ID,{})
+  for name in _PROGRESSIVE_DISEASES+_FLARE_CONDITIONS:
+    if name not in cat.permanent_condition:continue
+    record=records.get(name,{})
+    if record.get("flare",False) or cat.permanent_condition[name].get("severity")=="severe":return True
+  return False
+Cat.not_working=_chronic_not_working
+
+def _chronic_prepare():
+  # Managed heart and kidney conditions use one mortality roll below, not
+  # both the native fixed roll and the new stage-dependent roll.
+  if game.clan.game_mode=="classic":return
+  for cat in Cat.all_cats.values():
+    for name in ("heart disease","kidney disease"):
+      if name in cat.permanent_condition:cat.permanent_condition[name]["mortality"]=0
+
+def _chronic_tick():
+  if game.clan.game_mode=="classic":return
+  state=clangensim_data.setdefault("chronic_progression_v1",{})
+  moon=game.clan.age
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  healers=[c for c in living if c.status=="medicine cat" and not c.not_working()]
+  for cat in living:
+    records=state.setdefault(cat.ID,{})
+    fatal=[]
+    for name in _PROGRESSIVE_DISEASES+_FLARE_CONDITIONS:
+      condition=cat.permanent_condition.get(name)
+      if condition is None:
+        records.pop(name,None)
+        continue
+      onset=condition.get("moon_start",moon)
+      age_with=max(0,moon-onset) if isinstance(onset,(int,float)) else 0
+      old_age=max(0,min(1.5,(cat.moons-90)/65))
+      herbs=_MEDICAL_CHRONIC[name][3]
+      available=[h for h in herbs if game.clan.herbs.get(h,0)>0]
+      cared=bool(available and any(h.ID!=cat.ID for h in healers))
+      if cat.ID in (h.ID for h in healers) and available:cared=True
+      rec=records.get(name)
+      if rec is None:
+        # Existing saves start with a reasonable stage inferred from time ill,
+        # not a fresh diagnosis, without inventing past events.
+        burden=min(82,12+age_with*(1.7+old_age*.8)) if name in _PROGRESSIVE_DISEASES else 0
+        rec={"burden":burden,"flare":False,"lastMoon":-1}
+        records[name]=rec
+      if rec.get("lastMoon")==moon:continue
+      rec["lastMoon"]=moon
+      previous=condition.get("severity","minor")
+      old_flare=rec.get("flare",False)
+      if name in _PROGRESSIVE_DISEASES:
+        change=random.uniform(-1.5,3.5)+old_age*(1.5 if name!="dental disease" else 1.0)
+        if cared:change-=1.2
+        if name in ("heart disease","kidney disease") and any(n!=name and n in cat.permanent_condition for n in ("heart disease","kidney disease")):change+=.8
+        rec["burden"]=max(8,min(100,rec["burden"]+change))
+        burden=rec["burden"]
+        severity="severe" if burden>=72 else "major" if burden>=40 else "minor"
+        condition["severity"]=severity
+        if name in ("heart disease","kidney disease"):condition["mortality"]=0
+        flare_chance={"minor":.08,"major":.28,"severe":.65}[severity]
+        if cared:flare_chance*=.70
+        rec["flare"]=random.random()<flare_chance
+        if severity!=previous:
+          _justice_event_text=f"{cat.name}'s {name} "+("worsens" if ("minor","major","severe").index(severity)>("minor","major","severe").index(previous) else "stabilizes")+f" ({severity})."
+          game.cur_events_list.append(Single_Event(_justice_event_text,"health",[cat.ID]))
+        if name in ("heart disease","kidney disease"):
+          risk={"minor":.004,"major":.025,"severe":.085}[severity]*(1+old_age*.6)
+          if cared:risk*=.65
+          if rec["flare"]:risk*=1.2
+          fatal.append((name,min(.22,risk)))
+      else:
+        # Chronic symptoms fluctuate; most months remain manageable.
+        flare_chance=(.12+old_age*.055)*(.65 if cared else 1)
+        rec["flare"]=random.random()<flare_chance
+        condition["severity"]="major" if rec["flare"] else "minor"
+      if rec["flare"] and not old_flare:
+        symptoms={"dental disease":"pain while eating","heart disease":"weakness and breathlessness","kidney disease":"exhaustion and dehydration"}
+        game.cur_events_list.append(Single_Event(f"{cat.name} needs rest because of {symptoms.get(name,'a flare of '+name)}.","health",[cat.ID]))
+      elif old_flare and not rec["flare"] and condition["severity"]!="severe":
+        game.cur_events_list.append(Single_Event(f"{cat.name}'s symptoms of {name} ease.","health",[cat.ID]))
+    # At most one disease-related life loss per cat per moon; leader lives
+    # remain meaningful and a lost life does not cure a chronic disease.
+    for name,risk in fatal:
+      if cat.dead:break
+      if random.random()>=risk:continue
+      if cat.status=="leader":game.clan.leader_lives=max(0,game.clan.leader_lives-1)
+      cat.die()
+      event=f"{cat.name} "+("dies from complications of " if cat.dead else "loses a life to ")+name+"."
+      History.add_death(cat,death_text=event)
+      game.cur_events_list.append(Single_Event(event,["health","birth_death"],[cat.ID]))
+      game.herb_events_list.append(event)
+      break
+
 def _medical_tick():
   # At most two spontaneous diagnoses/accidents per Clan moon. Existing
   # injury complications and pregnancy outcomes are separate.
@@ -4196,6 +4295,7 @@ def moonskip():
   game.clan.clan_settings['12_moon_graduation'] = False
   game.config['graduation']['min_graduating_age']=10
   before_mates = _survival_mate_pairs()
+  _chronic_prepare()
   events_class.one_moon()
   _survival_record_native_mates(before_mates)
   arrivals = _review_newcomers()
@@ -4208,9 +4308,10 @@ def moonskip():
   _survival_social_events()
   _survival_role_events()
   _survival_mate_formation()
+  _medical_tick()
+  _chronic_tick()
   _special_skill_tick()
   _survival_ambition_events()
-  _medical_tick()
   _rival_tick()
   _century_disaster()
   _development_after_moon()
