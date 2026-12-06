@@ -74,6 +74,7 @@ function PatrolsPage() {
     setScreenState("start");
     setPatrolArtUrl("");
 
+    await clangenRunner.cancelPendingPatrols();
     const cats = await clangenRunner.getPatrollableCats();
     const info = await clangenRunner.getClanInfo();
 

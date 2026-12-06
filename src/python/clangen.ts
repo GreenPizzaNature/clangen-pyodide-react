@@ -256,6 +256,7 @@ class Clangen {
   public async assessApprentice(id:string):Promise<string>{
     try{const result=this._clangenApi.assess_apprentice(id);await this.saveGame();return result;}catch(e){console.error(e);throw Error("Assessment unavailable. Refresh and check requirements.");}
   }
+  public async cancelPendingPatrols():Promise<void>{this._clangenApi.cancel_pending_patrols();}
   public async getPatrollableCats(): Promise<Cat[]> {
     return this._clangenApi.get_patrollable_cats();
   }
@@ -379,6 +380,8 @@ class Clangen {
       // have to throw again because the pyodide errors don't work with comlink
       if (exception.type === "KeyError") {
         throw Error("This patrol has already ended!");
+      } else if(exception.type==="CatCantWork") {
+        throw Error("A participant is no longer eligible for this patrol.");
       }
       console.error(exception);
       throw Error("Unknown");

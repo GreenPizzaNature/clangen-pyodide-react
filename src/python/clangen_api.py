@@ -1401,6 +1401,9 @@ def _end_patrol_containing(cat_id):
         del current_patrols[key]
         return
 
+def cancel_pending_patrols():
+  current_patrols.clear()
+
 def get_patrollable_cats():
   cats = []
   for the_cat in Cat.all_cats_list:
@@ -1447,7 +1450,7 @@ def get_mediation_conflicts():
     ab,ba=stats(a.relationships.get(bid)),stats(b.relationships.get(aid))
     scores=[tension(ab),tension(ba)]
     score=round(.75*max(scores)+.25*min(scores),1)
-    if score<=0: continue
+    if score<=0 and not _mediated_together(aid,bid): continue
     result.append({"a":aid,"b":bid,"ab":ab,"ba":ba,"score":score,"done":_mediated_together(aid,bid)})
   return to_js(sorted(result,key=lambda x:(-x["score"],x["a"],x["b"])),dict_converter=js.Object.fromEntries)
 
@@ -2874,15 +2877,22 @@ def start_patrol(patrol_members, patrol_type):
       patrol_type = "med"
 
   id = str(uuid.uuid4())
-  current_patrols[id] = Patrol()
-  current_patrols[id].survival_skill_type = patrol_type
-
-  p = {
-    "text": current_patrols[id].setup_patrol(patrol_members_obj, patrol_type),
-    "canAntagonize": len(current_patrols[id].patrol_event.antag_success_outcomes) > 0,
-    "uuid": id,
-    "patrolArt": current_patrols[id].patrol_event.patrol_art,
-  }
+  patrol = Patrol()
+  patrol.survival_skill_type = patrol_type
+  # Native add_patrol_cats marks participants used during setup. Reserve
+  # them via current_patrols instead, and only spend the turn on completion.
+  previous_patrolled = list(game.patrolled)
+  try:
+    intro = patrol.setup_patrol(patrol_members_obj, patrol_type)
+    p = {
+      "text": intro,
+      "canAntagonize": len(patrol.patrol_event.antag_success_outcomes) > 0,
+      "uuid": id,
+      "patrolArt": patrol.patrol_event.patrol_art,
+    }
+  finally:
+    game.patrolled[:] = previous_patrolled
+  current_patrols[id] = patrol
   return to_js(p, dict_converter=js.Object.fromEntries)
 
 def finish_patrol(id, action):
@@ -2937,7 +2947,10 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
       "admiration":direction*max(1,round((random.randint(1,3)+bonus//2)*factor))
     }
     if romantic:changes["romantic_love"]=direction*max(1,round((random.randint(2,5)+bonus)*factor))
-    _survival_change_relation(source,target,changes)
+    for stat,delta in changes.items():
+      setattr(rel,stat,max(0,min(100,before[stat]+delta)))
+    # Read back from the stored relationship, not from an assumed result.
+    rel=source.relationships[target.ID]
     details=[]
     for stat in changes:
       new=getattr(rel,stat)
@@ -2954,7 +2967,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   _special_skill_gain(counselor,"diplomacy",1.5 if difficult else 2.5)
   title=f"{counselor.name}: "+("Difficult session — smaller changes" if difficult else "Sabotage completed" if sabotage else "Mediation completed")
   message=title+"\n"+"\n".join(lines)
-  game.cur_events_list.append(Single_Event(message,"relation",[mediated1,mediated2,mediator]))
+  game.cur_events_list.append(Single_Event(message,"relation",[mediated1,mediated2]))
   return message
 
 def get_clan_age():
