@@ -3501,6 +3501,7 @@ def _justice_create(a,b,offense,origin,visibility="secret",witness=None,guilty=T
   beliefs=_justice_beliefs(a)
   score=.45*beliefs["mercy"]+.25*beliefs["justice"]+.3*max(-20,_justice_bond(a,b))
   c={"id":origin,"actor":a.ID,"actorName":str(a.name),"victim":b.ID if b else None,"victimName":str(b.name) if b else None,"offense":offense,"severity":_JUSTICE_CODE[offense],"moon":game.clan.age,"visibility":visibility,"witnesses":[witness.ID] if witness else [],"guilty":guilty,"remorse":("regrets it" if score>=57 else "conflicted" if score>=36 else "no remorse") if guilty else "not applicable","status":"unresolved","evidence":65 if guilty and witness else 25,"punishment":None,"until":None,"publicApplied":False,"reformed":False}
+  c["rankAtOffense"]=a.status
   cases.append(c)
   return c
 def _justice_public(c,native=False):
@@ -3671,6 +3672,26 @@ def _justice_judge(c,decision=None):
   _justice_event(f"{judge.name} decides on {decision} for {c['actorName']}'s {c['offense']} case.",[judge.ID,a.ID],c["severity"]>=3)
 def _justice_restrictions(a):
   return [c["punishment"] for c in _justice_state()["cases"] if c["actor"]==a.ID and c["status"]=="sentenced" and c["until"] is not None and c["until"]>game.clan.age]
+def _justice_duty_offenses(a):
+  if a.status=="elder" or a.not_working() or _queen_duty(a):return []
+  restrictions=_justice_restrictions(a)
+  options=["neglect duties","disobey orders"]
+  if a.status in ("leader","deputy","warrior","apprentice","medicine cat","medicine cat apprentice") and "camp restriction" not in restrictions:
+    options.append("abandon patrol")
+  return options
+
+def _justice_review_legacy_duties():
+  # Old generated cases did not record the rank at the time of the alleged
+  # offense. Close unadjudicated elder duty cases as unsupported, not as guilt.
+  for c in _justice_state()["cases"]:
+    if not c["id"].startswith("generated:") or c["offense"] not in ("abandon patrol","neglect duties","disobey orders"):continue
+    if c["status"] not in ("unresolved","reported","awaiting decision"):continue
+    a=Cat.all_cats.get(c["actor"])
+    if not a or c.get("rankAtOffense",a.status)!="elder":continue
+    c["status"]="closed";c["punishment"]=None;c["until"]=None
+    c["reviewNote"]="Duty allegation withdrawn: retired elders are exempt, and no eligible duty assignment was recorded."
+    _justice_event(f"The Clan withdraws the unsupported {c['offense']} allegation against {c['actorName']}; elders are exempt from regular duties.",[a.ID],False)
+
 def _justice_generate():
   if random.random()>=.12:return
   adults=_justice_adults()
@@ -3679,9 +3700,9 @@ def _justice_generate():
   others=[c for c in adults if c.ID!=a.ID]
   v=random.choices(others,weights=[max(.1,1-_justice_bond(a,c)/60) for c in others])[0]
   b=_justice_beliefs(a)
-  options=["disrespect","neglect duties","disobey orders","waste prey","steal prey","abandon patrol","trespass"]
+  options=["disrespect","waste prey","steal prey","trespass"]+_justice_duty_offenses(a)
   if a.status in ("leader","deputy"):options+=["abuse authority"]
-  if a.status=="medicine cat" and v.not_working():options+=["neglect medical care"]
+  if a.status=="medicine cat" and not a.not_working() and v.not_working():options+=["neglect medical care"]
   kits=[Cat.all_cats.get(cid) for cid in a.get_children()];kits=[k for k in kits if _training_member(k) and k.moons<6]
   if kits:options+=["neglect kits"]
   if b["loyalty"]<40:options+=["reveal secrets","betrayal"]
@@ -3689,7 +3710,7 @@ def _justice_generate():
   offense=random.choice(options)
   if offense=="neglect kits":v=random.choice(kits)
   false=_survival_trait_label(a) in ("jealous","cunning","vengeful") and random.random()<.08
-  if false and v.moons<14:false=False
+  if false and (v.moons<14 or (offense in ("abandon patrol","neglect duties","disobey orders") and offense not in _justice_duty_offenses(v))):false=False
   if false:a,v=v,a
   c=_justice_create(a,v,offense,f"generated:{game.clan.age}:{a.ID}","private",v,guilty=not false)
   if not false:_survival_change_relation(v,a,{"trust":-3,"dislike":3})
@@ -3774,7 +3795,7 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _justice_sync();_justice_process();_justice_apply_verdict_reactions();_justice_generate();_justice_politics(True)
+  _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
@@ -3998,7 +4019,7 @@ def _rival_justice_tick(state,living):
   if random.random()<.10:
     a=random.choices(adults,weights=[max(1,100-c["development"]["beliefs"]["justice"]) for c in adults])[0]
     v=random.choice([c for c in adults if c!=a]);d=a["development"]
-    offense=random.choice(["neglect duties","steal prey","bullying"]+(["abuse authority"] if a["rank"] in ("leader","deputy") else []))
+    offense=random.choice((["neglect duties"] if a["rank"]!="elder" and not d.get("conditions") else [])+["steal prey","bullying"]+(["abuse authority"] if a["rank"] in ("leader","deputy") else []))
     severity=3 if offense=="abuse authority" else 2
     remorse="regrets it" if d["beliefs"]["mercy"]+_rival_bond(state,a,v)["like"]>=105 else "no remorse" if d["beliefs"]["mercy"]<35 else "conflicted"
     case={"actor":a["id"],"victim":v["id"],"offense":offense,"severity":severity,"moon":game.clan.age,"remorse":remorse,"status":"private","punishment":None}
