@@ -46,3 +46,14 @@
   text-align: right;
   padding-left: 0.25em;
 }
+
+/* Keep native iOS selects and their intrinsic option widths inside the viewport. */
+.manage-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; width:100%; max-width:100%; box-sizing:border-box; }
+.manage-filters > label { display:flex; flex-direction:column; min-width:0; max-width:100%; }
+.manage-filters > label > input, .manage-filters > label > select { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+@media(max-width:600px) {
+ .manage-filters { grid-template-columns:minmax(0,1fr); }
+ .cats-list__nav { flex-wrap:wrap; min-width:0; max-width:100%; }
+ .cats-list__nav > .button-row { min-width:0; max-width:100%; flex-wrap:wrap; }
+ .cats-list__nav button { max-width:100%; white-space:normal; }
+}
