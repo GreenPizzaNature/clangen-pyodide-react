@@ -684,7 +684,22 @@ def _dev_emotion(rec,**changes):
   for key,value in changes.items():
     rec["emotions"][key]=max(0,min(100,rec["emotions"][key]+value))
 
+# Routine training belongs in event history and assessment records, not life memories.
+def _dev_keep_memory(memory):
+  text=memory.get("text","")
+  if text.startswith("Began training with "):
+    return False
+  if " session (" in text and " completes " in text and " with " in text:
+    return False
+  if " receives a failed in their promotion assessment with " in text:
+    return False
+  if text=="Early upbringing influenced their developing personality.":
+    return False
+  return True
+
 def _dev_memory(cat,text,kind="neutral"):
+  if not _dev_keep_memory({"text":text}):
+    return
   rec=_development_record(cat)
   rec["memories"].append({"moon":game.clan.age,"age":cat.moons,"text":text,"kind":kind})
   rec["memories"]=rec["memories"][-120:]
@@ -832,7 +847,7 @@ def _development_skill_factor(cat,skill):
 
 def _development_display(cat):
   rec=_development_record(cat)
-  return dict(rec, enjoys="parenting" if rec["enjoys"]=="kit care" else rec["enjoys"], dislikes="parenting" if rec["dislikes"]=="kit care" else rec["dislikes"], career="parenting" if rec["career"]=="kit care" else rec["career"], assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
+  return dict(rec, memories=[m for m in rec['memories'] if _dev_keep_memory(m)], enjoys="parenting" if rec["enjoys"]=="kit care" else rec["enjoys"], dislikes="parenting" if rec["dislikes"]=="kit care" else rec["dislikes"], career="parenting" if rec["career"]=="kit care" else rec["career"], assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
 
 
 def cat_to_dict(cat, depth=1, preview=False):
