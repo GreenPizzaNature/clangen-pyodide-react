@@ -358,20 +358,58 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   if _survival_goal(first_parent) == 'raise a large family' and not _survival_goal_record(first_parent).get('achieved'):
     factor *= 1.20
   if second_parent:
-    factor *= _survival_fertility(second_parent)[1]
+    other_factor = _survival_fertility(second_parent)[1]
+    factor = (factor * other_factor) ** .5 if factor > 0 and other_factor > 0 else 0
     if _survival_goal(second_parent) == 'raise a large family' and not _survival_goal_record(second_parent).get('achieved'):
       factor *= 1.20
   if factor <= 0:
     return 10**12
-  return max(1.0, chance / factor)
+  # Native denominators are high (80 mated, 130 unmated before modifiers).
+  # Boost small/stagnant clans without multiplying two low fertility penalties.
+  living=[c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in clan.clan_cats]
+  population=len(living)
+  young=sum(c.moons<12 for c in living)
+  mated=second_parent is not None and second_parent.ID in first_parent.mate and first_parent.ID in second_parent.mate and not affair
+  scale=.42 if mated else .72
+  if population<=12 and young<3:scale*=.60
+  elif population<=25 and young<3:scale*=.80
+  if young>=max(5,population*.30):scale*=1.6
+  # Cap the per-check chance at 20% to retain variation and cooldowns.
+  return max(5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
     return
-  return _original_zero_moon_pregnant(cat, other_cat, clan if clan is not None else game.clan)
+  clan=clan if clan is not None else game.clan
+  if not _survival_active(cat) or (other_cat and not _survival_active(other_cat)):return
+  if other_cat and (cat.is_related(other_cat,clan.clan_settings["first cousin mates"]) or cat.ID==other_cat.ID):return
+  # Do not allow a second conception while either parent already has a pregnancy.
+  pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
+  if cat.ID in pending or (other_cat and other_cat.ID in pending):return
+  return _original_zero_moon_pregnant(cat, other_cat, clan)
 
 Pregnancy_Events.get_balanced_kit_chance = staticmethod(_survival_balanced_kit_chance)
 Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pregnant)
+
+_original_family_second_parent=Pregnancy_Events.get_second_parent
+def _family_second_parent(cat,clan):
+  chosen,affair=_original_family_second_parent(cat,clan)
+  def eligible(other):
+    if not _survival_active(other) or other.ID not in clan.clan_cats or other.ID==cat.ID:return False
+    if other.no_kits or other.moons<15 or other.birth_cooldown>0 or "recovering from birth" in other.injuries:return False
+    if cat.is_related(other,clan.clan_settings["first cousin mates"]):return False
+    adoption=cat.gender==other.gender and not clan.clan_settings["same sex birth"] and clan.clan_settings["same sex adoption"]
+    if adoption:return True
+    if cat.gender==other.gender and not clan.clan_settings["same sex birth"]:return False
+    return _survival_fertility(other)[1]>0
+  if chosen is not None and eligible(chosen):return chosen,affair
+  mates=[Cat.all_cats.get(cid) for cid in cat.mate]
+  available=[m for m in mates if eligible(m) and cat.ID in m.mate]
+  if available:return random.choice(available),False
+  # Preserve native no-single-parent behavior for cats with unavailable mates,
+  # rather than silently turning a failed pairing into an unknown-parent litter.
+  return chosen,affair
+Pregnancy_Events.get_second_parent=staticmethod(_family_second_parent)
 
 
 # Medical expansion: register the same definitions in both engine dictionaries.
@@ -1074,6 +1112,36 @@ def _org_conditions(c):
       duration=d.get("duration")
       result.append({"name":name,"kind":kind,"severity":d.get("severity","unknown"),"moons":max(0,game.clan.age-start) if isinstance(start,(int,float)) else None,"remaining":max(0,duration) if kind!="condition" and isinstance(duration,(int,float)) else None,"infectious":bool(d.get("infectiousness",0))})
   return result
+
+def _family_readiness(living):
+  clan=game.clan
+  pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
+  def blockers(c):
+    reasons=[]
+    if c.moons<15 or c.age in ("newborn","kitten","adolescent"):reasons.append("Too young")
+    if c.no_kits:reasons.append("Kits disabled")
+    if c.ID in pending:reasons.append("Already expecting a litter")
+    if c.birth_cooldown>0:reasons.append(f"Birth cooldown: {c.birth_cooldown} moons")
+    if "recovering from birth" in c.injuries:reasons.append("Recovering from birth")
+    if _survival_fertility(c)[1]<=0:reasons.append("Infertile")
+    return reasons
+  pairs=[]
+  seen=set()
+  for c in living:
+    for tid in c.mate:
+      other=Cat.all_cats.get(tid)
+      if not _survival_active(other) or other.ID not in clan.clan_cats or c.ID not in other.mate:continue
+      key=tuple(sorted((c.ID,other.ID)))
+      if key in seen:continue
+      seen.add(key)
+      adoption=c.gender==other.gender and not clan.clan_settings["same sex birth"] and clan.clan_settings["same sex adoption"]
+      reasons=[f"{p.name}: {why}" for p in (c,other) for why in blockers(p) if not (adoption and why=="Infertile")]
+      if c.gender==other.gender and not clan.clan_settings["same sex birth"] and not adoption:reasons.append("Biological pairing unavailable; adoption disabled")
+      if c.is_related(other,clan.clan_settings["first cousin mates"]):reasons.append("Related pair")
+      pairs.append({"a":_org_ref(c),"b":_org_ref(other),"reasons":reasons,"adoption":adoption})
+  singles=[{"cat":_org_ref(c),"reasons":blockers(c)+([] if clan.clan_settings["single parentage"] else ["Single parentage disabled"])} for c in living if c.moons>=15 and not any(_survival_active(Cat.all_cats.get(tid)) for tid in c.mate)]
+  return {"pairs":pairs,"singles":singles,"singleParentage":bool(clan.clan_settings["single parentage"]),"affairs":bool(clan.clan_settings["affair"])}
+
 def get_organization():
   _org_snapshot()
   state=_org_state()
@@ -1099,7 +1167,7 @@ def get_organization():
   patients=[dict(_org_ref(c),canWork=not c.not_working(),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -2260,7 +2328,7 @@ def _survival_population_pressure(living):
   adults = sum(c.status in ("warrior", "deputy", "leader") for c in living)
   young = sum(c.status in ("newborn", "kitten", "apprentice") for c in living)
   # A thriving nursery is not an extinction emergency.
-  return max(0, min(3, 6 - adults - young))
+  return max(0, min(3, 10 - adults - young))
 
 def _survival_mate_formation():
   living = [c for c in Cat.all_cats.values() if c.ID in game.clan.clan_cats
@@ -2285,20 +2353,20 @@ def _survival_mate_formation():
       # Survival partnerships require mutually positive feelings and a
       # potentially reproductive pair; this does not force a pregnancy.
       reasons = []
-      if love >= 55 and trust >= 30:
-        reasons.append(("love", 0.045))
-      if like >= 75 and trust >= 55:
-        reasons.append(("friendship", 0.025))
-      if comfort >= 65 and trust >= 55:
-        reasons.append(("companionship", 0.025))
+      if love >= 30 and trust >= 20 and like >= 25:
+        reasons.append(("love", 0.12))
+      if like >= 55 and trust >= 35:
+        reasons.append(("friendship", 0.075))
+      if comfort >= 45 and trust >= 35 and like>=30:
+        reasons.append(("companionship", 0.065))
       if admiration >= 65 and trust >= 55 and like >= 40:
         reasons.append(("mutual respect", 0.018))
       if trust >= 65 and comfort >= 45 and like >= 45:
         reasons.append(("practicality", 0.018))
       if b.ID in a.previous_mates and a.ID in b.previous_mates and trust >= 55 and love >= 35:
         reasons.append(("reconciliation", 0.035))
-      if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 35 and like >= 30 and comfort >= 25:
-        reasons.append(("Clan survival", 0.025 * pressure))
+      if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 20 and like >= 25 and comfort >= 15:
+        reasons.append(("Clan survival", 0.055 * pressure))
       for reason, chance in reasons:
         motivation = 1.0
         for partner in (a, b):
@@ -2309,6 +2377,20 @@ def _survival_mate_formation():
         if random.random() < chance * motivation * _survival_trait_factor(a, 'mate') * _survival_trait_factor(b, 'mate'):
           choices.append((a, b, reason))
   if not choices:
+    # Give compatible unattached adults opportunities to build a bond instead
+    # of waiting indefinitely for the native random relationship events.
+    possible=[]
+    for i,a in enumerate(candidates):
+      for b in candidates[i+1:]:
+        if not a.is_potential_mate(b) or not b.is_potential_mate(a):continue
+        ab,ba=a.relationships.get(b.ID),b.relationships.get(a.ID)
+        if not ab or not ba or max(ab.dislike,ba.dislike)>=25:continue
+        score=min(ab.platonic_like,ba.platonic_like)+min(ab.trust,ba.trust)+min(ab.comfortable,ba.comfortable)
+        if score>=20:possible.append((a,b,score))
+    if possible and random.random()<(.85 if pressure else .50):
+      a,b,_=random.choices(possible,weights=[p[2]+10 for p in possible])[0]
+      for source,target in ((a,b),(b,a)):
+        _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":4,"trust":3,"comfortable":3,"romantic_love":2})
     return
   a, b, reason = random.choice(choices)
   # Preserve original romance scores for nonromantic origins; set_mate normally
