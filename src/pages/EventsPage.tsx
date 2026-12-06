@@ -25,6 +25,8 @@ const crumbs = [
 const groups = ["Births & pregnancies", "Deaths", "Health & recovery", "Relationships & romance", "Training & skills", "Ceremonies & promotions", "Clan politics", "Other Clans", "Patrols & resources", "Everyday life"] as const;
 type Group = typeof groups[number];
 
+function isMateAnnouncement(event:Event):boolean {return event.types.includes("new_mates");}
+
 function groupFor(event: Event): Group {
   const t = event.types;
   const s = event.text.toLowerCase();
@@ -90,9 +92,11 @@ function EventsPage() {
     [event.text, ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
 
+  const announcements=events.filter(isMateAnnouncement);
   return (
     <BasePage crumbs={crumbs}>
       <div className="events-browser">
+        {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(e.text)}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
         <input aria-label="Search events" placeholder="Search events or cats..." value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
           <button onClick={() => setOpened([...groups])}>Expand all</button>
@@ -102,7 +106,7 @@ function EventsPage() {
         <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> Show routine interactions</label>
         <p>{visible.length} of {events.length} events</p>
         {groups.map(group => {
-          const items = visible.filter(event => groupFor(event) === group);
+          const items = visible.filter(event => !isMateAnnouncement(event) && groupFor(event) === group);
           if (!showEmpty && !items.length) return null;
           const isOpen = opened.includes(group) || !!search.trim();
           return <section key={group} className="events-group">

@@ -26,3 +26,9 @@
 .events-group-toggle { width: 100%; text-align: left; font: inherit; font-weight: bold; padding: .5rem; }
 .events-browser .event-display__cats { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: 0; }
 .events-browser .event-display__cats a { display: flex; align-items: center; gap: .25rem; }
+
+.mate-announcements{border:2px solid var(--link-color);border-radius:10px;padding:12px;margin:0 0 14px;}
+.mate-announcements h2{font-size:1.2rem;margin:0 0 8px;}
+.mate-announcement{padding:10px 0;overflow-wrap:anywhere;}
+.mate-announcement+.mate-announcement{border-top:1px solid var(--link-color);}
+.mate-announcement .event-display__cats{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px;}

@@ -2452,7 +2452,7 @@ def _survival_mate_formation():
   message = stories[reason].format(a=str(a.name), b=str(b.name))
   ab.log.append(message)
   ba.log.append(message)
-  game.cur_events_list.append(Single_Event(message, "relation", [a.ID, b.ID]))
+  game.cur_events_list.append(Single_Event(message, ["relation","new_mates"], [a.ID, b.ID]))
 
 def _survival_record_native_mates(before):
   for key in _survival_mate_pairs() - before:
@@ -2461,6 +2461,8 @@ def _survival_record_native_mates(before):
     if a and b:
       # Native events do not expose a reliable reason; do not invent one.
       _survival_record_origin(a, b, "original game event")
+      if _survival_active(a) and _survival_active(b):
+        game.cur_events_list.append(Single_Event(f"{a.name} and {b.name} have become mates!", ["relation","new_mates"], [a.ID,b.ID]))
 
 # Personality effects are keyed by the displayed trait, including custom aliases.
 # Each entry: social frequency, positive gain, conflict gain, learning,
