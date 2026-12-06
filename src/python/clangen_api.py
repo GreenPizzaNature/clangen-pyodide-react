@@ -2722,6 +2722,133 @@ def _survival_goal_progress(cat):
   extra_done,extra_text=_extra_goal_progress(cat,goal)
   return extra_text or "no fixed goal"
 
+
+# Context-sensitive native short events. Keep all native eligibility checks
+# and consequences, then reweight eligible events using role-specific motives.
+from scripts.events_module.generate_events import GenerateEvents as _BehaviorGenerate
+from scripts.events_module.handle_short_events import HandleShortEvents as _BehaviorHandle
+_original_behavior_filter=_BehaviorGenerate.filter_possible_short_events
+_original_behavior_handle=_BehaviorHandle.handle_event
+def _behavior_kind(event):
+  text=(event.text or "").lower()
+  if not event.r_c:return None
+  if "r_c" in text and "encouraged" in text and ("fight" in text or "attack" in text):
+    return ("reckless encouragement","r_c","m_c")
+  # Explicit actor phrasing only; avoid attributing blame for accidents,
+  # private murders, ambiguous prose, or events involving several actors.
+  for kind,verbs in (
+    ("hostile",("attacked","bullied","mocked","insulted","threatened","belittled")),
+    ("supportive",("comforted","reassured","encouraged","helped","supported")),
+    ("protective",("saved","rescued","protected","defended"))):
+    for verb in verbs:
+      if f"r_c {verb} m_c" in text or f"m_c was {verb} by r_c" in text:
+        return kind,"r_c","m_c"
+      if f"m_c {verb} r_c" in text or f"r_c was {verb} by m_c" in text:
+        return kind,"m_c","r_c"
+  return None
+def _behavior_weight(kind,actor,target):
+  trait=_survival_trait_label(actor)
+  rel=actor.relationships.get(target.ID)
+  dislike=rel.dislike if rel else 0
+  trust=rel.trust if rel else 0
+  like=rel.platonic_like if rel else 0
+  jealousy=rel.jealousy if rel else 0
+  if kind in ("hostile","reckless encouragement"):
+    factor=_survival_trait_factor(actor,"conflict")
+    if trait in ("cruel","bloodthirsty","vengeful","cold","bullying","reckless","fierce","arrogant"):factor*=2
+    if trait in ("gentle","compassionate","empathetic","patient","calm","forgiving","loving","protective"):factor*=.15
+    factor*=max(.12,1+dislike/45+jealousy/100-like/110-trust/160)
+    if kind=="reckless encouragement" and trait in ("bold","daring","ambitious","strict","reckless"):factor*=1.5
+  else:
+    factor=_survival_trait_factor(actor,"warmth")
+    if trait in ("gentle","compassionate","empathetic","protective","loyal","loving","patient"):factor*=1.6
+    if trait in ("cruel","bloodthirsty","vengeful","cold"):factor*=.45
+    factor*=max(.15,1+like/90+trust/110-dislike/85)
+  return max(.05,min(5,factor))
+def _behavior_filter(Cat_class,possible_events,cat,random_cat,other_clan,freshkill_active,freshkill_trigger_factor,sub_types=None):
+  eligible=_original_behavior_filter(Cat_class,possible_events,cat,random_cat,other_clan,freshkill_active,freshkill_trigger_factor,sub_types)
+  if not random_cat or not _survival_active(random_cat) or not _survival_active(cat):return eligible
+  weighted=[]
+  for event in eligible:
+    spec=_behavior_kind(event)
+    if not spec:
+      weighted.append(event)
+      continue
+    kind,actor_code,_=spec
+    actor,target=(random_cat,cat) if actor_code=="r_c" else (cat,random_cat)
+    factor=_behavior_weight(kind,actor,target)
+    whole=int(factor)
+    weighted.extend([event]*whole)
+    if random.random()<factor-whole:weighted.append(event)
+  return weighted
+_BehaviorGenerate.filter_possible_short_events=staticmethod(_behavior_filter)
+def _behavior_handle(self,*args,**kwargs):
+  # Snapshot only existing directed relationships of the two supplied cats.
+  main=args[1] if len(args)>1 else kwargs.get("main_cat")
+  other=args[2] if len(args)>2 else kwargs.get("random_cat")
+  before=_event_rel_snapshot([main,other])
+  old_events={id(e) for e in game.cur_events_list}
+  result=_original_behavior_handle(self,*args,**kwargs)
+  event=getattr(self,"chosen_event",None)
+  if event is None or not main or not other:return result
+  spec=_behavior_kind(event)
+  if not spec:return result
+  created=[e for e in game.cur_events_list if id(e) not in old_events and main.ID in (e.cats_involved or []) and other.ID in (e.cats_involved or [])]
+  if not created:return result
+  kind,actor_code,_=spec
+  actor,target=(other,main) if actor_code=="r_c" else (main,other)
+  if not _survival_active(actor) or actor.ID not in game.clan.clan_cats:return result
+  event_out=created[-1]
+  rep=_survival_rep_record(actor)
+  old_rep=dict(rep)
+  if kind in ("hostile","reckless encouragement"):
+    _survival_rep_add(actor,"conflict",2 if kind=="reckless encouragement" else 1)
+    if actor.status in ("leader","deputy"):_survival_rep_add(actor,"harsh")
+    if _survival_active(target):
+      _dev_emotion(_development_record(target),stress=5,happiness=-4)
+      # Native events often already change the injured cat's relationship.
+      # Only supply missing effects; never double an existing native change.
+      current=target.relationships.get(actor.ID)
+      prior=before.get((target.ID,actor.ID))
+      changes={}
+      for stat,delta in (("dislike",5),("trust",-5),("comfortable",-3)):
+        if prior is not None and current is not None and getattr(current,stat)==prior[_EVENT_STATS.index(stat)]:
+          changes[stat]=delta
+      if changes:_survival_change_relation(target,actor,changes)
+      _dev_memory(target,f"{actor.name} encouraged a fight that left them injured." if kind=="reckless encouragement" else f"Had a serious conflict with {actor.name}.","negative")
+      # Close friends and family of the injured cat may lose trust in the
+      # instigator, but limit the ripple to two directly connected cats.
+      if kind=="reckless encouragement":
+        witnesses=[]
+        for c in Cat.all_cats.values():
+          if c.ID in (actor.ID,target.ID) or not _survival_active(c) or c.ID not in game.clan.clan_cats:continue
+          rel=c.relationships.get(target.ID)
+          if rel and rel.platonic_like>=70 and rel.trust>=50:witnesses.append(c)
+        for c in sorted(witnesses,key=lambda c:c.relationships[target.ID].platonic_like,reverse=True)[:2]:
+          changes=_survival_change_relation(c,actor,{"trust":-2,"dislike":2})
+          if changes:game.cur_events_list.append(Single_Event(f"{c.name} is upset by {actor.name}'s role in {target.name}'s injury. ("+", ".join(changes)+")","relation",[c.ID,actor.ID,target.ID]))
+  else:
+    _survival_rep_add(actor,"protective" if kind=="protective" else "helpful")
+    if _survival_active(target):
+      _dev_emotion(_development_record(target),happiness=3,stress=-3)
+      current=target.relationships.get(actor.ID)
+      prior=before.get((target.ID,actor.ID))
+      changes={}
+      for stat,delta in (("trust",3),("comfortable",2)):
+        if prior is not None and current is not None and getattr(current,stat)==prior[_EVENT_STATS.index(stat)]:changes[stat]=delta
+      if changes:_survival_change_relation(target,actor,changes)
+  after=_event_rel_snapshot([main,other])
+  effects=[]
+  for (aid,bid),values in after.items():
+    if (aid,bid) not in before:continue
+    diffs=[f"{new-old:+g} {_EVENT_LABELS.get(k,k)}" for k,old,new in zip(_EVENT_STATS,before[(aid,bid)],values) if new!=old]
+    if diffs:effects.append(f"{Cat.all_cats[aid].name} → {Cat.all_cats[bid].name}: "+", ".join(diffs))
+  rep_changes=[f"+{v-old_rep.get(k,0)} {k}" for k,v in rep.items() if v>old_rep.get(k,0)]
+  if rep_changes:effects.append(f"{actor.name} reputation: "+", ".join(rep_changes))
+  if effects:event_out.text=event_out.text.rstrip()+" ("+"; ".join(effects)+")"
+  return result
+_BehaviorHandle.handle_event=_behavior_handle
+
 def _survival_ambition_events():
   living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons >= 6]
   random.shuffle(living)
