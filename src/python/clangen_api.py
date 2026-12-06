@@ -534,6 +534,76 @@ def _medical_birth(cat,clan):
 Pregnancy_Events.handle_one_moon_pregnant=staticmethod(_medical_midpregnancy)
 Pregnancy_Events.handle_two_moon_pregnant=staticmethod(_medical_birth)
 
+# Meaningful kit prefixes are chosen only at birth/adoption, never retroactively.
+# Keep the original naming system for most kits and preserve each origin in saves.
+_original_named_kits=Pregnancy_Events.get_kits
+_NAME_HOPES=(
+  ("Oak","grow strong and steady"),("Dawn","bring hope and new beginnings"),
+  ("Willow","remain gentle and resilient"),("Storm","face hardship with courage"),
+  ("Flame","carry a brave and determined spirit"),("River","adapt to whatever life brings"),
+  ("Sage","grow wise and thoughtful"),("Finch","find joy and freedom"),
+  ("Holly","stand firm in difficult times"),("Lark","live a joyful life"),
+  ("Snow","find peace and clarity"),("Briar","learn to protect those they love"),
+  ("Fern","flourish even in difficult surroundings"),("Sun","bring warmth to others"),
+  ("Cloud","live freely and peacefully"),("Rose","grow kind without losing their strength"),
+  ("Stone","be dependable in times of trouble"),("Hope","find a brighter future"))
+_NAME_TRAITS={
+  "protective":("Oak","Briar","Stone"),"bold":("Storm","Flame"),"loyal":("Oak","Stone","Holly"),
+  "loving":("Rose","Sun","Willow"),"gentle":("Willow","Fern","Rose"),
+  "compassionate":("Sun","Willow","Rose"),"calm":("River","Snow","Cloud"),
+  "patient":("Sage","River","Oak"),"ambitious":("Flame","Dawn","Storm"),
+  "playful":("Finch","Lark","Sun"),"responsible":("Stone","Sage","Oak")
+}
+def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=None):
+  clan=clan or game.clan
+  kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
+  if clan is None:return kits
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  records=clangensim_data.setdefault("name_origins_v1",{})
+  valid=set(Name.names_dict["normal_prefixes"])
+  for kit in kits:
+    if random.random()>=.35:continue
+    parents=[Cat.all_cats.get(cid) for cid in set(p for p in (kit.parent1,kit.parent2,*kit.adoptive_parents) if p)]
+    parents=[p for p in parents if _survival_active(p) and p.ID in admitted]
+    if not parents:continue
+    parent=random.choice(parents)
+    # Avoid duplicate names in the litter or shared prefixes with living members.
+    used={c.name.prefix for c in Cat.all_cats.values() if c.ID!=kit.ID and not c.dead and (c.ID in clan.clan_cats or c in kits)}
+    memorial=[]
+    for tid,rel in parent.relationships.items():
+      target=Cat.all_cats.get(tid)
+      if target is None or target.ID not in admitted or not (target.dead or target.outside) or target.exiled:continue
+      if target.name.prefix in used or target.name.prefix not in valid:continue
+      if rel.dislike>=40 or max(rel.platonic_like,rel.romantic_love)<65:continue
+      memorial.append((target,max(rel.platonic_like,rel.romantic_love)+rel.trust*.4))
+    # Direct family, former mentors and close friends may inspire a remembrance name.
+    if memorial and random.random()<.60:
+      target=random.choices([x[0] for x in memorial],weights=[x[1] for x in memorial])[0]
+      prefix=target.name.prefix
+      kind="remembrance"
+      if target.ID in parent.get_parents():relation="parent"
+      elif target.ID in parent.get_children():relation="kit"
+      elif target.ID in parent.mate:relation="mate"
+      elif target.ID==parent.mentor or parent.ID in target.former_apprentices:relation="mentor"
+      elif parent.is_sibling(target):relation="sibling"
+      else:relation="dear friend"
+      description=f"{parent.name} chose the name {prefix} in memory of {target.name}, their {'late' if target.dead else 'absent'} {relation}."
+      source=target.ID
+    else:
+      hopes=[(p,h) for p,h in _NAME_HOPES if p in valid and p not in used]
+      if not hopes:continue
+      preferred=_NAME_TRAITS.get(_survival_trait_label(parent),())
+      prefix,hope=random.choices(hopes,weights=[4 if p in preferred else 1 for p,h in hopes])[0]
+      kind="hope"
+      description=f"{parent.name} chose the name {prefix}, hoping their kit would {hope}."
+      source=None
+    kit.name.prefix=prefix
+    records[kit.ID]={"kind":kind,"prefix":prefix,"text":description,"parentID":parent.ID,"sourceID":source,"moon":clan.age}
+    game.cur_events_list.append(Single_Event(f"{kit.name}: {description}","misc",[kit.ID,parent.ID]))
+  return kits
+Pregnancy_Events.get_kits=staticmethod(_named_kits)
+
+
 
 
 # Independent learned skills and stable, partly inherited aptitudes.
@@ -906,6 +976,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'description': description,
     'age': cat.age,
     'moons': cat.moons,
+    'nameOrigin': clangensim_data.get('name_origins_v1',{}).get(cat.ID) if not preview and depth>0 else None,
     'ambition': (_survival_goal(cat) or None) if not preview else None,
     'ambitionProgress': _survival_goal_progress(cat) if not preview else '',
     'reputationLabels': _survival_reputation_labels(cat) if depth > 0 and not preview else [],

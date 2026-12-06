@@ -165,6 +165,7 @@ function CatProfilePage() {
           {cat.specializedSkills.map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.level>=80 ? " — specialist" : s.specialty ? " — training focus" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
         </div>
       </details></div>}
+          {cat.nameOrigin && <div><details key={catID+"-name-origin"}><summary>Name meaning</summary><div className="details-content"><p>{cat.nameOrigin.text}</p><p>Named at Moon {cat.nameOrigin.moon} · {cat.nameOrigin.kind==="remembrance"?"Remembrance":"Parental hope"}</p>{cat.name.prefix!==cat.nameOrigin.prefix&&<p>Original prefix: {cat.nameOrigin.prefix}</p>}<p><Link to={`/cats/${cat.nameOrigin.parentID}`}>Parent who chose the name</Link></p>{cat.nameOrigin.sourceID&&<p><Link to={`/cats/${cat.nameOrigin.sourceID}`}>Namesake</Link></p>}</div></details></div>}
           {cat.development && <div><details key={catID+"-development"}>
             <summary>Life &amp; personality</summary>
             <div className="details-content">
