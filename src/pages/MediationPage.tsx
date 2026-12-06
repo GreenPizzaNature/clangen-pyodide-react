@@ -138,15 +138,9 @@ function MediationPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <p>
-        Cats with the “mediator” or "mediator apprentice" role without major
-        injuries or illnesses can mediate once every moon. Mediator cats cannot
-        patrol. Roles can be set on a cat's edit page.
-      </p>
-
-      <p>Any particular pair of cats can only be mediated once per moon.</p>
+      <h2>Mediation</h2><details className="manage-section"><summary>How mediation works</summary><p>Healthy mediators and mediator apprentices can mediate once per moon instead of patrolling. Each pair can be mediated once per moon.</p></details>
       {possibleMediators.length===0&&<p>No mediator is available this moon. You can still inspect conflicts.</p>}
-      <section style={{margin:"12px 0",padding:12,border:"1px solid currentColor",borderRadius:8}}>
+      <details className="manage-section" open><summary>Find conflicts ({conflicts.filter(c=>!c.done).length} unresolved)</summary>
         <h2>Conflicts needing mediation</h2>
         <p>Ranks existing relationships by dislike, jealousy, distrust and discomfort. Both directions are shown separately.</p>
         {conflictError&&<p role="alert">{conflictError} <button onClick={reset}>Retry</button></p>}
@@ -178,14 +172,14 @@ function MediationPage() {
               <b><Link to={`/cats/${f.a}`}>{names.get(f.a)}</Link> &amp; <Link to={`/cats/${f.b}`}>{names.get(f.b)}</Link></b>
               <div>{f.score>=65?"Severe":f.score>=40?"High":f.score>=20?"Moderate":"Mild"} priority · {f.score}/100{f.done?" · Already mediated":""}</div>
               {([[f.a,f.b,f.ab],[f.b,f.a,f.ba]] as [string,string,MediationConflict["ab"]][]).map(([a,b,s])=><div key={a} style={{marginTop:6}}><small>{names.get(a)} → {names.get(b)}: {s?`Dislike ${s.dislike}/100 · Jealousy ${s.jealousy}/100 · Trust ${s.trust}/100 · Comfort ${s.comfort}/100`:"No recorded relationship"}</small>{s&&<progress aria-label="Dislike" value={s.dislike} max={100} style={{width:"100%"}}/>}</div>)}
-              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);}}>Select pair for mediation</button>
+              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);requestAnimationFrame(()=>document.getElementById("mediation-form")?.scrollIntoView({behavior:"smooth",block:"start"}));}}>Select pair for mediation</button>
             </div>)}
             {rows.length>limit&&<button onClick={()=>setLimit(x=>x+15)}>Show more conflicts</button>}
           </>;
         })()}
-      </section>
+      </details>
 
-      <fieldset>
+      <fieldset id="mediation-form">
         <legend>Mediator</legend>
         <div>
           <Select

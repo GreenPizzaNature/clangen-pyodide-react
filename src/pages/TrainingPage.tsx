@@ -19,13 +19,14 @@ export default function TrainingPage(){
  const waiting=rows.filter(c=>c.passed);
  const available=rows.filter(c=>!c.trainingReason);
  return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/training",label:"Training"}]}>
- <h2>Training</h2><p>One lesson or patrol per cat each moon. Graduation requires a formal assessment and a minimum age of 10 moons. Most apprentices should be ready around 12–14 moons; supported reviews start at 18 moons.</p>
+ <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Graduation requires a formal assessment and a minimum age of 10 moons. Most apprentices should be ready around 12–14 moons; supported reviews start at 18 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
- <p>{rows.length} apprentices · {ready.length} eligible for assessment · {waiting.length} awaiting ceremony</p>
+ <div className="manage-summary"><div>Apprentices<strong>{rows.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
  <button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all available apprentices ({available.length})</button>
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
- {roles.map(([role,label])=>{const group=rows.filter(c=>c.role===role);return <details key={role} open><summary>{label} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:8,padding:10,margin:"10px 0"}}>
+ <details className="manage-section" open><summary>Promotion assessments ({ready.length})</summary>{ready.map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><b>{c.name}</b> · {c.age} moons {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>
+ {roles.map(([role,label])=>{const group=rows.filter(c=>c.role===role);return <details className="manage-section" key={role}><summary>{label} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:8,padding:10,margin:"10px 0"}}>
  <h3 style={{margin:0}}><Link to={`/cats/${c.id}`}>{c.name}</Link></h3>
  <p>{c.age} moons · Mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:"Unassigned"}</p>
  <p>Experience: {c.experience} {c.experienceReady?"(met)":"(needs practice)"}</p>
@@ -35,9 +36,8 @@ export default function TrainingPage(){
  {c.trainingReason&&<p><small>{c.trainingReason}</small></p>}
  <p><b>{c.passed?"Awaiting ceremony":c.review?"Extended apprenticeship review":c.assessmentReason||"Eligible for promotion assessment"}</b></p>
  </div>)}</details>;})}
- <details open><summary>Promotion assessments ({ready.length})</summary>{ready.map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><b>{c.name}</b> · {c.age} moons {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>
- <details><summary>Awaiting graduation ({waiting.length})</summary>{waiting.map(c=><p key={c.id}>{c.name} · passed assessment; ceremony may occur next moon.</p>)}</details>
- <details><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><p key={i}>Moon {h.moon} · <Link to={`/cats/${h.catID}`}>{h.catName}</Link> ({h.age} moons): {h.result} · Assessor: {h.assessor}</p>)}</details>
+ <details className="manage-section"><summary>Awaiting graduation ({waiting.length})</summary>{waiting.map(c=><p key={c.id}>{c.name} · passed assessment; ceremony may occur next moon.</p>)}</details>
+ <details className="manage-section"><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><p key={i}>Moon {h.moon} · <Link to={`/cats/${h.catID}`}>{h.catName}</Link> ({h.age} moons): {h.result} · Assessor: {h.assessor}</p>)}</details>
  </>}
  </BasePage>;
 }

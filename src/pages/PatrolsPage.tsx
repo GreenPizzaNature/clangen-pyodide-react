@@ -156,16 +156,11 @@ function PatrolsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <p>
-        If a medicine cat or medicine cat apprentice is added to the patrol, the
-        selected patrol type will be ignored, and the patrol will automatically
-        become a herb gathering patrol.
-      </p>
-
-      <p>If you edit a cat that is currently on patrol, the patrol will end.</p>
-
-      <p><Link to="/skills">View Clan skill rankings</Link></p>
-      <p><Link to="/training">Focused apprentice training & assessments</Link></p>
+      <h2>Patrols</h2>
+      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>Required food<strong>{clanInfo.requiredFreshkill}</strong></div></div>}
+      {screenState==="start" && <>
+      <details className="manage-section"><summary>Patrol information</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">Skill rankings</Link> · <Link to="/training">Apprentice training</Link></p></details>
+      <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({possibleCats.filter(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID)).length})</summary>
       <fieldset disabled={disabled}>
         <legend>Mentor & apprentice pairs</legend>
         {possibleCats.filter(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID)).map(c=>{
@@ -178,8 +173,8 @@ function PatrolsPage() {
           </div>;
         })}
         {!possibleCats.some(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID))&&<p>No available pairs. See Training for unavailable apprentices.</p>}
-      </fieldset>
-      <fieldset disabled={disabled}>
+      </fieldset></details>
+      <details className="manage-section" open><summary>Choose cats ({selectedCats.length}/6)</summary><fieldset disabled={disabled}>
         <legend>Cats</legend>
         <CatSearch
           catsToSearch={possibleCats}
@@ -188,7 +183,7 @@ function PatrolsPage() {
           selectedCats={selectedCats}
           setSelectedCats={setSelectedCats}
         />
-      </fieldset>
+      </fieldset></details>
 
       <fieldset>
         <legend>Patrol Group</legend>
@@ -252,12 +247,8 @@ function PatrolsPage() {
         </div>
       </fieldset>
 
-      {clanInfo && clanInfo.gameMode !== "classic" && (
-        <>
-          <div>Current Food: {clanInfo.freshkill}</div>
-          <div>Required Food: {clanInfo.requiredFreshkill}</div>
-        </>
-      )}
+      </>}
+      {screenState!=="start"&&<p><b>Patrol group:</b> {possibleCats.filter(c=>selectedCats.includes(c.ID)).map(c=>c.name.display).join(", ")}</p>}
 
       {patrolArtUrl && (
         <img

@@ -34,6 +34,9 @@ function CatsPage() {
 
   const [cats, setCats] = useState<Cat[]>([]);
   const [busy, setBusy] = useState(false);
+  const [nameSearch,setNameSearch]=useState("");
+  const [roleFilter,setRoleFilter]=useState("all");
+  const [sort,setSort]=useState("default");
   const [error, setError] = useState("");
   const pendingCount = cats.filter(c => c.pendingRecruit && !c.dead).length;
   async function decide(id: string, accept: boolean) {
@@ -76,12 +79,14 @@ function CatsPage() {
 
   function setScreenState(state: ScreenState) {
     _setScreenState(state);
+    setRoleFilter("all");setNameSearch("");
     setSearchParams({ category: state });
   }
 
   return (
     <BasePage crumbs={crumbs}>
-      <p><Link to="/skills">Compare Clan skills and natural talents</Link></p>
+      <h2>Cats</h2>
+      <p><Link to="/skills">Compare Clan skills and natural talents</Link> · <Link to="/allegiances">Allegiances</Link></p>
       <div className="cats-list__nav">
         <div className="button-row" style={{ marginLeft: "0.25em" }}>
           {showLiving && (
@@ -178,9 +183,10 @@ function CatsPage() {
 
       {error && <p role="alert">{error}</p>}
       {screenState === "pending_recruits" && <p>These visitors are awaiting your approval. They are not active Clan members until accepted. {pendingCount === 0 && "No pending recruits."}</p>}
+      <div className="manage-filters"><label>Find cat<input type="text" value={nameSearch} onChange={e=>setNameSearch(e.target.value)} placeholder="Name"/></label><label>Role<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">All roles</option>{Array.from(new Set(cats.map(c=>c.status))).sort().map(role=><option key={role} value={role}>{role}</option>)}</select></label><label>Sort<select value={sort} onChange={e=>setSort(e.target.value)}><option value="default">Clan order</option><option value="name">Name A–Z</option><option value="young">Youngest first</option><option value="old">Oldest first</option></select></label></div>
       <div className="cats-list__container">
         <div className="cats-list">
-          {cats.map((cat, _) => {
+          {[...cats].filter(c=>c.name.display.toLowerCase().includes(nameSearch.trim().toLowerCase())&&(roleFilter==="all"||c.status===roleFilter)).sort((a,b)=>sort==="name"?a.name.display.localeCompare(b.name.display):sort==="young"?a.moons-b.moons:sort==="old"?b.moons-a.moons:0).map((cat) => {
             if (screenState === "pending_recruits") {
               if (!cat.pendingRecruit || cat.dead) return null;
               return <div key={cat.ID} className="cat"><Link to={`/cats/${cat.ID}`}><CatDisplay cat={cat} w="75px" h="75px" /><div>{cat.name.display}</div></Link><div>{cat.moons} moons · {cat.trait}</div><div style={{display:"flex",flexWrap:"wrap",gap:".3em"}}><button disabled={busy} onClick={() => decide(cat.ID, true)}>Accept</button><button disabled={busy} onClick={() => decide(cat.ID, false)}>Decline</button></div></div>;
