@@ -33,7 +33,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
     }
   }, [])
   if(compact) return <div className="cat-identity">
-      <strong className="cat-identity__rank">{cat.status}</strong>
+      <strong className="cat-identity__rank">{cat.queenDuty ? "queen" : cat.status}</strong>
       <div>{cat.moons} <Pluralize num={cat.moons}>moon</Pluralize> · {cat.age}</div>
       <div>{cat.gender} · {cat.trait}</div>
       {cat.lives != null && <div><b>{cat.lives}</b> remaining {cat.lives===1?"life":"lives"}</div>}
@@ -50,7 +50,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
         <li>
           {cat.moons.toString()} <Pluralize num={cat.moons}>moon</Pluralize>
         </li>
-        <li>{cat.status} </li>
+        <li>{cat.queenDuty ? "queen" : cat.status} </li>
         {cat.fertility && <li>fertility: {cat.fertility} ({cat.fertilityMultiplier}×)</li>}
         {cat.lives !== undefined && <li>remaining lives: {cat.lives}</li>}
         <li>backstory: {cat.backstory}</li>

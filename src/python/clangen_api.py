@@ -772,7 +772,7 @@ def _special_skill_tick():
     rec=_special_skill_record(cat)
     if cat.moons<6 or cat.not_working(): continue
     focus=_special_skill_focus(cat,rec)
-    roles=_SKILL_ROLE.get(cat.status,())
+    roles=("kit care",) if _queen_duty(cat) else _SKILL_ROLE.get(cat.status,())
     mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
     for skill in roles:
       if cat.status in _DEV_ASSESSMENTS and skill in _DEV_ASSESSMENTS[cat.status]:
@@ -781,7 +781,7 @@ def _special_skill_tick():
       else:
         base=1.8 if skill==focus else .85
       _special_skill_gain(cat,skill,base,mentor)
-    if cat.apprentice:
+    if cat.apprentice and not _queen_duty(cat):
       _special_skill_gain(cat,"teaching",1.5)
     if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
       _special_skill_gain(cat,"kit care",1.5)
@@ -1107,6 +1107,23 @@ def _clan_generation(cat, visiting=None):
   records[cat.ID]=value
   return value
 
+# Nursery duty is derived from the save rather than changing native ranks.
+# Native ClanGen does not support queen as a permanent status.
+def _queen_duty(cat):
+  if game.clan is None or not _survival_active(cat) or cat.ID not in game.clan.clan_cats or cat.status != "warrior":
+    return False
+  if cat.ID in game.clan.pregnancy_data:
+    return True
+  for kit in Cat.all_cats.values():
+    if not _survival_active(kit) or kit.ID not in game.clan.clan_cats or kit.status not in ("newborn", "kitten"):
+      continue
+    # Biological mothers and adoptive caregivers take nursery duty.
+    if cat.ID in (kit.parent1, kit.parent2) and cat.gender == "female":
+      return True
+    if cat.ID in kit.adoptive_parents:
+      return True
+  return False
+
 def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
     return None
@@ -1175,6 +1192,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'sex': cat.gender,
     'pronouns': pronouns,
     'status': cat.status,
+    'queenDuty': not preview and _queen_duty(cat),
     'outside': cat.outside,
     'prisonerClan': clangensim_data.get('war_prisoners', {}).get(cat.ID, {}).get('clan') if not preview else None,
     'pendingRecruit': not preview and cat.ID in clangensim_data.get('pending_recruits', {}) and not cat.dead and not cat.exiled,
@@ -1241,7 +1259,7 @@ def _org_members():
 def _org_living(c):
   return _survival_active(c) and c.ID in game.clan.clan_cats
 def _org_ref(c):
-  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":c.status,"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
+  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":"queen" if _queen_duty(c) else c.status,"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
 def _org_snapshot():
   state=_org_state()
   cats=_org_members()
@@ -1318,7 +1336,7 @@ def get_organization():
   patients=[dict(_org_ref(c),canWork=not c.not_working(),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -1653,6 +1671,7 @@ def _training_available(cat):
   mentor=_training_mentor(cat)
   if not _training_member(cat):return "Not a living Clan member"
   if not mentor:return "No eligible assigned mentor"
+  if _queen_duty(mentor):return "Mentor is on nursery duty"
   if cat.not_working() or mentor.not_working():return "Apprentice or mentor is unwell"
   if "mentor restriction" in _justice_restrictions(mentor):return "Mentor temporarily restricted"
   if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their patrol allowance"
@@ -1775,7 +1794,7 @@ def get_training():
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
 def _is_patrollable(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and the_cat.status not in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and not _queen_duty(the_cat) and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
       ] and not the_cat.outside and not the_cat.not_working()
 
@@ -1799,7 +1818,7 @@ def _patrol_mentor_score(cat, apprentice):
 def _patrol_substitute(apprentice,excluded=()):
   if apprentice.status not in ("apprentice","medicine cat apprentice"):return None
   mentor=_training_mentor(apprentice)
-  if mentor is None or (not mentor.not_working() and "mentor restriction" not in _justice_restrictions(mentor)):return None
+  if mentor is None or (not mentor.not_working() and not _queen_duty(mentor) and "mentor restriction" not in _justice_restrictions(mentor)):return None
   candidates=[c for c in Cat.all_cats.values()
     if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
     and _is_patrollable(c) and not c.apprentice and "mentor restriction" not in _justice_restrictions(c)
@@ -1812,7 +1831,7 @@ def get_patrollable_cats():
     if _is_patrollable(the_cat):
       data=cat_to_dict(the_cat)
       mentor=_training_mentor(the_cat)
-      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (mentor.not_working() or "mentor restriction" in _justice_restrictions(mentor)):
+      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (mentor.not_working() or _queen_duty(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
         data["mentorUnwell"]=True
         candidates=[]
         excluded=set()
@@ -4135,7 +4154,7 @@ def start_patrol(patrol_members, patrol_type):
   for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
     if cat.status not in ("apprentice","medicine cat apprentice"):continue
     mentor=_training_mentor(cat)
-    if mentor and (mentor.not_working() or "mentor restriction" in _justice_restrictions(mentor)):
+    if mentor and (mentor.not_working() or _queen_duty(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
       outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
       substitute=_patrol_substitute(cat,outside_selection|reserved)
       if substitute:

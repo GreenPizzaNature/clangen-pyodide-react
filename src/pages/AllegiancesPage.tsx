@@ -24,7 +24,7 @@ function AllegiancesPage() {
   const cats = _cats.filter((c) => !c.outside && !c.dead);
   const leader = cats.filter((c) => c.status === "leader");
   const deputy = cats.filter((c) => c.status === "deputy");
-  const warriors = cats.filter((c) => c.status === "warrior");
+  const warriors = cats.filter((c) => c.status === "warrior" && !c.queenDuty);
   const medCats = cats.filter((c) => c.status === "medicine cat");
   const mediators = cats.filter((c) => c.status === "mediator");
   const kits = cats.filter(
@@ -32,7 +32,7 @@ function AllegiancesPage() {
   );
   const elders = cats.filter((c) => c.status === "elder");
 
-  // TODO: queens
+  const queens = cats.filter(c => c.queenDuty);
 
   const query = useClanInfo();
   const clanInfo = query.data;
@@ -214,6 +214,15 @@ function AllegiancesPage() {
                       {c.description}
                     </div>
                   ))}
+                </div>
+              </>
+            )}
+
+            {queens.length > 0 && (
+              <>
+                <div className="allegiances__rank">{queens.length === 1 ? "Queen" : "Queens"}</div>
+                <div className="allegiances__cats">
+                  {queens.map(c => <div key={c.ID} className="allegiances__entry"><span className="allegiances__name">{c.name.display} — </span>{c.description}</div>)}
                 </div>
               </>
             )}
