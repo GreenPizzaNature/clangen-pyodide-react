@@ -10,7 +10,7 @@ const groups=[
   {label:"Medicine cats",skills:["herbs","healing"]},
   {label:"Leaders & deputies",skills:["leadership","teaching"]},
   {label:"Mediators",skills:["diplomacy"]},
-  {label:"Nursery & elders",skills:["kit care","teaching"]},
+  {label:"Nursery & elders",skills:["parenting","teaching"]},
 ];
 const roles=["all","leader","deputy","warrior","apprentice","medicine cat","medicine cat apprentice","mediator","mediator apprentice","elder","kitten","newborn"];
 const specialistLevel=80;

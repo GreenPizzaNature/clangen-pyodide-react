@@ -620,7 +620,7 @@ def _special_skill_tick():
 def _special_skill_display(cat):
   rec=_special_skill_record(cat)
   _special_skill_focus(cat,rec)
-  return [{"name":s,"level":round(rec["points"][s],1),"aptitude":_SKILL_APTITUDES[rec["aptitude"][s]][0],"multiplier":_SKILL_APTITUDES[rec["aptitude"][s]][1],"specialty":s==rec["focus"]} for s in _SKILL_NAMES]
+  return [{"name":"parenting" if s=="kit care" else s,"level":round(rec["points"][s],1),"aptitude":_SKILL_APTITUDES[rec["aptitude"][s]][0],"multiplier":_SKILL_APTITUDES[rec["aptitude"][s]][1],"specialty":s==rec["focus"]} for s in _SKILL_NAMES]
 
 _SPECIAL_PATROL_SKILLS={"hunting":("hunting","stealth","tracking"),"border":("combat","tracking","endurance"),"training":("combat","agility","endurance"),"med":("herbs","healing","tracking")}
 _original_special_patrol_success=Patrol.calculate_success
@@ -819,7 +819,7 @@ def _development_skill_factor(cat,skill):
 
 def _development_display(cat):
   rec=_development_record(cat)
-  return dict(rec,assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
+  return dict(rec, enjoys="parenting" if rec["enjoys"]=="kit care" else rec["enjoys"], dislikes="parenting" if rec["dislikes"]=="kit care" else rec["dislikes"], career="parenting" if rec["career"]=="kit care" else rec["career"], assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
 
 
 def cat_to_dict(cat, depth=1, preview=False):
