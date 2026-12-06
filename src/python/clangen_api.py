@@ -972,6 +972,131 @@ def _grief_get_ill(self,name,event_triggered=False,lethal=True,severity="default
     condition["severity"]="severe" if severe else "minor"
   return result
 Cat.get_ill=_grief_get_ill
+
+# Respiratory infections start at entry stage except during native progression.
+_COUGH_STAGES=("running nose","kittencough","whitecough","greencough","yellowcough","redcough")
+_COUGH_NEXT={"running nose":"whitecough","kittencough":"whitecough","whitecough":"greencough","greencough":"yellowcough","yellowcough":"redcough"}
+_COUGH_RATE={"running nose":.10,"kittencough":.16,"whitecough":.18,"greencough":.24,"yellowcough":.25,"redcough":.28}
+_COUGH_ADVANCE={"running nose":12,"kittencough":10,"whitecough":14,"greencough":20,"yellowcough":25}
+_COUGH_PROGRESS=set()
+for _name in _COUGH_STAGES:
+  for _registry in (_medical_cats.ILLNESSES,_MedicalEvents.ILLNESSES):
+    _d=_registry[_name]
+    _d["infectiousness"]=round(1/_COUGH_RATE[_name])
+    if _name=="yellowcough":_d["severity"]="severe"
+    if _name=="redcough":_d["duration"]=5;_d["medicine_duration"]=4
+    if _name in _COUGH_NEXT:_d["risks"]=[{"name":_COUGH_NEXT[_name],"chance":_COUGH_ADVANCE[_name]}]
+for _season in _MedicalEvents.ILLNESSES_SEASON_LIST.values():
+  for _name in ("whitecough","greencough","yellowcough","redcough"):
+    if _name in _season:_season["running nose"]=_season.get("running nose",0)+_season.pop(_name)
+
+def _cough_stage(c):
+  return next((n for n in reversed(_COUGH_STAGES) if n in c.illnesses),None)
+def _cough_entry(c):
+  return "kittencough" if c.status=="kitten" else "running nose"
+def _cough_state():
+  return clangensim_data.setdefault("respiratory_v1",{"isolated":[],"immunity":{},"lastMoon":-1})
+def _cough_isolated(c):
+  return c.ID in clangensim_data.get("respiratory_v1",{}).get("isolated",[]) and bool(_cough_stage(c))
+def _cough_immune(c):
+  return clangensim_data.get("respiratory_v1",{}).get("immunity",{}).get(c.ID,-1)>game.clan.age
+def _cough_get_ill(c,name,event_triggered=False,lethal=True,severity="default"):
+  if name in _COUGH_STAGES and game.clan is not None and game.clan.game_mode!="classic":
+    if c.ID not in _COUGH_PROGRESS:
+      if _cough_stage(c) or _cough_immune(c):return
+      name=_cough_entry(c)
+    severity="default"
+  return _grief_get_ill(c,name,event_triggered,lethal,severity)
+Cat.get_ill=_cough_get_ill
+_original_cough_risks=_MedicalEvents.give_risks
+def _cough_risks(cat,event_list,condition,progression,conditions,dictionary):
+  advancing=condition in _COUGH_NEXT and dictionary is cat.illnesses
+  if advancing:_COUGH_PROGRESS.add(cat.ID)
+  try:return _original_cough_risks(cat,event_list,condition,progression,conditions,dictionary)
+  finally:
+    if advancing:_COUGH_PROGRESS.discard(cat.ID)
+_MedicalEvents.give_risks=staticmethod(_cough_risks)
+
+# Disable duplicate native respiratory transmission, preserve other infections.
+_original_cough_contact=Cat.contact_with_ill_cat
+def _cough_contact(cat,other):
+  if other is None or game.clan is None or game.clan.game_mode=="classic":return _original_cough_contact(cat,other)
+  saved={n:d["infectiousness"] for n,d in other.illnesses.items() if n in _COUGH_STAGES}
+  try:
+    for n in saved:other.illnesses[n]["infectiousness"]=0
+    return _original_cough_contact(cat,other)
+  finally:
+    for n,value in saved.items():
+      if n in other.illnesses:other.illnesses[n]["infectiousness"]=value
+Cat.contact_with_ill_cat=_cough_contact
+_original_cough_outbreak=type(events_class).handle_outbreaks
+def _cough_outbreak(self,cat):
+  if game.clan.game_mode=="classic":return _original_cough_outbreak(self,cat)
+  saved={n:d["infectiousness"] for n,d in cat.illnesses.items() if n in _COUGH_STAGES}
+  try:
+    for n in saved:cat.illnesses[n]["infectiousness"]=0
+    return _original_cough_outbreak(self,cat)
+  finally:
+    for n,value in saved.items():
+      if n in cat.illnesses:cat.illnesses[n]["infectiousness"]=value
+type(events_class).handle_outbreaks=_cough_outbreak
+_original_isolation_work=Cat.not_working
+def _isolation_work(cat):
+  return _original_isolation_work(cat) or _cough_isolated(cat)
+Cat.not_working=_isolation_work
+def set_quarantine(cid,enabled):
+  cat=Cat.all_cats.get(cid)
+  if game.clan.game_mode=="classic" or not _training_member(cat) or not _cough_stage(cat):raise ValueError("Only living respiratory patients can be isolated in expanded modes")
+  ids=_cough_state()["isolated"]
+  if enabled and cid not in ids:ids.append(cid);_end_patrol_containing(cid)
+  elif not enabled and cid in ids:ids.remove(cid)
+def _cough_prepare():
+  if game.clan.game_mode=="classic":return {}
+  before={}
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    stage=_cough_stage(c)
+    if not stage:continue
+    before[c.ID]=stage
+    d=c.illnesses[stage]
+    d["infectiousness"]=round(1/_COUGH_RATE[stage])
+    if stage=="yellowcough":d["severity"]="severe"
+    if stage=="redcough":d["duration"]=min(d["duration"],5)
+    if stage in _COUGH_NEXT:d["risks"]=[{"name":_COUGH_NEXT[stage],"chance":_COUGH_ADVANCE[stage]}]
+  return before
+def _cough_tick(before):
+  if game.clan.game_mode=="classic":return
+  state=_cough_state();moon=game.clan.age
+  if state["lastMoon"]==moon:return
+  state["lastMoon"]=moon
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  for c in living:
+    if c.ID in before and not _cough_stage(c):
+      state["immunity"][c.ID]=moon+random.randint(3,6)
+      if before[c.ID] in ("greencough","yellowcough","redcough") and random.random()<.08:
+        _medical_add(c,"asthma","develops lasting breathing difficulties after a severe respiratory infection")
+  state["isolated"]=[c.ID for c in living if _cough_isolated(c)]
+  state["immunity"]={cid:end for cid,end in state["immunity"].items() if end>moon}
+  sources=[c for c in living if _cough_stage(c)]
+  for c in living:
+    if _cough_stage(c) or _cough_immune(c):continue
+    exposures=[]
+    for source in sources:
+      risk=_COUGH_RATE[_cough_stage(source)]
+      if _cough_isolated(source):risk*=.12 if c.status in ("medicine cat","medicine cat apprentice") else .025
+      if c.status in ("kitten","newborn") and source.status in ("kitten","newborn"):risk*=1.5
+      if c.moons>=120 or "weakened immune system" in c.permanent_condition:risk*=1.25
+      if game.clan.current_season in ("Leaf-bare","Leaf-fall"):risk*=1.2
+      exposures.append((source,min(.35,risk*min(1,5/max(1,len(living))))))
+    if not exposures:continue
+    survival=1
+    for _,risk in exposures:survival*=1-risk
+    if random.random()>=1-survival:continue
+    source=random.choices([x[0] for x in exposures],weights=[x[1] for x in exposures])[0]
+    stage=_cough_entry(c)
+    c.get_ill(stage,event_triggered=True)
+    if stage in c.illnesses:game.cur_events_list.append(Single_Event(f"{c.name} catches {stage} after contact with {source.name}.","health",[c.ID,source.ID]))
+
 def _balanced_grief(self,body):
   counts={cid:len(entries) for cid,entries in Cat.grief_strings.items()}
   _grief_context.append(self)
@@ -1432,10 +1557,10 @@ def get_organization():
     group=litters.setdefault(key,{"parents":[ref(p) for p in parents if ref(p)],"kits":[],"age":c.moons})
     rec=_development_record(c)
     group["kits"].append(dict(_org_ref(c),emotions=rec["emotions"],adoptive=[ref(p) for p in c.adoptive_parents if ref(p)]))
-  patients=[dict(_org_ref(c),canWork=not c.not_working(),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
+  patients=[dict(_org_ref(c),canWork=not c.not_working(),quarantined=_cough_isolated(c),respiratory=_cough_stage(c),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"respiratoryImmunity":sum(_cough_immune(c) for c in living),"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -4296,7 +4421,9 @@ def moonskip():
   game.config['graduation']['min_graduating_age']=10
   before_mates = _survival_mate_pairs()
   _chronic_prepare()
+  cough_before=_cough_prepare()
   events_class.one_moon()
+  _cough_tick(cough_before)
   _survival_record_native_mates(before_mates)
   arrivals = _review_newcomers()
   if arrivals:

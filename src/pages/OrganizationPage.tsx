@@ -10,6 +10,8 @@ const panel={border:"1px solid currentColor",borderRadius:8,padding:12,margin:"1
 export default function OrganizationPage({view}:{view:View}){
  const [data,setData]=useState<OrganizationData>();
  const [error,setError]=useState("");
+ const [quarantineBusy,setQuarantineBusy]=useState(false);
+ async function quarantine(id:string,enabled:boolean){setQuarantineBusy(true);try{await clangenRunner.setQuarantine(id,enabled);await refresh();}catch(e){setError(String(e));}finally{setQuarantineBusy(false);}}
  const [search,setSearch]=useState("");
  const [filter,setFilter]=useState("all");
  const [limit,setLimit]=useState(12);
@@ -32,6 +34,7 @@ export default function OrganizationPage({view}:{view:View}){
  {data.readiness&&<details className="manage-section"><summary>Family planning ({data.readiness.pairs.filter(p=>!p.reasons.length).length} ready pairs)</summary><p>Readiness indicates known eligibility, not a guaranteed pregnancy. Single parentage: {data.readiness.singleParentage?"enabled":"disabled"} · Affairs: {data.readiness.affairs?"enabled":"disabled"}.</p>{data.readiness.pairs.map(p=><div key={p.a.id+":"+p.b.id} style={panel}><b>{link(p.a)} &amp; {link(p.b)}</b><p>{p.reasons.length?p.reasons.join(" · "):p.adoption?"Eligible for adoption":"Eligible for kits"}</p></div>)}{!data.readiness.pairs.length&&<p>No living mutual mate pairs.</p>}<details><summary>Unpaired adults ({data.readiness.singles.length})</summary>{data.readiness.singles.map(p=><p key={p.cat.id}>{link(p.cat)} — {p.reasons.length?p.reasons.join(" · "):"Single parentage eligible"}</p>)}</details></details>}
  <details className="manage-section" open><summary>Litters ({data.litters.length})</summary>{data.litters.map((l,i)=><div key={i} style={panel}><b>{l.kits.length} kits · {l.age} moons</b><p>Biological parents: {l.parents.length?l.parents.map(p=><span key={p.id}>{link(p)} </span>):"Unknown"}</p><p>Usual apprenticeship age in {Math.max(0,6-l.age)} moons.</p>{l.kits.map(k=><details key={k.id}><summary>{k.name}</summary>{link(k)}{k.adoptive.length>0&&<p>Adoptive parents: {k.adoptive.map(p=><span key={p.id}>{link(p)} </span>)}</p>}{["happiness","confidence","stress","loneliness"].map(e=><div key={e}>{e}: {k.emotions[e]}/100 <progress value={k.emotions[e]} max={100} style={{width:"100%"}}/></div>)}</details>)}</div>)}{!data.litters.length&&<p>No kits in the nursery.</p>}</details></>}
  {view==="medicine"&&<>
+ {!data.classic&&<details className="manage-section" open><summary>Medicine den quarantine ({data.patients.filter(p=>p.quarantined).length} isolated)</summary><p>Isolation greatly reduces respiratory transmission and pauses duties until release or recovery. {data.respiratoryImmunity??0} cats have temporary immunity.</p>{data.patients.filter(p=>p.respiratory).map(p=><p key={p.id}>{link(p)} · {p.respiratory} · {p.quarantined?"Isolated":"In camp"} <button disabled={quarantineBusy} onClick={()=>void quarantine(p.id,!p.quarantined)}>{p.quarantined?"Release":"Quarantine"}</button></p>)}</details>}
  <p>{data.patients.length} cats with recorded conditions · {data.healers.length} medicine cats and apprentices</p>
  {data.classic&&<p>Classic mode uses limited medical mechanics.</p>}
  <details className="manage-section"><summary>Medicine cats ({data.healers.length})</summary>{data.healers.map(c=><p key={c.id}>{link(c)} · {c.role}</p>)}</details>
