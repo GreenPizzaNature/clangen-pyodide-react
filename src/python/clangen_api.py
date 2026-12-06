@@ -2478,7 +2478,13 @@ def _survival_role_events():
 # Personal goals and earned reputations persist in the simulator save.
 _SURVIVAL_GOALS = ("become leader", "become deputy", "raise a large family",
   "master a skill", "train three apprentices", "find true love",
-  "live peacefully", "become respected", "protect the Clan", "no particular ambition")
+  "live peacefully", "become respected", "protect the Clan", "no particular ambition",
+  "become a medicine cat", "become a mediator", "become a warrior",
+  "become a master hunter", "become a master fighter", "become a skilled healer",
+  "become a skilled herbalist", "become an exceptional mentor", "become a skilled mediator",
+  "become a beloved Clanmate", "become dependable", "make three close friends",
+  "see their kits grow up", "meet their grandkits", "live to retirement",
+  "master three skills", "become a master tracker", "become an excellent parent")
 def _survival_goal_record(cat):
   import hashlib
   records = clangensim_data.setdefault("survival_ambitions", {})
@@ -2504,6 +2510,28 @@ def _survival_goal_record(cat):
     pool = [g for g in pool if g != "raise a large family"]
   if cat.no_mates:
     pool = [g for g in pool if g != "find true love"]
+  # Only assign career goals compatible with the current career path.
+  allowed_roles={
+    "become a medicine cat":("medicine cat apprentice","medicine cat"),
+    "become a mediator":("mediator apprentice","mediator"),
+    "become a warrior":("apprentice","warrior","deputy","leader"),
+    "become a master hunter":("apprentice","warrior","deputy","leader"),
+    "become a master fighter":("apprentice","warrior","deputy","leader"),
+    "become a master tracker":("apprentice","warrior","deputy","leader","medicine cat","medicine cat apprentice"),
+    "become a skilled healer":("medicine cat apprentice","medicine cat"),
+    "become a skilled herbalist":("medicine cat apprentice","medicine cat"),
+    "become a skilled mediator":("mediator apprentice","mediator"),
+    "become an exceptional mentor":("apprentice","warrior","deputy","leader","medicine cat","medicine cat apprentice","mediator","mediator apprentice")
+  }
+  pool=[g for g in pool if g not in allowed_roles or cat.status in allowed_roles[g]]
+  if cat.no_kits and not cat.get_children():
+    pool=[g for g in pool if g not in ("see their kits grow up","meet their grandkits","become an excellent parent")]
+  if trait in ("loving","gentle","compassionate","devoted","protective"):
+    pool += [g for g in pool if g in ("become a beloved Clanmate","see their kits grow up","meet their grandkits","become an excellent parent")]*2
+  if trait in ("disciplined","perfectionist","resourceful","determined","ambitious"):
+    pool += [g for g in pool if g in ("master three skills","become a master hunter","become a master fighter","become a skilled healer","become a skilled herbalist","become an exceptional mentor","become a skilled mediator","become a master tracker")]*2
+  if trait in ("calm","patient","compassionate","loyal","faithful"):
+    pool += [g for g in pool if g in ("become dependable","make three close friends","live to retirement","become a mediator")]*2
   key = game.clan.name + ":" + str(cat.ID) + ":ambition-v1"
   i = int(hashlib.sha256(key.encode()).hexdigest()[:8], 16) % len(pool)
   record = {"goal": pool[i], "assigned": game.clan.age, "achieved": False}
@@ -2548,6 +2576,59 @@ def _survival_reputation_labels(cat):
     labels.append("experienced mentor")
   return labels or ["not yet established"]
 
+# All added goals use existing game statistics, not invented accomplishments.
+_EXTRA_GOAL_SKILLS={
+  "become a master hunter":("hunting",85),
+  "become a master fighter":("combat",85),
+  "become a skilled healer":("healing",85),
+  "become a skilled herbalist":("herbs",85),
+  "become an exceptional mentor":("teaching",85),
+  "become a skilled mediator":("diplomacy",85),
+  "become a master tracker":("tracking",85),
+  "become an excellent parent":("kit care",80)
+}
+_EXTRA_GOAL_RANKS={
+  "become a medicine cat":("medicine cat",),
+  "become a mediator":("mediator",),
+  "become a warrior":("warrior","deputy","leader"),
+  "live to retirement":("elder",)
+}
+def _extra_goal_progress(cat,goal):
+  if goal in _EXTRA_GOAL_SKILLS:
+    skill,target=_EXTRA_GOAL_SKILLS[goal]
+    value=_special_skill_record(cat)["points"][skill]
+    name="parenting" if skill=="kit care" else skill
+    return value>=target,f"{value:.1f}/{target} {name}"
+  if goal in _EXTRA_GOAL_RANKS:
+    return cat.status in _EXTRA_GOAL_RANKS[goal],f"Current rank: {cat.status}"
+  if goal=="master three skills":
+    n=sum(v>=100 for v in _special_skill_record(cat)["points"].values())
+    return n>=3,f"{min(n,3)}/3 mastered skills"
+  if goal=="become dependable":
+    n=_survival_rep_record(cat).get("helpful",0)
+    return n>=5,f"{min(n,5)}/5 helpful acts"
+  if goal=="become a beloved Clanmate":
+    n,admiration,trust,like,dislike=_survival_peer_stats(cat)
+    return n>=2 and like>=65 and trust>=55,f"{n} peers; average like {like:.1f}/65, trust {trust:.1f}/55"
+  if goal=="make three close friends":
+    n=0
+    for tid,rel in cat.relationships.items():
+      other=rel.cat_to
+      if tid==cat.ID or not _survival_active(other) or tid not in game.clan.clan_cats:continue
+      reverse=other.relationships.get(cat.ID)
+      if reverse and min(rel.platonic_like,reverse.platonic_like)>=65 and max(rel.dislike,reverse.dislike)<40:
+        n+=1
+    return n>=3,f"{min(n,3)}/3 mutual close friendships"
+  if goal in ("see their kits grow up","meet their grandkits"):
+    children=[Cat.all_cats.get(cid) for cid in cat.get_children()]
+    if goal=="see their kits grow up":
+      n=sum(_survival_active(c) and c.moons>=12 for c in children)
+      return n>=1,f"{n} living grown kits (target 1)"
+    ids={gid for child in children if child is not None for gid in child.get_children()}
+    n=sum(_survival_active(Cat.all_cats.get(gid)) for gid in ids)
+    return n>=1,f"{n} living grandkits (target 1)"
+  return False,""
+
 def _survival_goal_progress(cat):
   record = _survival_goal_record(cat)
   goal = record.get("goal", "")
@@ -2567,7 +2648,8 @@ def _survival_goal_progress(cat):
   if goal == "become respected": return "building admiration"
   if goal == "protect the Clan": return f"{min(5, _survival_rep_record(cat).get('protective', 0))}/5 protective acts"
   if goal == "live peacefully": return f"{min(12, record.get('peaceful', 0))}/12 peaceful moons"
-  return "no fixed goal"
+  extra_done,extra_text=_extra_goal_progress(cat,goal)
+  return extra_text or "no fixed goal"
 
 def _survival_ambition_events():
   living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons >= 6]
@@ -2595,21 +2677,30 @@ def _survival_ambition_events():
       (goal == "find true love" and any("soulmate" in _survival_relationship_types(cat, cat.relationships[tid]) for tid in cat.mate if tid in cat.relationships and _survival_active(cat.relationships[tid].cat_to))) or
       (goal == "become respected" and "respected" in _survival_reputation_labels(cat)) or
       (goal == "protect the Clan" and rep.get("protective", 0) >= 5) or
-      (goal == "live peacefully" and record.get("peaceful", 0) >= 12))
+      (goal == "live peacefully" and record.get("peaceful", 0) >= 12) or
+      _extra_goal_progress(cat,goal)[0])
     if done:
       record["achieved"] = True
       record["achieved_moon"] = game.clan.age
       game.cur_events_list.append(Single_Event(f"{cat.name} has fulfilled their ambition to {goal}.", "misc", [cat.ID]))
+      _dev_memory(cat,f"Fulfilled their life ambition to {goal}.","positive")
       continue
     if count >= 3 or cat.not_working() or random.random() >= 0.20:
       continue
-    if goal in ("master a skill", "become leader", "become deputy") and skill and cat.status in ("warrior", "apprentice", "deputy", "leader", "medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice"):
+    if goal in _EXTRA_GOAL_SKILLS and _EXTRA_GOAL_SKILLS[goal][0] in _SKILL_ROLE.get(cat.status,()):
+      specialty,target=_EXTRA_GOAL_SKILLS[goal]
+      gain=_special_skill_gain(cat,specialty,1.5)
+      if gain:
+        label="parenting" if specialty=="kit care" else specialty
+        game.cur_events_list.append(Single_Event(f"{cat.name} works toward their ambition. (+{gain:g} {label})","misc",[cat.ID]))
+        count+=1
+    elif goal in ("master a skill", "become leader", "become deputy") and skill and cat.status in ("warrior", "apprentice", "deputy", "leader", "medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice"):
       before = skill.points
       skill.points += 2
       if skill.points > before:
         game.cur_events_list.append(Single_Event(f"{cat.name} practices with their future ambition in mind. (+{skill.points-before} skill points)", "misc", [cat.ID]))
         count += 1
-    elif goal in ("protect the Clan", "become respected", "train three apprentices"):
+    elif goal in ("protect the Clan", "become respected", "train three apprentices", "become dependable", "become a beloved Clanmate", "make three close friends"):
       peers = [c for c in living if c.ID != cat.ID and (goal != "train three apprentices" or c.ID in cat.apprentice)]
       if peers:
         b = random.choice(peers)
@@ -2624,7 +2715,7 @@ def _survival_ambition_events():
         else:
           _survival_rep_add(cat, "helpful")
           story = f"{cat.name} volunteers to help {b.name} with their duties."
-        _survival_role_event(b, cat, story, {"trust": 2, "admiration": 3})
+        _survival_role_event(b, cat, story, {"trust": 2, "admiration": 3, **({"platonic_like": 3} if goal in ("become a beloved Clanmate","make three close friends") else {})})
         count += 1
 
 # Captives are generated from the existing abstract enemy Clan, not from a
