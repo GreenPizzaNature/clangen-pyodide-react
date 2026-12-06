@@ -3320,33 +3320,68 @@ def _justice_proven_murder(c):
   # Only publicly established murder is subject to the mandatory severe sentence.
   return c["offense"]=="murder" and c["visibility"]=="public" and c["evidence"]>=70 and c["guilty"]
 
-def _justice_murder_review():
-  # Reopen old inadequate sentences once, without erasing the original verdict.
+# Sentences have a perceived severity; individual Clanmates may disagree.
+_JUSTICE_WEIGHT={"dismiss":0,"warning":1,"reprimand":1,"mediation":1.5,"extra duties":2,"supervised patrols":2,"mentor restriction":2.5,"promotion delay":2.5,"camp restriction":3,"demotion":4,"remove leader":5,"exile":6}
+
+def _justice_preference(peer,c):
+  a=Cat.all_cats.get(c["actor"]);v=Cat.all_cats.get(c["victim"])
+  b=_justice_beliefs(peer)
+  victim=max(0,_justice_bond(peer,v));accused=_justice_bond(peer,a)
+  severity=c["severity"]+(1.2 if c["offense"]=="murder" else 0)
+  expected=severity+(b["justice"]-50)/35+(b["tradition"]-50)/90-(b["mercy"]-50)/40+victim/45-accused/48
+  expected-=.7 if c["remorse"]=="regrets it" else 0
+  if c["evidence"]<70:expected-=(70-c["evidence"])/16
+  return max(0,min(6,expected))
+
+def _justice_verdict_reactions(c,emit=False):
+  if c["visibility"]!="public" or not c.get("punishment") or c["status"] not in ("completed","dismissed","sentenced"):return []
+  a=Cat.all_cats.get(c["actor"]);weight=_JUSTICE_WEIGHT.get(c["punishment"],0)
+  rows=[]
+  for peer in _justice_adults():
+    if peer.ID==c["actor"]:continue
+    expected=_justice_preference(peer,c);gap=expected-weight
+    b=_justice_beliefs(peer)
+    stance="too lenient" if gap>=1.15 else "too harsh" if gap<=-1.5 else "accepts verdict"
+    rows.append({"cat":_org_ref(peer),"stance":stance,"anger":round(max(0,min(100,abs(gap)*20))) if stance!="accepts verdict" else 0,"preferredSeverity":round(expected,1),"courage":b["courage"]})
+  return rows
+
+def _justice_apply_verdict_reactions():
   for c in _justice_state()["cases"]:
-    if not _justice_proven_murder(c) or c.get("sentenceReviewed"):continue
-    if c["status"] not in ("completed","dismissed","sentenced"):continue
-    if c.get("punishment") in ("exile","remove leader"):continue
+    if c.get("verdictReacted")==c.get("punishment") and c.get("verdictReacted") is not None:continue
+    rows=_justice_verdict_reactions(c)
+    if not rows:continue
+    c["verdictReacted"]=c["punishment"]
     a=Cat.all_cats.get(c["actor"])
-    if not _training_member(a):continue
-    c["sentenceReviewed"]=True
-    c.setdefault("previousSentences",[]).append({"punishment":c.get("punishment"),"status":c["status"],"reviewMoon":game.clan.age})
-    c["status"]="reported";c["until"]=None;c["reformed"]=False
-    victim=Cat.all_cats.get(c["victim"])
-    for peer in _justice_adults():
-      if peer.ID==a.ID:continue
-      b=_justice_beliefs(peer)
-      impact=max(2,round(4+b["justice"]/12+max(0,_justice_bond(peer,victim))/8-max(0,_justice_bond(peer,a))/16))
-      _survival_change_relation(peer,a,{"trust":-impact,"dislike":impact,"admiration":-impact//2})
-    if game.clan.leader and game.clan.leader.ID==a.ID:
-      p=_justice_state()["politics"].setdefault(a.ID,{"stage":0,"oppositionMoons":0,"cooldown":0})
-      p["stage"]=max(2,p["stage"]);p["oppositionMoons"]=max(2,p["oppositionMoons"])
-    _justice_event(f"Clanmates protest the inadequate {c.get('punishment') or 'sentence'} for {c['actorName']}'s murder of {c['victimName'] or 'a Clanmate'}. The case is reopened.",[a.ID,c["victim"]],True)
+    judge=Cat.all_cats.get(c.get("judgeID"))
+    leader=game.clan.leader
+    angry=[r for r in rows if r["stance"]=="too lenient" and r["anger"]>=35]
+    harsh=[r for r in rows if r["stance"]=="too harsh" and r["anger"]>=35]
+    for r in angry:
+      peer=Cat.all_cats[r["cat"]["id"]]
+      if a and _training_member(a):
+        impact=max(1,round(r["anger"]/12))
+        _survival_change_relation(peer,a,{"trust":-impact,"dislike":impact,"admiration":-max(1,impact//2)})
+      if judge and judge.ID!=peer.ID and judge.ID!=c["actor"] and _training_member(judge):
+        _survival_change_relation(peer,judge,{"trust":-max(1,round(r["anger"]/20)),"dislike":2})
+    for r in harsh:
+      peer=Cat.all_cats[r["cat"]["id"]]
+      if judge and judge.ID!=peer.ID and _training_member(judge):
+        _survival_change_relation(peer,judge,{"trust":-max(1,round(r["anger"]/20)),"dislike":2})
+    if angry:
+      outspoken=[r for r in angry if r["courage"]>=55]
+      names=", ".join(r["cat"]["name"] for r in (outspoken or angry)[:3])
+      _justice_event(f"{names} "+("openly protest" if outspoken else "quietly resent")+f" the {c['punishment']} given to {c['actorName']} for {c['offense']}.",[c["actor"]]+[r["cat"]["id"] for r in angry[:3]],c["severity"]>=3)
+    if harsh:
+      names=", ".join(r["cat"]["name"] for r in harsh[:3])
+      _justice_event(f"{names} believe the punishment of {c['actorName']} was too harsh.",[c["actor"]]+[r["cat"]["id"] for r in harsh[:3]],c["severity"]>=3)
+    # No automatic retrial: the political system responds to sustained dissent.
+    if leader and leader.ID==c["actor"] and angry:
+      p=_justice_state()["politics"].setdefault(leader.ID,{"stage":0,"oppositionMoons":0,"cooldown":0})
+      if len(angry)/max(1,len(rows))>=.30:p["oppositionMoons"]=max(1,p["oppositionMoons"])
 
 def _justice_options(c):
   a=Cat.all_cats.get(c["actor"])
   if not a:return ["dismiss"]
-  if _justice_proven_murder(c):
-    return ["remove leader","exile"] if a.status=="leader" else ["exile"]
   if c["severity"]<=2:return ["dismiss","warning","reprimand","extra duties","mediation"]
   options=["dismiss","reprimand","supervised patrols","mentor restriction","camp restriction","mediation"]
   if a.status in _SURVIVAL_APPRENTICES:options.append("promotion delay")
@@ -3375,19 +3410,27 @@ def _justice_judge(c,decision=None):
   b=_justice_beliefs(judge);bond=_justice_bond(judge,a);options=_justice_options(c)
   if decision is None:
     harsh=c["severity"]+(b["tradition"]-b["mercy"])/40-bond/100-(.6 if c["remorse"]=="regrets it" else 0)
-    if _justice_proven_murder(c):
-      decision="remove leader" if a.status=="leader" and (b["mercy"]>=60 or (c["remorse"]=="regrets it" and b["mercy"]>=45)) else "exile"
-    elif c["evidence"]<55 or (bond>55 and b["justice"]<55 and random.random()<.35):decision="dismiss"
-    elif a.status=="leader" and c["severity"]>=4 and c["evidence"]>=70:decision="remove leader"
-    elif a.status=="leader":decision="reprimand"
-    elif c["severity"]==4 and harsh>=3.3:decision="exile"
+    if c["evidence"]<55 or (bond>55 and b["justice"]<55 and random.random()<.35):decision="dismiss"
+    elif _justice_proven_murder(c):
+      preferred=_justice_preference(judge,c)+random.uniform(-.85,.85)
+      # Loyalty to a leader and fear of challenging them can bias the verdict.
+      if a.status=="leader":
+        preferred-=max(0,b["loyalty"]-50)/35+max(0,55-b["courage"])/30
+      if preferred>=5.4:decision="exile"
+      elif preferred>=4.1 and "remove leader" in options:decision="remove leader"
+      elif preferred>=3.6 and "demotion" in options:decision="demotion"
+      elif preferred>=2.9:decision="camp restriction"
+      elif preferred>=1.9:decision="supervised patrols"
+      else:decision="reprimand"
+    elif c["severity"]==4 and harsh>=3.3:decision="remove leader" if a.status=="leader" and b["mercy"]>=55 else "exile"
     elif harsh>=3 and "demotion" in options:decision="demotion"
     elif harsh>=2.5:decision="supervised patrols" if "supervised patrols" in options else "mediation"
     elif harsh>=1.5:decision="extra duties" if "extra duties" in options else "reprimand"
     else:decision="warning" if "warning" in options else "reprimand"
   if decision not in options:raise ValueError("Invalid punishment")
   c["punishment"]=decision;c["status"]="dismissed" if decision=="dismiss" else "sentenced"
-  if _justice_proven_murder(c):c["sentenceReviewed"]=True
+  c["judgeID"]=judge.ID
+  c.pop("verdictReacted",None)
   durations={"extra duties":2,"mediation":2,"supervised patrols":2,"mentor restriction":4,"promotion delay":2,"camp restriction":2}
   c["until"]=game.clan.age+durations[decision] if decision in durations else None
   if decision in ("warning","reprimand"):c["status"]="completed"
@@ -3457,13 +3500,18 @@ def _justice_politics(advance=False):
   if not _training_member(leader):return {"leader":None,"approval":None,"stage":0,"members":[],"oppositionMoons":0}
   p=s["politics"].setdefault(leader.ID,{"stage":0,"oppositionMoons":0,"cooldown":0})
   public=[c for c in s["cases"] if c["actor"]==leader.ID and c["visibility"]=="public" and c["guilty"]]
-  severity=sum((c["severity"]+(12 if _justice_proven_murder(c) else 0))*(.35 if c["reformed"] and not _justice_proven_murder(c) else 1) for c in public)
+  severity=sum(c["severity"]*(.35 if c["reformed"] else 1) for c in public)
   rep=_survival_rep_record(leader);members=[]
   for c in _justice_adults():
     if c.ID==leader.ID:continue
     b=_justice_beliefs(c);rel=c.relationships.get(leader.ID)
     loss=sum(max(0,_justice_bond(c,Cat.all_cats.get(x["victim"])))/12 for x in public)
     score=55+_justice_bond(c,leader)*.55+(b["loyalty"]-50)*.25-severity*(1+b["justice"]/50)-loss-rep.get("corrupt",0)*3-(rel.dislike*.25 if rel else 0)
+    # Per-cat anger at inadequate punishment, not a universal murder penalty.
+    for case in public:
+      if case.get("punishment") and case["status"] in ("completed","dismissed","sentenced"):
+        gap=_justice_preference(c,case)-_JUSTICE_WEIGHT.get(case["punishment"],0)
+        score-=max(0,gap)*5*(.65+b["justice"]/100)
     if game.clan.freshkill_pile and not game.clan.freshkill_pile.clan_has_enough_food():score-=4
     score=round(max(0,min(100,score)))
     members.append({"cat":_org_ref(c),"approval":score,"stance":"supporter" if score>=65 else "opposition" if score<=35 else "neutral","influence":2 if c.status in ("deputy","medicine cat","elder") else 1})
@@ -3502,12 +3550,12 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _justice_sync();_justice_murder_review();_justice_process();_justice_generate();_justice_politics(True)
+  _justice_sync();_justice_process();_justice_apply_verdict_reactions();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
   s=_justice_state()
-  return to_js({"mode":s["mode"],"cases":[dict(c,options=_justice_options(c)) for c in s["cases"]],"politics":_justice_politics(),"code":[{"offense":k,"severity":v} for k,v in _JUSTICE_CODE.items()]},dict_converter=js.Object.fromEntries)
+  return to_js({"mode":s["mode"],"cases":[dict(c,options=_justice_options(c),reactions=_justice_verdict_reactions(c)) for c in s["cases"]],"politics":_justice_politics(),"code":[{"offense":k,"severity":v} for k,v in _JUSTICE_CODE.items()]},dict_converter=js.Object.fromEntries)
 def set_justice_mode(mode):
   if mode not in ("automatic","hybrid","manual"):raise ValueError("Invalid justice mode")
   _justice_state()["mode"]=mode
@@ -3515,6 +3563,7 @@ def decide_justice(cid,decision):
   c=next((x for x in _justice_state()["cases"] if x["id"]==cid),None)
   if not c or c["status"]!="awaiting decision":raise ValueError("Case not awaiting decision")
   _justice_judge(c,decision)
+  _justice_apply_verdict_reactions()
 
 def _survival_ambition_events():
   living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons >= 6]
