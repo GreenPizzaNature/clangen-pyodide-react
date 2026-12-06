@@ -162,6 +162,7 @@ function CatProfilePage() {
           <div className="cat-profile-sections" key={catID}>
           <details className="manage-section"><summary>Background &amp; ambitions</summary><div className="details-content">
             <p><b>Backstory:</b> {cat.backstory}</p>
+            <p><b>Generation:</b> {cat.generation!=null?`Generation ${cat.generation}`:"Unknown / not established"}</p>
             <p><b>Life ambition:</b> {cat.ambition||"Not yet assigned"}{cat.ambitionProgress&&" — "+cat.ambitionProgress}</p>
             <p><b>Reputation:</b> {cat.reputationLabels?.join(", ")||"Not yet established"}</p>
             {cat.nameOrigin&&<><h4>Name meaning</h4><p>{cat.nameOrigin.text}</p><p>Named at Moon {cat.nameOrigin.moon} · {cat.nameOrigin.kind==="remembrance"?"Remembrance":"Parental hope"}</p>{cat.name.prefix!==cat.nameOrigin.prefix&&<p>Original prefix: {cat.nameOrigin.prefix}</p>}<p><Link to={`/cats/${cat.nameOrigin.parentID}`}>Parent who chose the name</Link>{cat.nameOrigin.sourceID&&<> · <Link to={`/cats/${cat.nameOrigin.sourceID}`}>Namesake</Link></>}</p></>}
@@ -202,7 +203,7 @@ function CatProfilePage() {
           </div>
           <div>
             <details className="manage-section">
-              <summary>Family &amp; mates</summary>
+              <summary>Family &amp; mates{cat.generation!=null?` · Gen ${cat.generation}`:""}</summary>
               <div className="details-content">
                 <p><b>Mates:</b> {cat.mates.length?cat.mates.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>):"None"}</p>
                 {cat.fertility&&<p><b>Fertility:</b> {cat.fertility} ({cat.fertilityMultiplier}×)</p>}

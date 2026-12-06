@@ -997,6 +997,35 @@ def _development_display(cat):
   return dict(rec, memories=[m for m in rec['memories'] if _dev_keep_memory(m)], enjoys="parenting" if rec["enjoys"]=="kit care" else rec["enjoys"], dislikes="parenting" if rec["dislikes"]=="kit care" else rec["dislikes"], career="parenting" if rec["career"]=="kit care" else rec["career"], assessmentDetails=_dev_assessment(cat),careerProgress=round(_special_skill_record(cat)["points"].get(rec["career"],0),1))
 
 
+# Clan bloodline generation: the longest known biological line from an
+# admitted founder. Preserve known depths if ancestors are later faded.
+def _clan_generation(cat, visiting=None):
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  records=clangensim_data.setdefault("clan_generations_v1",{})
+  if cat.ID not in admitted:return None
+  visiting=set() if visiting is None else visiting
+  if cat.ID in visiting:return None
+  visiting.add(cat.ID)
+  depths=[]
+  for pid in (cat.parent1,cat.parent2):
+    if not pid:continue
+    parent=Cat.all_cats.get(pid)
+    value=_clan_generation(parent,visiting) if parent is not None else records.get(pid)
+    if value is not None:depths.append(value)
+  visiting.remove(cat.ID)
+  previous=records.get(cat.ID)
+  if depths:
+    value=max(depths)+1
+  elif previous is not None:
+    value=previous
+  elif any(pid in admitted for pid in (cat.parent1,cat.parent2) if pid):
+    # Missing clan ancestry cannot be reliably reconstructed.
+    return None
+  else:
+    value=1
+  records[cat.ID]=value
+  return value
+
 def cat_to_dict(cat, depth=1, preview=False):
   if cat is None:
     return None
@@ -1053,6 +1082,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'description': description,
     'age': cat.age,
     'moons': cat.moons,
+    'generation': _clan_generation(cat) if not preview and depth>0 else None,
     'nameOrigin': clangensim_data.get('name_origins_v1',{}).get(cat.ID) if not preview and depth>0 else None,
     'ambition': (_survival_goal(cat) or None) if not preview else None,
     'ambitionProgress': _survival_goal_progress(cat) if not preview else '',
