@@ -813,7 +813,7 @@ Patrol.calculate_success=_special_patrol_success
 
 # Persistent life development; memories come from actual state transitions.
 _DEV_ASSESSMENTS={
- "apprentice":{"hunting":20,"combat":20,"tracking":15,"endurance":15},
+ "apprentice":{"hunting":20,"combat":20,"tracking":15},
  "medicine cat apprentice":{"herbs":20,"healing":20,"tracking":15},
  "mediator apprentice":{"diplomacy":20,"teaching":15},
 }
@@ -1641,7 +1641,7 @@ def get_potentional_adoptive_parents(cat_id):
 
 
 _TRAINING_LESSONS={
- "apprentice":{"Hunting lessons":("hunting","stealth"),"Combat lessons":("combat","agility"),"Tracking lessons":("tracking","endurance")},
+ "apprentice":{"Hunting lessons":("hunting","stealth"),"Combat lessons":("combat","agility"),"Tracking lessons":("tracking",)},
  "medicine cat apprentice":{"Herb identification":("herbs","tracking"),"Medical treatment":("healing","herbs")},
  "mediator apprentice":{"Conflict resolution":("diplomacy","teaching"),"Teaching practice":("teaching","diplomacy")}
 }
@@ -1667,9 +1667,24 @@ def _training_busy(c):
 def _training_mentor(cat):
   mentor=Cat.all_cats.get(cat.mentor)
   return mentor if _training_member(mentor) and mentor.status in _TRAINING_MENTORS.get(cat.status,()) else None
+def _training_skills_met(cat):
+  req=_DEV_ASSESSMENTS.get(cat.status)
+  if not req:return False
+  points=_special_skill_record(cat)["points"]
+  # Standard targets end classroom training, even before assessment age.
+  return all(points[s]>=n for s,n in req.items())
+
+def _training_needed_lessons(cat):
+  if cat.status not in _TRAINING_LESSONS:return []
+  points=_special_skill_record(cat)["points"]
+  req=_DEV_ASSESSMENTS[cat.status]
+  return [lesson for lesson,skills in _TRAINING_LESSONS[cat.status].items()
+          if any(s in req and points[s]<req[s] for s in skills)]
+
 def _training_available(cat):
   mentor=_training_mentor(cat)
   if not _training_member(cat):return "Not a living Clan member"
+  if _training_pass(cat) or _training_skills_met(cat):return "Core lessons complete; ready for field experience"
   if not mentor:return "No eligible assigned mentor"
   if _queen_duty(mentor):return "Mentor is on nursery duty"
   if cat.not_working() or mentor.not_working():return "Apprentice or mentor is unwell"
@@ -1707,6 +1722,7 @@ def _training_run(cat,lesson):
   if cat.status not in _TRAINING_LESSONS or lesson not in _TRAINING_LESSONS[cat.status]:raise ValueError("Invalid lesson for this role")
   reason=_training_available(cat)
   if reason:raise ValueError(reason)
+  if lesson not in _training_needed_lessons(cat):raise ValueError("This lesson no longer covers an unmet core skill")
   mentor=_training_mentor(cat)
   rec=_development_record(cat)
   rel=cat.relationships.get(mentor.ID)
@@ -1741,7 +1757,7 @@ def train_all_apprentices():
     points=_special_skill_record(cat)["points"]
     req=_DEV_ASSESSMENTS[cat.status]
     lessons=_TRAINING_LESSONS[cat.status]
-    lesson=max(lessons,key=lambda l:sum(max(0,req.get(s,0)-points[s]) for s in lessons[l]))
+    lesson=max(_training_needed_lessons(cat),key=lambda l:sum(max(0,req.get(s,0)-points[s]) for s in lessons[l]))
     results.append(_training_run(cat,lesson))
   return to_js(results)
 def assess_apprentice(cid):
@@ -1790,7 +1806,7 @@ def get_training():
     if c.status not in _TRAINING_LESSONS:continue
     mentor=_training_mentor(c)
     info=_dev_assessment(c)
-    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":info["requirements"],"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":list(_TRAINING_LESSONS[c.status]),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
+    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":[dict(s,required=_DEV_ASSESSMENTS[c.status][s["name"]]) for s in info["requirements"]],"skillsMet":_training_skills_met(c),"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":_training_needed_lessons(c),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
 def _is_patrollable(the_cat):
