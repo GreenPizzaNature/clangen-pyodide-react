@@ -3,20 +3,18 @@ import {Link} from "react-router";
 import BasePage from "../layout/BasePage";
 import {clangenRunner} from "../python/clangenRunner";
 import type {OrganizationData,CatRef} from "../python/organizationTypes";
-type View="nursery"|"medicine"|"history"|"statistics"|"favorites";
-const titles={nursery:"Nursery",medicine:"Medicine",history:"Clan history",statistics:"Population statistics",favorites:"Favorites"};
+type View="nursery"|"medicine"|"history"|"statistics";
+const titles={nursery:"Nursery",medicine:"Medicine",history:"Clan history",statistics:"Population statistics"};
 const link=(c:CatRef)=><Link to={`/cats/${c.id}`}>{c.name}</Link>;
 const panel={border:"1px solid currentColor",borderRadius:8,padding:12,margin:"10px 0"};
 export default function OrganizationPage({view}:{view:View}){
  const [data,setData]=useState<OrganizationData>();
  const [error,setError]=useState("");
- const [busy,setBusy]=useState(false);
  const [search,setSearch]=useState("");
  const [filter,setFilter]=useState("all");
  const [limit,setLimit]=useState(12);
  async function refresh(){setError("");try{setData(await clangenRunner.getOrganization());}catch(e){console.error(e);setError("Unable to load Clan information.");}}
  useEffect(()=>{document.title=titles[view]+" | ClanGen Simulator";setSearch("");setFilter("all");setLimit(12);void refresh();},[view]);
- async function favorite(id:string){if(busy)return;setBusy(true);try{await clangenRunner.toggleFavorite(id);await refresh();}catch(e){console.error(e);setError("Could not save favorite.");}finally{setBusy(false);}}
  const matches=(s:string)=>s.toLowerCase().includes(search.trim().toLowerCase());
  return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/"+view,label:titles[view]}]}><h2>{titles[view]}</h2>
  {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
@@ -40,10 +38,7 @@ export default function OrganizationPage({view}:{view:View}){
  <p>Historical tracking began at moon {data.started}. Counts before this date are not reconstructed.</p><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>{[["Living Clan cats",data.living],["Known deceased members",data.knownDead],["Recorded births",data.births.length],["Recorded deaths",data.deaths.length],["Mean age at death (moons)",data.averageLifespan??"Not available"]].map(([label,value])=><div key={label} style={panel}><small>{label}</small><h3>{value}</h3></div>)}</div>
  <h3>Population over time</h3><div style={{overflowX:"auto"}}><svg viewBox="0 0 320 140" width="100%" role="img" aria-label="Population history line chart"><polyline fill="none" stroke="currentColor" strokeWidth="2" points={data.months.map((m,i)=>`${15+290*i/Math.max(1,data.months.length-1)},${120-100*m.population/Math.max(1,...data.months.map(x=>x.population))}`).join(" ")}/>{data.months.length===1&&<circle cx="15" cy="20" r="3" fill="currentColor"/>}<text x="15" y="136" fill="currentColor" fontSize="10">Moon {data.started}</text><text x="305" y="136" textAnchor="end" fill="currentColor" fontSize="10">Moon {data.moon}</text></svg></div>
  <details><summary>Monthly population records</summary>{[...data.months].reverse().slice(0,limit).map(m=><p key={m.moon}>Moon {m.moon}: {m.population} cats · {m.kits} kits · {m.apprentices} apprentices · {m.births} births · {m.deaths} deaths</p>)}<button onClick={()=>setLimit(n=>n+12)}>Show older records</button></details><p>Observed births per recorded completed moon: {(data.births.length/Math.max(1,data.moon-data.started)).toFixed(2)}</p></>}
- {view==="favorites"&&<>
- <p>Bookmark cats from their profiles or below. Favorites stay with the Clan save.</p><label>Find cat <input value={search} onChange={e=>setSearch(e.target.value)}/></label>
- <h3>Bookmarked cats ({data.favorites.length})</h3>{data.family.filter(c=>data.favorites.includes(c.id)&&matches(c.name)).map(c=><div key={c.id} style={panel}>{link(c)} · {c.role} {c.dead?"· deceased":""} <button disabled={busy} onClick={()=>favorite(c.id)}>Remove</button></div>)}
- <details><summary>Add favorites</summary>{data.family.filter(c=>!data.favorites.includes(c.id)&&matches(c.name)).slice(0,limit).map(c=><p key={c.id}>{link(c)} <button disabled={busy} onClick={()=>favorite(c.id)}>Add favorite</button></p>)}<button onClick={()=>setLimit(n=>n+12)}>Show more cats</button></details></>}
+
  </>}
  </BasePage>;
 }

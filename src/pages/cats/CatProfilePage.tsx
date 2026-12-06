@@ -18,8 +18,6 @@ import useClanInfo from "../../hooks/useClanInfo";
 
 function CatProfilePage() {
   const [cat, setCat] = useState<Cat>();
-  const [favorite,setFavorite]=useState(false);
-  const [favoriteBusy,setFavoriteBusy]=useState(false);
   const [relationships, setRelationships] = useState<Relationship[]>();
   const [conditions, setConditions] = useState<Condition[]>();
   const [neighbourCats, setNeighbourCats] = useState<[string, string]>([
@@ -38,8 +36,6 @@ function CatProfilePage() {
 
   useEffect(() => {
     let current=true;
-    setFavorite(false);
-    clangenRunner.getFavorites().then(ids=>{if(current)setFavorite(ids.includes(catID));}).catch(console.error);
     setCat(undefined);setRelationships(undefined);setConditions(undefined);setFamily(undefined);setNotes(undefined);setCeremony(undefined);setNeighbourCats(["-1","-1"]);
     clangenRunner.getCat(catID).then(c=>{if(!current)return;setCat(c);if(c){document.title=`${c.name.display} | ClanGen Simulator`;if(!c.dead&&c.status==="leader")clangenRunner.getLeaderCeremony().then(v=>{if(current)setCeremony(v);}).catch(console.error);}}).catch(console.error);
     clangenRunner.getRelationships(catID).then(v=>{if(current)setRelationships(v);}).catch(console.error);
@@ -112,7 +108,6 @@ function CatProfilePage() {
             >
               <TbFileAlert size={25} />
             </Link>
-            <div><button disabled={favoriteBusy} onClick={async()=>{setFavoriteBusy(true);try{setFavorite(await clangenRunner.toggleFavorite(catID));}catch(e){alert(String(e));}finally{setFavoriteBusy(false);}}}>{favorite?"★ Remove favorite":"☆ Add favorite"}</button></div>
             <div>{cat.thought}</div>
             {cat.prisonerClan && <p>Prisoner of {cat.prisonerClan}Clan — <Link to="/other-clans">Review prisoner</Link></p>}
             {cat.pendingRecruit && <p>Temporary visitor — awaiting approval. <Link to="/cats?category=pending_recruits">Review recruitment</Link></p>}

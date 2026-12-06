@@ -45,7 +45,7 @@ function Navbar() {
       <Link tabIndex={0} className="nav-item" to="/skills">Skills</Link>
       <Link tabIndex={0} className="nav-item" to="/nursery">Nursery</Link>
       <Link tabIndex={0} className="nav-item" to="/medicine">Medicine</Link>
-      <Menu><MenuButton className="nav-item">Records</MenuButton><MenuItems anchor="bottom start" className="nav-sublist"><MenuItem><Link to="/history">Clan history</Link></MenuItem><MenuItem><Link to="/statistics">Population statistics</Link></MenuItem><MenuItem><Link to="/favorites">Favorites</Link></MenuItem></MenuItems></Menu>
+      <Menu><MenuButton className="nav-item">Records</MenuButton><MenuItems anchor="bottom start" className="nav-sublist"><MenuItem><Link to="/history">Clan history</Link></MenuItem><MenuItem><Link to="/statistics">Population statistics</Link></MenuItem></MenuItems></Menu>
       <Link tabIndex={0} className="nav-item" to="/other-clans">Other Clans</Link>
       <Menu>
         <MenuButton tabIndex={0} className="nav-item">
