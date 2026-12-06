@@ -112,7 +112,7 @@ function CatProfilePage() {
             >
               <TbFileAlert size={25} />
             </Link>
-            <div><button disabled={favoriteBusy} onClick={async()=>{setFavoriteBusy(true);try{setFavorite(await clangenRunner.toggleFavorite(catID));}catch(e){alert(String(e));}finally{setFavoriteBusy(false);}}}>{favorite?"★ Remove favorite":"☆ Add favorite"}</button> <Link to={`/family?cat=${catID}`}>Family tree</Link></div>
+            <div><button disabled={favoriteBusy} onClick={async()=>{setFavoriteBusy(true);try{setFavorite(await clangenRunner.toggleFavorite(catID));}catch(e){alert(String(e));}finally{setFavoriteBusy(false);}}}>{favorite?"★ Remove favorite":"☆ Add favorite"}</button></div>
             <div>{cat.thought}</div>
             {cat.prisonerClan && <p>Prisoner of {cat.prisonerClan}Clan — <Link to="/other-clans">Review prisoner</Link></p>}
             {cat.pendingRecruit && <p>Temporary visitor — awaiting approval. <Link to="/cats?category=pending_recruits">Review recruitment</Link></p>}

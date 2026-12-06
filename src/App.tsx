@@ -42,7 +42,6 @@ function App() {
             <Route path="/skills" element={<SkillsPage />} />
             <Route path="/nursery" element={<OrganizationPage key="nursery" view="nursery" />} />
             <Route path="/medicine" element={<OrganizationPage key="medicine" view="medicine" />} />
-            <Route path="/family" element={<OrganizationPage key="family" view="family" />} />
             <Route path="/history" element={<OrganizationPage key="history" view="history" />} />
             <Route path="/statistics" element={<OrganizationPage key="statistics" view="statistics" />} />
             <Route path="/favorites" element={<OrganizationPage key="favorites" view="favorites" />} />

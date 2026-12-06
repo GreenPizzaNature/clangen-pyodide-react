@@ -1,22 +1,12 @@
 import {useEffect,useState} from "react";
-import {Link,useSearchParams} from "react-router";
+import {Link} from "react-router";
 import BasePage from "../layout/BasePage";
 import {clangenRunner} from "../python/clangenRunner";
-import type {OrganizationData,CatRef,FamilyNode} from "../python/organizationTypes";
-type View="nursery"|"medicine"|"family"|"history"|"statistics"|"favorites";
-const titles={nursery:"Nursery",medicine:"Medicine",family:"Family trees",history:"Clan history",statistics:"Population statistics",favorites:"Favorites"};
+import type {OrganizationData,CatRef} from "../python/organizationTypes";
+type View="nursery"|"medicine"|"history"|"statistics"|"favorites";
+const titles={nursery:"Nursery",medicine:"Medicine",history:"Clan history",statistics:"Population statistics",favorites:"Favorites"};
 const link=(c:CatRef)=><Link to={`/cats/${c.id}`}>{c.name}</Link>;
 const panel={border:"1px solid currentColor",borderRadius:8,padding:12,margin:"10px 0"};
-function FamilyBranch({id,nodes,direction,depth,seen}:{id:string;nodes:FamilyNode[];direction:"parents"|"children";depth:number;seen:string[]}){
- const c=nodes.find(n=>n.id===id);
- if(!c)return <div>Unknown or faded cat (#{id})</div>;
- if(seen.includes(id))return <div>{link(c)} (already shown)</div>;
- const related=direction==="parents"?Array.from(new Set([...c.parents,...c.adoptive])):nodes.filter(n=>n.parents.includes(id)||n.adoptive.includes(id)).map(n=>n.id);
- return <div style={{margin:"6px 0",paddingLeft:8,borderLeft:"1px solid currentColor"}}>
- {link(c)} · {c.age} moons {c.dead?"· deceased":c.outside?"· outside":""}
- {depth>0&&related.length>0&&<details open={depth===3}><summary>{related.length} {direction}</summary>{related.map(r=><FamilyBranch key={r} id={r} nodes={nodes} direction={direction} depth={depth-1} seen={[...seen,id]}/>)}</details>}
- </div>;
-}
 export default function OrganizationPage({view}:{view:View}){
  const [data,setData]=useState<OrganizationData>();
  const [error,setError]=useState("");
@@ -24,15 +14,10 @@ export default function OrganizationPage({view}:{view:View}){
  const [search,setSearch]=useState("");
  const [filter,setFilter]=useState("all");
  const [limit,setLimit]=useState(12);
- const [params]=useSearchParams();
- const [selected,setSelected]=useState(params.get("cat")??"");
- const [direction,setDirection]=useState<"parents"|"children">("children");
- const [depth,setDepth]=useState(3);
  async function refresh(){setError("");try{setData(await clangenRunner.getOrganization());}catch(e){console.error(e);setError("Unable to load Clan information.");}}
  useEffect(()=>{document.title=titles[view]+" | ClanGen Simulator";setSearch("");setFilter("all");setLimit(12);void refresh();},[view]);
  async function favorite(id:string){if(busy)return;setBusy(true);try{await clangenRunner.toggleFavorite(id);await refresh();}catch(e){console.error(e);setError("Could not save favorite.");}finally{setBusy(false);}}
  const matches=(s:string)=>s.toLowerCase().includes(search.trim().toLowerCase());
- const current=data?.family.find(c=>c.id===selected);
  return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/"+view,label:titles[view]}]}><h2>{titles[view]}</h2>
  {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
  {!data?<p>Loading…</p>:<>
@@ -47,11 +32,6 @@ export default function OrganizationPage({view}:{view:View}){
  <label>Find patient <input value={search} onChange={e=>setSearch(e.target.value)}/></label> <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All patients</option><option value="major">Major conditions</option><option value="infectious">Infectious</option><option value="unable">Unable to work</option></select>
  {data.patients.filter(p=>matches(p.name)&&(filter==="all"||filter==="unable"&&!p.canWork||filter==="major"&&p.conditions.some(c=>c.severity==="major")||filter==="infectious"&&p.conditions.some(c=>c.infectious))).sort((a,b)=>Number(a.canWork)-Number(b.canWork)).map(p=><details key={p.id} style={panel}><summary>{p.name} · {p.conditions.length} conditions {!p.canWork&&"· unable to work"}</summary><p>{link(p)}</p>{p.conditions.map(c=><div key={c.kind+c.name}><b>{c.name}</b> · {c.kind} · {c.severity}{c.infectious?" · infectious":""}<p>{c.moons===null?"Onset not recorded":c.moons+" moons with condition"}{c.remaining!==null?" · "+c.remaining+" estimated recovery moons":""}</p></div>)}</details>)}
  <details open><summary>Herb inventory</summary>{Object.entries(data.herbs).sort(([a],[b])=>a.localeCompare(b)).map(([h,n])=><div key={h} style={{display:"flex",justifyContent:"space-between",padding:4}}><span>{h}</span><b>{n}</b></div>)}{!Object.keys(data.herbs).length&&<p>No herbs recorded.</p>}</details></>}
- {view==="family"&&<>
- <label>Find cat <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name"/></label>
- <select value={selected} onChange={e=>setSelected(e.target.value)} style={{width:"100%"}}><option value="">Choose a cat</option>{data.family.filter(c=>matches(c.name)||c.id===selected).sort((a,b)=>a.name.localeCompare(b.name)).map(c=><option key={c.id} value={c.id}>{c.name}{c.dead?" (deceased)":""}</option>)}</select>
- <label>Direction <select value={direction} onChange={e=>setDirection(e.target.value as "parents"|"children")}><option value="children">Descendants</option><option value="parents">Ancestors</option></select></label> <label>Generations <select value={depth} onChange={e=>setDepth(Number(e.target.value))}>{[1,2,3,4,5,6].map(n=><option key={n}>{n}</option>)}</select></label>
- {current&&<div style={panel}><FamilyBranch id={current.id} nodes={data.family} direction={direction} depth={depth} seen={[]}/><p>Biological parents: {current.parents.map(id=>data.family.find(c=>c.id===id)).filter((c):c is FamilyNode=>!!c).map(c=><span key={c.id}>{link(c)} </span>)}</p><p>Adoptive parents: {current.adoptive.map(id=>data.family.find(c=>c.id===id)).filter((c):c is FamilyNode=>!!c).map(c=><span key={c.id}>{link(c)} </span>)}</p></div>}<p>Includes recorded biological and adoptive links. Unknown ancestry cannot be reconstructed.</p></>}
  {view==="history"&&<>
  <p>Recorded from moon {data.started}. Earlier events may not be available.</p>
  <label>Search events <input value={search} onChange={e=>setSearch(e.target.value)}/></label> <label>Category <select value={filter} onChange={e=>setFilter(e.target.value)}>{["all","births/deaths","ceremony","health","relation","misc","other_clans"].map(t=><option key={t}>{t}</option>)}</select></label>
