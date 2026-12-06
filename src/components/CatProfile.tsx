@@ -22,7 +22,7 @@ function CommaSeparatedProfileLinks({ cats }: { cats: Cat[] }) {
   );
 }
 
-function CatProfile({ cat }: { cat: Cat }) {
+function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
 
   const [showExp, setShowExp] = useState<Boolean>(false);
 
@@ -32,6 +32,12 @@ function CatProfile({ cat }: { cat: Cat }) {
       setShowExp(true);
     }
   }, [])
+  if(compact) return <div className="cat-identity">
+      <strong className="cat-identity__rank">{cat.status}</strong>
+      <div>{cat.moons} <Pluralize num={cat.moons}>moon</Pluralize> · {cat.age}</div>
+      <div>{cat.gender} · {cat.trait}</div>
+      {cat.lives != null && <div><b>{cat.lives}</b> remaining {cat.lives===1?"life":"lives"}</div>}
+    </div>;
   return (
     <>
       <ul className="row-list cat-profile__list">

@@ -25,3 +25,15 @@
 .next-prev__button:hover {
   background-color: var(--button-hovered-background-color);
 }
+
+.cat-identity-row {display:flex;align-items:center;gap:14px;margin:12px 0;min-width:0;}
+.cat-identity-row > :first-child {flex-shrink:0;}
+.cat-identity {flex:1;min-width:0;display:grid;gap:5px;overflow-wrap:anywhere;}
+.cat-identity__rank {text-transform:capitalize;font-size:1.15rem;}
+.cat-profile-sections {display:grid;gap:6px;margin-top:8px;}
+.cat-profile-sections > div {min-width:0;}
+.cat-profile-sections .manage-section {margin:0;width:100%;box-sizing:border-box;}
+.cat-profile-sections .details-content {overflow-wrap:anywhere;padding:0 4px 6px;}
+.cat-profile-sections .details-content h4 {margin:12px 0 5px;}
+.cat-profile-sections .details-content p {margin:7px 0;}
+.cat-profile-sections summary {box-sizing:border-box;}
