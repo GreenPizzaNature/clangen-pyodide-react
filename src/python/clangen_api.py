@@ -804,9 +804,9 @@ Patrol.calculate_success=_special_patrol_success
 
 # Persistent life development; memories come from actual state transitions.
 _DEV_ASSESSMENTS={
- "apprentice":{"hunting":14,"combat":14,"tracking":10,"endurance":10},
- "medicine cat apprentice":{"herbs":14,"healing":14,"tracking":10},
- "mediator apprentice":{"diplomacy":14,"teaching":10},
+ "apprentice":{"hunting":18,"combat":18,"tracking":13,"endurance":13},
+ "medicine cat apprentice":{"herbs":18,"healing":18,"tracking":13},
+ "mediator apprentice":{"diplomacy":18,"teaching":13},
 }
 _DEV_PARENT_STYLES=("nurturing","protective","strict","neglectful","permissive","demanding","overprotective","encouraging")
 def _development_record(cat):
@@ -938,8 +938,8 @@ def _dev_assessment(cat):
   if not req:return None
   points=_special_skill_record(cat)["points"]
   rec=_development_record(cat)
-  return {"requirements":[{"name":s,"level":round(points[s],1),"required":n} for s,n in req.items()],
-    "ready":cat.moons>=10 and all(points[s]>=n for s,n in req.items()),
+  return {"requirements":[{"name":s,"level":round(points[s],1),"required":round(n*(1.25 if cat.moons==10 else 1.10 if cat.moons==11 else 1),1)} for s,n in req.items()],
+    "ready":cat.moons>=10 and all(points[s]>=n*(1.25 if cat.moons==10 else 1.10 if cat.moons==11 else 1) for s,n in req.items()),
     "last":rec.get("assessment")}
 
 def _dev_career(cat,rec):
@@ -1648,6 +1648,10 @@ def _training_review(cat):
 def _training_assessment_reason(cat):
   if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
   if cat.moons<10:return "Minimum age is 10 moons"
+  if cat.moons<12 and not _training_pass(cat):
+    points=_special_skill_record(cat)["points"]
+    req=_DEV_ASSESSMENTS[cat.status]
+    if not all(points[s]>=n*(1.25 if cat.moons==10 else 1.10) for s,n in req.items()):return "Early assessment requires above-average skills; standard assessment begins at 12 moons"
   if _training_pass(cat):return "Passed; awaiting ceremony"
   if any(a["moon"]==game.clan.age for a in _training_history(cat)):return "Assessment already attempted this moon"
   if cat.not_working():return "Apprentice is unwell"
@@ -1715,9 +1719,9 @@ def assess_apprentice(cid):
   margin=sum(points[s]-n for s,n in req.items())/len(req)
   e=rec["emotions"]
   # A prepared average apprentice should usually pass on the first try.
-  age_bonus=max(0,min(.06,(cat.moons-10)*.02))
+  age_bonus=max(-.12,min(.08,(cat.moons-12)*.06))
   retries=sum(1 for a in _training_history(cat) if a.get("role")==cat.status and not a.get("passed"))
-  chance=max(.75,min(.99,.90+age_bonus+min(.04,retries*.02)+margin/300+(e["confidence"]-50)/500-e["stress"]/800))
+  chance=max(.60,min(.98,.84+age_bonus+min(.06,retries*.02)+margin/300+(e["confidence"]-50)/500-e["stress"]/800))
   roll=random.random()
   # Age-limit review is a formal supported assessment, not automatic graduation.
   result="supported pass" if review else "exceptional pass" if roll<chance*.12 else "pass" if roll<chance*.8 else "barely passed" if roll<chance else "failed"
@@ -1747,7 +1751,7 @@ def get_training():
     if c.status not in _TRAINING_LESSONS:continue
     mentor=_training_mentor(c)
     info=_dev_assessment(c)
-    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":info["requirements"],"experience":c.experience_level,"experienceReady":c.experience_level not in ("untrained","trainee"),"lessons":list(_TRAINING_LESSONS[c.status]),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
+    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":info["requirements"],"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":list(_TRAINING_LESSONS[c.status]),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
 def _is_patrollable(the_cat):
@@ -2644,6 +2648,7 @@ def _survival_role_event(a, b, message, changes):
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   assessment_result=None
+  if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<10 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
   if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
     if cat.moons<10 or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
     assessment_result="passed"
