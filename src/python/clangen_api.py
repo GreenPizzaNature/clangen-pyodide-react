@@ -1892,8 +1892,9 @@ _TRAINING_MENTORS={"apprentice":("warrior","leader","deputy"),"medicine cat appr
 _TRAINING_PROMOTION={"apprentice":"warrior","medicine cat apprentice":"medicine cat","mediator apprentice":"mediator"}
 def _training_turn():
   turn=clangensim_data.get("training_turn_v1")
-  if not turn or turn.get("moon")!=game.clan.age:
-    turn={"moon":game.clan.age,"used":[]}
+  day=clangensim_data.get("dawn",{}).get("day")
+  if not turn or turn.get("moon")!=game.clan.age or turn.get("day")!=day:
+    turn={"moon":game.clan.age,"day":day,"used":[]}
     clangensim_data["training_turn_v1"]=turn
   return turn
 def _training_used(cid):
@@ -1978,11 +1979,11 @@ def _training_run(cat,lesson):
   factor={"exceptional":1.5,"successful":1,"difficult":.65}[outcome]
   gains=[]
   for i,skill in enumerate(_TRAINING_LESSONS[cat.status][lesson]):
-    gain=_special_skill_gain(cat,skill,(5 if i==0 else 3)*factor,mentor)
+    gain=_special_skill_gain(cat,skill,(5 if i==0 else 3)*factor*_dawn_action_scale(),mentor)
     if gain:gains.append(f"+{gain:g} {skill}")
-  teaching=_special_skill_gain(mentor,"teaching",2*factor)
+  teaching=_special_skill_gain(mentor,"teaching",2*factor*_dawn_action_scale())
   before=cat.experience
-  cat.experience+=max(1,round(4*factor*_survival_learning(cat)[1]))
+  cat.experience+=max(0 if "dawn" in clangensim_data else 1,round(4*factor*_survival_learning(cat)[1]*_dawn_action_scale()))
   gained=cat.experience-before
   _training_spend([cat,mentor])
   _dev_emotion(rec,confidence=4 if outcome!="difficult" else -2,stress=-2 if outcome!="difficult" else 3)
@@ -4648,14 +4649,45 @@ def _century_disaster():
     record["clans"][other.name]={"before":len(living),"deaths":[_rival_name(c) for c in victims],"survivors":len(survivors)}
   game.cur_events_list.insert(1,Single_Event("Regional disaster report: "+"; ".join(f"{name}Clan: {len(data['deaths'])} dead, {data['survivors']} survivors" for name,data in record["clans"].items())+".",["century_disaster","other_clans"]))
 
+def _dawn_action_scale():
+  return .15 if "dawn" in clangensim_data else 1
+
+def _dawn_daily_events():
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  if not living:return
+  for cat in random.sample(living,min(len(living),max(1,len(living)//8))):
+    if random.random()>.38:continue
+    others=[c for c in living if c.ID!=cat.ID]
+    if others and random.random()<.55:
+      other=random.choice(others)
+      rel=cat.relationships.get(other.ID)
+      positive=not rel or random.random()<max(.15,min(.85,.6+(rel.trust-rel.dislike)/200))
+      if rel:
+        stat="platonic_like" if positive else "dislike"
+        setattr(rel,stat,min(100,getattr(rel,stat)+1))
+      line=random.choice(["shares a quiet moment with","exchanges stories with","enjoys spending time with"] if positive else ["disagrees with","has a tense conversation with","feels irritated by"])
+      game.cur_events_list.append(Single_Event(f"{cat.name} {line} {other.name}.",["interaction"],[cat.ID,other.ID]))
+    else:
+      lines=["watches the clouds drift over camp.","takes a moment to rest in a sheltered spot.","listens to the sounds of the territory.","reflects on the day ahead."]
+      if cat.moons>=6 and not cat.not_working():lines+=["practices moving quietly through the undergrowth.","checks familiar paths for signs of prey."]
+      game.cur_events_list.append(Single_Event(f"{cat.name} {random.choice(lines)}",["misc"],[cat.ID]))
+
 def dawn_skip(days):
   state=clangensim_data.get("dawn")
   if state is None or days not in (1,7,30): raise ValueError("Invalid Dawn time skip")
+  _story_archive()
+  batch=[]
   for _ in range(days):
+    game.cur_events_list.clear()
     state["day"]+=1
+    current_patrols.clear()
+    game.patrolled.clear()
+    game.mediated.clear()
     if state["day"]%30==0: _native_moonskip()
-    elif random.random()<.08:
-      game.cur_events_list.append(Single_Event("Another day passes as the founding cats explore their new home.", "misc"))
+    _dawn_daily_events()
+    _story_archive()
+    batch.extend(game.cur_events_list)
+  game.cur_events_list[:]=batch
 
 def moonskip():
   if "dawn" in clangensim_data: return dawn_skip(30)
@@ -4925,10 +4957,10 @@ def finish_patrol(id, action):
       return to_js([f"{cat.name} returns without hunting.","No prey caught.",None])
     points=_special_skill_record(cat)["points"].get("hunting",0)
     success=random.random()<min(.95,.55+points/250)
-    prey=random.randint(2,4) if success else 0
+    prey=1 if success else 0
     if prey:game.clan.freshkill_pile.add_freshkill(prey)
     _training_spend([cat])
-    _special_skill_gain(cat,"hunting",2.4 if success else 1.2)
+    _special_skill_gain(cat,"hunting",(2.4 if success else 1.2)*_dawn_action_scale())
     return to_js([f"{cat.name} "+("successfully catches prey." if success else "loses the prey trail."),f"Fresh-kill added: {prey}.",None])
   if action == "decline":
     # A refusal is a completed decision, not a new patrol or a reroll.
@@ -4941,7 +4973,7 @@ def finish_patrol(id, action):
       print("Decline narrative fallback:", exc)
       text = "The patrol decides not to get involved and returns to camp."
     _training_spend(patrol.patrol_cats)
-    return to_js([str(text), "Patrol declined. The cats return to camp without resolving the encounter. Their patrol allowance is used for this moon.", None])
+    return to_js([str(text), "Patrol declined. The cats return to camp without resolving the encounter. Their patrol allowance is used for this turn.", None])
   if any(not _is_patrollable(c) for c in patrol.patrol_cats):
     raise CatCantWork
   outcome = patrol.proceed_patrol(action)
@@ -4953,7 +4985,7 @@ def finish_patrol(id, action):
       mentor=Cat.all_cats.get(temporary_id) if temporary_id else Cat.fetch_cat(cat.mentor) if cat.mentor else None
       if mentor and (mentor not in patrol.patrol_cats or "mentor restriction" in _justice_restrictions(mentor)):mentor=None
       for i,skill in enumerate(skills):
-        _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5),mentor)
+        _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5)*_dawn_action_scale(),mentor)
       if temporary_id and _survival_active(cat) and _survival_active(mentor) and not mentor.not_working():
         _special_skill_gain(mentor,"teaching",1.0)
   arrivals = _review_newcomers()
@@ -4984,7 +5016,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
     rel=source.create_one_relationship(target)
     if rel is None:raise ValueError("Relationship unavailable.")
     before={stat:getattr(rel,stat) for stat in _EVENT_STATS}
-    factor=.5 if difficult else 1
+    factor=(.5 if difficult else 1)*_dawn_action_scale()
     direction=-1 if sabotage else 1
     changes={
       "dislike":-direction*max(1,round((random.randint(5,9)+bonus)*factor)),
@@ -5011,8 +5043,8 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   pairs.append([mediated1,mediated2])
   game.mediated.append([mediated1,mediated2])
   _training_spend([counselor])
-  counselor.experience+=2 if difficult else 4
-  _special_skill_gain(counselor,"diplomacy",1.5 if difficult else 2.5)
+  counselor.experience+=round((2 if difficult else 4)*_dawn_action_scale())
+  _special_skill_gain(counselor,"diplomacy",(1.5 if difficult else 2.5)*_dawn_action_scale())
   title=f"{counselor.name}: "+("Difficult session — smaller changes" if difficult else "Sabotage completed" if sabotage else "Mediation completed")
   message=title+"\n"+"\n".join(lines)
   game.cur_events_list.append(Single_Event(message,"relation",[mediated1,mediated2]))

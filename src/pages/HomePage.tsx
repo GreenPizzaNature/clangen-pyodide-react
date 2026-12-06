@@ -42,6 +42,7 @@ function HomePage() {
   return (
     <BasePage>
       <ClanInfoDisplay />
+      {clanInfo?.gameMode==="dawn"&&<p>Day {(clanInfo.dawnDay||0)+1} · Week {Math.floor((clanInfo.dawnDay||0)/7)+1} · Moon {clanInfo.age}</p>}
       <img
         style={{ maxWidth: "100%", maxHeight: "400px" }}
         src={getCampBGPathByClan(clanInfo)}
@@ -84,7 +85,6 @@ function HomePage() {
         </Link>
       </div>
 
-      <p><Link className="btn" to="/dawn">Dawn of the Clans — New game</Link></p>
       <div className="button-row">
         <FileUploadButton
           accept=".sav,.zip,application/zip,application/octet-stream"
