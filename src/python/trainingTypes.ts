@@ -1,0 +1,2 @@
+export type TrainingHistory={moon:number;age:number;role:string;result:string;passed:boolean;assessor:string;catID?:string;catName?:string};
+export type TrainingRow={id:string;name:string;role:string;age:number;mentor:string|null;mentorID:string|null;requirements:{name:string;level:number;required:number}[];experience:string;experienceReady:boolean;lessons:string[];trainingReason:string;assessmentReason:string;passed:boolean;review:boolean;history:TrainingHistory[]};

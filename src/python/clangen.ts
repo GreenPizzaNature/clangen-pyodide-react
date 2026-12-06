@@ -19,6 +19,7 @@ import type {
 } from "./types";
 
 import clangenApiUrl from "./clangen_api.py?url";
+import type {TrainingRow,TrainingHistory} from "./trainingTypes";
 
 class Clangen {
   private _pyodide?: PyodideInterface;
@@ -243,6 +244,18 @@ class Clangen {
   /**
    * Gets cats who can patrol this moon.
    */
+  public async getTraining(): Promise<{rows:TrainingRow[];history:TrainingHistory[]}> {
+    return this._clangenApi.get_training();
+  }
+  public async trainApprentice(id:string,lesson:string):Promise<string>{
+    try{const result=this._clangenApi.train_apprentice(id,lesson);await this.saveGame();return result;}catch(e){console.error(e);throw Error("Training unavailable. Refresh and check the pair.");}
+  }
+  public async trainAllApprentices():Promise<string[]>{
+    try{const result=this._clangenApi.train_all_apprentices();await this.saveGame();return Array.from(result);}catch(e){console.error(e);throw Error("Training could not finish. Refresh to check progress.");}
+  }
+  public async assessApprentice(id:string):Promise<string>{
+    try{const result=this._clangenApi.assess_apprentice(id);await this.saveGame();return result;}catch(e){console.error(e);throw Error("Assessment unavailable. Refresh and check requirements.");}
+  }
   public async getPatrollableCats(): Promise<Cat[]> {
     return this._clangenApi.get_patrollable_cats();
   }

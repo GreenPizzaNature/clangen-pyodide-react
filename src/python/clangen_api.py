@@ -1236,8 +1236,152 @@ def get_potentional_adoptive_parents(cat_id):
                     ]
     return to_js(valid_parents, dict_converter=js.Object.fromEntries)
 
+
+_TRAINING_LESSONS={
+ "apprentice":{"Hunting lessons":("hunting","stealth"),"Combat lessons":("combat","agility"),"Tracking lessons":("tracking","endurance")},
+ "medicine cat apprentice":{"Herb identification":("herbs","tracking"),"Medical treatment":("healing","herbs")},
+ "mediator apprentice":{"Conflict resolution":("diplomacy","teaching"),"Teaching practice":("teaching","diplomacy")}
+}
+_TRAINING_MENTORS={"apprentice":("warrior","leader","deputy"),"medicine cat apprentice":("medicine cat",),"mediator apprentice":("mediator",)}
+_TRAINING_PROMOTION={"apprentice":"warrior","medicine cat apprentice":"medicine cat","mediator apprentice":"mediator"}
+def _training_turn():
+  turn=clangensim_data.get("training_turn_v1")
+  if not turn or turn.get("moon")!=game.clan.age:
+    turn={"moon":game.clan.age,"used":[]}
+    clangensim_data["training_turn_v1"]=turn
+  return turn
+def _training_used(cid):
+  return cid in _training_turn()["used"]
+def _training_spend(cats):
+  used=_training_turn()["used"]
+  for c in cats:
+    if c.ID not in used:used.append(c.ID)
+    if c.ID not in game.patrolled:game.patrolled.append(c.ID)
+def _training_member(c):
+  return _survival_active(c) and c.ID in game.clan.clan_cats
+def _training_busy(c):
+  return c.ID in game.patrolled or _training_used(c.ID) or any(c.ID==p.ID for patrol in current_patrols.values() for p in patrol.patrol_cats)
+def _training_mentor(cat):
+  mentor=Cat.all_cats.get(cat.mentor)
+  return mentor if _training_member(mentor) and mentor.status in _TRAINING_MENTORS.get(cat.status,()) else None
+def _training_available(cat):
+  mentor=_training_mentor(cat)
+  if not _training_member(cat):return "Not a living Clan member"
+  if not mentor:return "No eligible assigned mentor"
+  if cat.not_working() or mentor.not_working():return "Apprentice or mentor is unwell"
+  if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their patrol allowance"
+  return ""
+def _training_history(cat):
+  rec=_development_record(cat)
+  return rec.setdefault("formalAssessments",[])
+def _training_pass(cat):
+  return any(a.get("role")==cat.status and a.get("passed") for a in _training_history(cat))
+def _training_review(cat):
+  return cat.moons>=game.config["graduation"]["max_apprentice_age"].get(cat.status,25)
+def _training_assessment_reason(cat):
+  if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
+  if cat.moons<10:return "Minimum age is 10 moons"
+  if _training_pass(cat):return "Passed; awaiting ceremony"
+  if any(a["moon"]==game.clan.age for a in _training_history(cat)):return "Assessment already attempted this moon"
+  if cat.not_working():return "Apprentice is unwell"
+  mentor=_training_mentor(cat)
+  if not mentor or mentor.not_working():
+    # Prolonged apprenticeships may use an independent senior assessor.
+    if not _training_review(cat) or not any(_training_member(c) and c.status in _TRAINING_MENTORS[cat.status] and not c.not_working() for c in Cat.all_cats.values()):
+      return "No healthy assessor available"
+  if not _training_review(cat):
+    if cat.experience_level in ("untrained","trainee"):return "Needs more experience"
+    if not _dev_assessment(cat)["ready"]:return "Skill requirements not met"
+  return ""
+def _training_run(cat,lesson):
+  if cat.status not in _TRAINING_LESSONS or lesson not in _TRAINING_LESSONS[cat.status]:raise ValueError("Invalid lesson for this role")
+  reason=_training_available(cat)
+  if reason:raise ValueError(reason)
+  mentor=_training_mentor(cat)
+  rec=_development_record(cat)
+  rel=cat.relationships.get(mentor.ID)
+  chance=_survival_learning(cat)[2]+(_special_skill_record(mentor)["points"]["teaching"]-30)/200
+  chance+=(rec["emotions"]["confidence"]-50)/250-rec["emotions"]["stress"]/350
+  if rel:chance+=(rel.trust-rel.dislike)/300
+  chance=max(.15,min(.95,chance))
+  roll=random.random()
+  outcome="exceptional" if roll<chance*.15 else "successful" if roll<chance else "difficult"
+  factor={"exceptional":1.5,"successful":1,"difficult":.45}[outcome]
+  gains=[]
+  for i,skill in enumerate(_TRAINING_LESSONS[cat.status][lesson]):
+    gain=_special_skill_gain(cat,skill,(5 if i==0 else 3)*factor,mentor)
+    if gain:gains.append(f"+{gain:g} {skill}")
+  teaching=_special_skill_gain(mentor,"teaching",2*factor)
+  before=cat.experience
+  cat.experience+=max(1,round(4*factor*_survival_learning(cat)[1]))
+  gained=cat.experience-before
+  _training_spend([cat,mentor])
+  _dev_emotion(rec,confidence=4 if outcome!="difficult" else -2,stress=-2 if outcome!="difficult" else 3)
+  details=", ".join(gains+[f"+{gained:g} experience",f"mentor +{teaching:g} teaching"])
+  msg=f"{cat.name} completes {lesson.lower()} with {mentor.name}: {outcome} session ({details})."
+  _dev_memory(cat,msg,"positive" if outcome!="difficult" else "neutral")
+  game.cur_events_list.append(Single_Event(msg,"misc",[cat.ID,mentor.ID]))
+  return msg
+def train_apprentice(cid,lesson):
+  return _training_run(Cat.all_cats[cid],lesson)
+def train_all_apprentices():
+  results=[]
+  for cat in sorted(Cat.all_cats.values(),key=lambda c:(-c.moons,c.ID)):
+    if cat.status not in _TRAINING_LESSONS or _training_available(cat):continue
+    points=_special_skill_record(cat)["points"]
+    req=_DEV_ASSESSMENTS[cat.status]
+    lessons=_TRAINING_LESSONS[cat.status]
+    lesson=max(lessons,key=lambda l:sum(max(0,req.get(s,0)-points[s]) for s in lessons[l]))
+    results.append(_training_run(cat,lesson))
+  return to_js(results)
+def assess_apprentice(cid):
+  cat=Cat.all_cats[cid]
+  reason=_training_assessment_reason(cat)
+  if reason:raise ValueError(reason)
+  rec=_development_record(cat)
+  mentor=_training_mentor(cat)
+  if not mentor or mentor.not_working():
+    mentor=next(c for c in Cat.all_cats.values() if _training_member(c) and c.status in _TRAINING_MENTORS[cat.status] and not c.not_working())
+  review=_training_review(cat)
+  points=_special_skill_record(cat)["points"]
+  req=_DEV_ASSESSMENTS[cat.status]
+  margin=sum(points[s]-n for s,n in req.items())/len(req)
+  e=rec["emotions"]
+  chance=max(.35,min(.97,.78+margin/150+(e["confidence"]-50)/250-e["stress"]/400))
+  roll=random.random()
+  # Age-limit review is a formal supported assessment, not automatic graduation.
+  result="supported pass" if review else "exceptional pass" if roll<chance*.12 else "pass" if roll<chance*.8 else "barely passed" if roll<chance else "failed"
+  passed=result!="failed"
+  item={"moon":game.clan.age,"age":cat.moons,"role":cat.status,"result":result,"passed":passed,"assessor":str(mentor.name)}
+  _training_history(cat).append(item)
+  rec["assessment"]={"moon":game.clan.age,"result":result}
+  _dev_emotion(rec,confidence=8 if passed else -4,stress=-4 if passed else 6)
+  if result=="exceptional pass":_survival_rep_add(cat,"helpful")
+  msg=f"{cat.name} receives a {result} in their promotion assessment with {mentor.name}."
+  _dev_memory(cat,msg,"positive" if passed else "negative")
+  game.cur_events_list.append(Single_Event(msg,"ceremony",[cat.ID,mentor.ID]))
+  # Eligible apprentices can graduate immediately, including at exactly 10 moons.
+  if passed:
+    events_class.load_ceremonies()
+    events_class.ceremony(cat,_TRAINING_PROMOTION[cat.status],"early" if cat.moons==10 else "prepared")
+    if cat.status not in _TRAINING_LESSONS:msg+=f" Now {cat.name}, officially promoted."
+    else:msg+=" Awaiting ceremony."
+  return msg
+def get_training():
+  rows=[]
+  history=[]
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    rec=_development_record(c)
+    for a in rec.get("formalAssessments",[]):history.append(dict(a,catID=c.ID,catName=str(c.name)))
+    if c.status not in _TRAINING_LESSONS:continue
+    mentor=_training_mentor(c)
+    info=_dev_assessment(c)
+    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":info["requirements"],"experience":c.experience_level,"experienceReady":c.experience_level not in ("untrained","trainee"),"lessons":list(_TRAINING_LESSONS[c.status]),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
+  return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
+
 def _is_patrollable(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and the_cat.ID not in game.patrolled and the_cat.status not in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
       ] and not the_cat.outside and not the_cat.not_working()
 
@@ -1257,7 +1401,7 @@ def get_patrollable_cats():
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def _can_mediate(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and the_cat.ID not in game.patrolled and the_cat.status in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and the_cat.status in [
             'mediator', 'mediator apprentice'
           ] and not the_cat.outside and not the_cat.not_working()
 
@@ -2082,17 +2226,9 @@ def _survival_role_event(a, b, message, changes):
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   assessment_result=None
-  if cat.status in _DEV_ASSESSMENTS and promoted_to in ("warrior","medicine cat","mediator"):
-    rec=_development_record(cat)
-    maximum=game.config["graduation"]["max_apprentice_age"][cat.status]
-    assessment=_dev_assessment(cat)
-    if not assessment["ready"] and cat.moons<maximum:
-      if (rec.get("assessment") or {}).get("moon")!=game.clan.age:
-        rec["assessment"]={"moon":game.clan.age,"result":"needs more training"}
-        _dev_emotion(rec,stress=4,confidence=-3)
-        game.cur_events_list.append(Single_Event(f"{cat.name} needs more practice before passing the assessment.","ceremony",[cat.ID]))
-      return
-    assessment_result="passed" if assessment["ready"] else "age-limit graduation"
+  if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
+    if cat.moons<10 or not _training_pass(cat) or cat.not_working():return
+    assessment_result="passed"
   leader = game.clan.leader
   if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
     trait = _survival_trait_label(leader)
@@ -2120,8 +2256,8 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
   if assessment_result and cat.status==promoted_to:
     rec=_development_record(cat)
-    rec["assessment"]={"moon":game.clan.age,"result":assessment_result}
-    _dev_memory(cat,"Passed the apprenticeship assessment." if assessment_result=="passed" else "Graduated at the maximum training age.","positive")
+    if cat.moons<=11:
+      _dev_memory(cat,f"Graduated exceptionally early at {cat.moons} moons.","positive")
   return result
 
 type(events_class).ceremony = _survival_ceremony
@@ -2615,6 +2751,7 @@ def moonskip():
   _rival_states()
   _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
+  game.config['graduation']['min_graduating_age']=10
   before_mates = _survival_mate_pairs()
   events_class.one_moon()
   _survival_record_native_mates(before_mates)
@@ -2742,8 +2879,11 @@ def start_patrol(patrol_members, patrol_type):
 def finish_patrol(id, action):
   _initialize_closed_clan()
   patrol = current_patrols.pop(id)
+  if action != "decline" and any(not _is_patrollable(c) for c in patrol.patrol_cats):
+    raise CatCantWork
   outcome = patrol.proceed_patrol(action)
   if action != "decline":
+    _training_spend(patrol.patrol_cats)
     skills = _SPECIAL_PATROL_SKILLS.get(getattr(patrol,"survival_skill_type",""),())
     for cat in patrol.patrol_cats:
       mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
@@ -2769,7 +2909,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
     allow_romantic=allow_romantic,
     sabotage=sabotage)
   game.mediated.append([mediated1, mediated2])
-  game.patrolled.append(mediator)
+  _training_spend([Cat.all_cats[mediator]])
   _special_skill_gain(Cat.all_cats[mediator],"diplomacy",2.5)
   return result
 

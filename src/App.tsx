@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router";
 import SkillsPage from "./pages/SkillsPage";
+import TrainingPage from "./pages/TrainingPage";
 import OtherClansPage from "./pages/OtherClansPage";
 import HomePage from "./pages/HomePage";
 import NewClanPage from "./pages/NewClanPage";
@@ -34,6 +35,7 @@ function App() {
             <Route path="/moonskip" element={<NextMoonPage />} />
             <Route path="/events" element={<EventsPage />} />
             <Route path="/patrols" element={<PatrolsPage />} />
+            <Route path="/training" element={<TrainingPage />} />
             <Route path="/mediate" element={<MediationPage />} />
             <Route path="/other-clans" element={<OtherClansPage />} />
             <Route path="/skills" element={<SkillsPage />} />

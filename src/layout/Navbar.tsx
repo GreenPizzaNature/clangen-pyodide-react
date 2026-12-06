@@ -35,6 +35,7 @@ function Navbar() {
       <Link tabIndex={0} className=" nav-item" to="/patrols">
         Patrol
       </Link>
+      <Link tabIndex={0} className=" nav-item" to="/training">Training</Link>
       <Link tabIndex={0} className=" nav-item" to="/mediate">
         Mediate
       </Link>

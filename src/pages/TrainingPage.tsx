@@ -1,0 +1,43 @@
+import {useEffect,useState} from "react";
+import {Link} from "react-router";
+import BasePage from "../layout/BasePage";
+import {clangenRunner} from "../python/clangenRunner";
+import type {TrainingRow,TrainingHistory} from "../python/trainingTypes";
+const roles=[["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
+export default function TrainingPage(){
+ const [rows,setRows]=useState<TrainingRow[]>([]);
+ const [history,setHistory]=useState<TrainingHistory[]>([]);
+ const [busy,setBusy]=useState(false);
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState("");
+ const [results,setResults]=useState<string[]>([]);
+ const [choices,setChoices]=useState<Record<string,string>>({});
+ async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);}
+ useEffect(()=>{document.title="Training | ClanGen Simulator";refresh().catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
+ async function run(action:()=>Promise<string|string[]>){if(busy)return;setBusy(true);setError("");try{const out=await action();setResults(typeof out==="string"?[out]:out);await refresh();}catch(e){setError(String(e));try{await refresh();}catch{}}finally{setBusy(false);}}
+ const ready=rows.filter(c=>!c.assessmentReason);
+ const waiting=rows.filter(c=>c.passed);
+ const available=rows.filter(c=>!c.trainingReason);
+ return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/training",label:"Training"}]}>
+ <h2>Training</h2><p>One lesson or patrol per cat each moon. Graduation requires a formal assessment and a minimum age of 10 moons.</p>
+ {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
+ {loading?<p>Loading apprentices…</p>:<>
+ <p>{rows.length} apprentices · {ready.length} eligible for assessment · {waiting.length} awaiting ceremony</p>
+ <button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all available apprentices ({available.length})</button>
+ {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
+ {roles.map(([role,label])=>{const group=rows.filter(c=>c.role===role);return <details key={role} open><summary>{label} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:8,padding:10,margin:"10px 0"}}>
+ <h3 style={{margin:0}}><Link to={`/cats/${c.id}`}>{c.name}</Link></h3>
+ <p>{c.age} moons · Mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:"Unassigned"}</p>
+ <p>Experience: {c.experience} {c.experienceReady?"(met)":"(needs practice)"}</p>
+ {c.requirements.map(s=><div key={s.name}><div style={{display:"flex",justifyContent:"space-between"}}><span>{s.name}</span><span>{s.level}/{s.required} · {s.level>=s.required?"Met":"Training"}</span></div><progress value={Math.min(s.level,s.required)} max={s.required} style={{width:"100%"}}/></div>)}
+ <label>Focused lesson <select value={choices[c.id]??c.lessons[0]} onChange={e=>setChoices(old=>({...old,[c.id]:e.target.value}))}>{c.lessons.map(l=><option key={l}>{l}</option>)}</select></label>
+ <button disabled={busy||!!c.trainingReason} onClick={()=>run(()=>clangenRunner.trainApprentice(c.id,choices[c.id]??c.lessons[0]))}>Train with mentor</button>
+ {c.trainingReason&&<p><small>{c.trainingReason}</small></p>}
+ <p><b>{c.passed?"Awaiting ceremony":c.review?"Extended apprenticeship review":c.assessmentReason||"Eligible for promotion assessment"}</b></p>
+ </div>)}</details>;})}
+ <details open><summary>Promotion assessments ({ready.length})</summary>{ready.map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><b>{c.name}</b> · {c.age} moons {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>
+ <details><summary>Awaiting graduation ({waiting.length})</summary>{waiting.map(c=><p key={c.id}>{c.name} · passed assessment; ceremony may occur next moon.</p>)}</details>
+ <details><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><p key={i}>Moon {h.moon} · <Link to={`/cats/${h.catID}`}>{h.catName}</Link> ({h.age} moons): {h.result} · Assessor: {h.assessor}</p>)}</details>
+ </>}
+ </BasePage>;
+}

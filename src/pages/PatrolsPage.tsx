@@ -62,7 +62,8 @@ function PatrolsPage() {
 
   const [screenState, setScreenState] = useState<ScreenState>("start");
 
-  const disabled = screenState !== "start";
+  const [busy,setBusy]=useState(false);
+  const disabled = screenState !== "start" || busy;
 
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
@@ -91,6 +92,8 @@ function PatrolsPage() {
   }, []);
 
   async function startPatrol() {
+    if(busy)return;
+    setBusy(true);
     try {
       const p = await clangenRunner.startPatrol(selectedCats, patrolType);
       setPatrolArtUrl(getPatrolArtPath(patrolType, p.patrolArt));
@@ -101,11 +104,13 @@ function PatrolsPage() {
       setScreenState("in-progress");
     } catch (exception) {
       alert(exception);
-      reset();
-    }
+      await reset();
+    } finally {setBusy(false);}
   }
 
   async function endPatrol(action: PatrolAction) {
+    if(busy)return;
+    setBusy(true);
     try {
       const [outcomeText, outcomeResult, art] =
         await clangenRunner.finishPatrol(patrolUuid, action);
@@ -118,8 +123,8 @@ function PatrolsPage() {
       setScreenState("wrap-up");
     } catch (exception: any) {
       alert(exception);
-      reset();
-    }
+      await reset();
+    } finally {setBusy(false);}
   }
 
   if (isFirstLoad) {
@@ -154,7 +159,21 @@ function PatrolsPage() {
       <p>If you edit a cat that is currently on patrol, the patrol will end.</p>
 
       <p><Link to="/skills">View Clan skill rankings</Link></p>
-      <fieldset disabled={screenState !== "start"}>
+      <p><Link to="/training">Focused apprentice training & assessments</Link></p>
+      <fieldset disabled={disabled}>
+        <legend>Mentor & apprentice pairs</legend>
+        {possibleCats.filter(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID)).map(c=>{
+          const m=possibleCats.find(m=>m.ID===c.mentor?.ID)!;
+          const both=selectedCats.includes(c.ID)&&selectedCats.includes(m.ID);
+          const next=Array.from(new Set([...selectedCats,c.ID,m.ID]));
+          return <div key={c.ID} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"6px 0"}}>
+            <span>{m.name.display} &amp; {c.name.display}</span>
+            <button disabled={!both&&next.length>6} onClick={()=>setSelectedCats(both?selectedCats.filter(id=>id!==c.ID&&id!==m.ID):next)}>{both?"Remove pair":"Add pair"}</button>
+          </div>;
+        })}
+        {!possibleCats.some(c=>c.mentor&&possibleCats.some(m=>m.ID===c.mentor?.ID))&&<p>No available pairs. See Training for unavailable apprentices.</p>}
+      </fieldset>
+      <fieldset disabled={disabled}>
         <legend>Cats</legend>
         <CatSearch
           catsToSearch={possibleCats}
@@ -250,7 +269,7 @@ function PatrolsPage() {
         <div>
           <button
             tabIndex={0}
-            disabled={selectedCats.length == 0}
+            disabled={busy || selectedCats.length == 0}
             onClick={startPatrol}
           >
             Start Patrol
@@ -260,14 +279,14 @@ function PatrolsPage() {
 
       {screenState === "in-progress" && (
         <div className="button-row">
-          <button tabIndex={0} onClick={() => endPatrol("proceed")}>
+          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("proceed")}>
             Proceed
           </button>
-          <button tabIndex={0} onClick={() => endPatrol("decline")}>
+          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("decline")}>
             Decline
           </button>
           {canAntagonize && (
-            <button tabIndex={0} onClick={() => endPatrol("antag")}>
+            <button tabIndex={0} disabled={busy} onClick={() => endPatrol("antag")}>
               Antagonize
             </button>
           )}
