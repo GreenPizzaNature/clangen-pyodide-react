@@ -3554,10 +3554,84 @@ def _justice_proven_murder(c):
 # Sentences have a perceived severity; individual Clanmates may disagree.
 _JUSTICE_WEIGHT={"dismiss":0,"warning":1,"reprimand":1,"mediation":1.5,"extra duties":2,"supervised patrols":2,"mentor restriction":2.5,"promotion delay":2.5,"camp restriction":3,"demotion":4,"remove leader":5,"exile":6}
 
+def _justice_victim_ties(peer,v):
+  if not v:return False,0
+  rel=peer.relationships.get(v.ID)
+  reverse=v.relationships.get(peer.ID)
+  bond=max([0]+[max(r.platonic_like,r.romantic_love,r.trust) for r in (rel,reverse) if r])
+  family=(v.ID in peer.mate or peer.ID in v.mate or v.ID in peer.previous_mates or
+          v.ID in peer.get_parents() or v.ID in peer.get_children() or
+          peer.is_sibling(v) or v.ID in peer.adoptive_parents or peer.ID in v.adoptive_parents)
+  return family,bond
+
+def _justice_murder_grudges():
+  # Persistent individual grievances, including cases predating this patch.
+  # Public established murders only: no secret player knowledge leaks.
+  for case in list(_justice_state()["cases"]):
+    if not _justice_proven_murder(case):continue
+    a=Cat.all_cats.get(case["actor"]);v=Cat.all_cats.get(case["victim"])
+    if not _training_member(a) or not v:continue
+    records=case.setdefault("murderGrudges",{})
+    weight=_JUSTICE_WEIGHT.get(case.get("punishment"),0)
+    for peer in _justice_adults():
+      if peer.ID==a.ID:continue
+      b=_justice_beliefs(peer);family,bond=_justice_victim_ties(peer,v)
+      closeness=max(70 if family else 0,bond)
+      offender_bond=max(0,_justice_bond(peer,a))
+      rec=records.get(peer.ID)
+      if rec is None:
+        if not family and bond<60 and b["justice"]<60:continue
+        anger=18+closeness*.55+b["justice"]*.24-b["mercy"]*.20-offender_bond*.18
+        anger+=max(0,4-weight)*5
+        if case["remorse"]=="regrets it":anger-=8
+        anger=round(max(0,min(100,anger)))
+        rec={"anger":anger,"family":family,"bond":bond,"lastMoon":-1,"lastAction":game.clan.age-4}
+        records[peer.ID]=rec
+        impact=round(anger*.38)
+        _survival_change_relation(peer,a,{"trust":-impact,"platonic_like":-impact//2,"dislike":impact,"admiration":-impact//2})
+        _dev_memory(peer,f"Learned of {v.name}'s murder by {a.name}; struggles with the consequences.","negative")
+        if family or bond>=70:
+          _dev_emotion(_development_record(peer),grief=12,stress=8)
+          _justice_event(f"{peer.name} cannot easily forgive {a.name} for taking {v.name}'s life.",[peer.ID,a.ID,v.ID],True)
+      if rec["lastMoon"]==game.clan.age:continue
+      rec["lastMoon"]=game.clan.age
+      # Unresolved injustice sustains resentment; remorse and meaningful
+      # accountability permit slow recovery, not instant forgiveness.
+      gap=max(0,_justice_preference(peer,case)-weight)
+      if gap>=2:
+        floor=min(85,15+closeness*.45+b["justice"]*.25)
+        rec["anger"]=round(min(100,max(floor,rec["anger"]+random.choice([-1,0,1,2]))))
+      else:
+        recovery=2 if case["remorse"]=="regrets it" else 1
+        rec["anger"]=max(0,rec["anger"]-recovery)
+      if rec["anger"]>=60 and gap>=2 and random.random()<.35:
+        _survival_change_relation(peer,a,{"trust":-2,"dislike":2})
+      if rec["anger"]<55 or game.clan.age-rec["lastAction"]<4:continue
+      if random.random()>=min(.22,rec["anger"]/500):continue
+      rec["lastAction"]=game.clan.age
+      if b["courage"]>=55:
+        _justice_event(f"{peer.name} demands accountability from {a.name} for {v.name}'s death.",[peer.ID,a.ID,v.ID],True)
+      else:
+        _justice_event(f"{peer.name} still quietly resents {a.name} over {v.name}'s death.",[peer.ID,a.ID,v.ID])
+      # Rare independent retaliation; a new offense has its own consequences.
+      if (family or bond>=70) and rec["anger"]>=80 and b["courage"]>=60 and b["mercy"]<=40 and random.random()<.12:
+        if a.status=="leader":game.clan.leader_lives=max(0,game.clan.leader_lives-1)
+        a.die()
+        msg=f"{peer.name} takes revenge for {v.name}; {a.name} "+("dies." if a.dead else "loses a life.")
+        History.add_death(a,death_text=msg)
+        new=_justice_create(peer,a,"murder" if a.dead else "attempted murder",f"revenge:{game.clan.age}:{peer.ID}:{a.ID}","public")
+        new["evidence"]=100;_justice_public(new)
+        _justice_event(msg,[peer.ID,a.ID,v.ID],True)
+        rec["anger"]=max(0,rec["anger"]-20)
+        break
+
 def _justice_preference(peer,c):
   a=Cat.all_cats.get(c["actor"]);v=Cat.all_cats.get(c["victim"])
   b=_justice_beliefs(peer)
   victim=max(0,_justice_bond(peer,v));accused=_justice_bond(peer,a)
+  if c["offense"]=="murder":
+    family,bond=_justice_victim_ties(peer,v)
+    victim=max(victim,70 if family else 0,bond)
   severity=c["severity"]+(1.2 if c["offense"]=="murder" else 0)
   expected=severity+(b["justice"]-50)/35+(b["tradition"]-50)/90-(b["mercy"]-50)/40+victim/45-accused/48
   expected-=.7 if c["remorse"]=="regrets it" else 0
@@ -3765,18 +3839,22 @@ def _justice_politics(advance=False):
         score-=max(0,gap)*5*(.65+b["justice"]/100)
     if game.clan.freshkill_pile and not game.clan.freshkill_pile.clan_has_enough_food():score-=4
     score=round(max(0,min(100,score)))
-    members.append({"cat":_org_ref(c),"approval":score,"stance":"supporter" if score>=65 else "opposition" if score<=35 else "neutral","influence":2 if c.status in ("deputy","medicine cat","elder") else 1})
+    grievance=max((x.get("murderGrudges",{}).get(c.ID,{}).get("anger",0) for x in public),default=0)
+    score=max(0,score-round(grievance*.42))
+    members.append({"grievance":grievance,"cat":_org_ref(c),"approval":score,"stance":"supporter" if score>=65 else "opposition" if score<=35 else "neutral","influence":2 if c.status in ("deputy","medicine cat","elder") else 1})
   total=sum(x["influence"] for x in members);opp=sum(x["influence"] for x in members if x["stance"]=="opposition");ratio=opp/max(1,total)
   approval=round(sum(x["approval"] for x in members)/len(members)) if members else 50
   if advance:
-    p["oppositionMoons"]=p["oppositionMoons"]+1 if ratio>=.30 else max(0,p["oppositionMoons"]-1)
-    desired=min(6,p["oppositionMoons"]) if ratio>=.30 else 0
+    entrenched=any(m.get("grievance",0)>=65 and m["stance"]=="opposition" for m in members)
+    threshold=.20 if entrenched else .30
+    p["oppositionMoons"]=p["oppositionMoons"]+1 if ratio>=threshold else max(0,p["oppositionMoons"]-(1 if not entrenched or game.clan.age%3==0 else 0))
+    desired=min(6,p["oppositionMoons"]) if ratio>=threshold else min(p["stage"],2) if entrenched else min(6,p["oppositionMoons"])
     if desired>p["stage"]:
       p["stage"]+=1
       phrase=["","Private complaints spread","Clanmates openly question leadership","Opposition and loyalists organize","Cats challenge orders","Opposition demands leadership change","The Clan faces a leadership crisis"][p["stage"]]
       _justice_event(f"{phrase} under {leader.name}.",[leader.ID],p["stage"]>=4)
     elif desired<p["stage"]:p["stage"]-=1
-    if p["stage"]>=5 and ratio>=.50 and game.clan.age>=p["cooldown"] and s["mode"]=="automatic" and random.random()<.25:
+    if p["stage"]>=5 and ratio>=(.35 if entrenched else .50) and game.clan.age>=p["cooldown"] and s["mode"]=="automatic" and random.random()<.25:
       rebels=[Cat.all_cats[x["cat"]["id"]] for x in members if x["stance"]=="opposition"]
       if rebels:
         rebel=max(rebels,key=lambda c:sum(_justice_beliefs(c)[k] for k in ("courage","justice","ambition")))
@@ -3801,7 +3879,7 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_generate();_justice_politics(True)
+  _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
