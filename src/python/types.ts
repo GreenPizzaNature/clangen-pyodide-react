@@ -168,11 +168,14 @@ type PatrolIntro = {
 
 type WarPrisoner = { cat: Cat; clan: string; capturedMoon: number };
 
-type RivalCat = { id: string; name: string; moons: number; sex: string; trait: string; rank: string; state: string; parents: string[]; mate: string | null };
+type RivalDevelopment={skills:Record<string,number>;aptitudes:Record<string,number>;beliefs:Record<string,number>;emotions:Record<string,number>;fertility:number;ambition:string;achieved?:boolean;memories:{moon:number;text:string}[];conditions:Record<string,number>;reputation:Record<string,number>;relations:Record<string,{like:number;trust:number;dislike:number;romance:number}>;conduct:unknown[]};
+type RivalExtended={culture:Record<string,number>;politics:{stage:number;oppositionMoons:number;leader:string|null;approval:number|null;members:{id:string;approval:number;stance:string}[]};cases:{actor:string;victim:string;offense:string;severity:number;moon:number;remorse:string;status:string;punishment:string|null}[];territory:number;food:number;herbs:number;status:string;diplomacy:{clans:string[];score:number;war:boolean;alliance:boolean}[];connections:{aClan:string;bClan:string;a:string;b:string;like:number;trust:number;romance:number;rivalry:number}[];playerConnections:{cat:string;catName:string;rivalName:string;like:number;trust:number}[];gatherings:{moon:number;news:{clan:string;text:string}[]}[]};
+type RivalCat = { generation?:number;development?:RivalDevelopment; id: string; name: string; moons: number; sex: string; trait: string; rank: string; state: string; parents: string[]; mate: string | null };
 type OtherClan = {
+  extended?:RivalExtended;
   roster?: RivalCat[];
   history?: {moon: number; population: number}[];
-  recentEvents?: {moon: number; text: string}[];
+  recentEvents?: {moon: number; text: string;category?:string}[];
   name: string;
   relations: number;
   temperament: string;

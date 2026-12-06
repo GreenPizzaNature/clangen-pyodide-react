@@ -3507,7 +3507,7 @@ def _rival_extended_state(state,name):
   state.setdefault("herbs",5)
   state.setdefault("status","active")
   for c in state["cats"]:
-    _rival_develop(state,c)
+    if c["state"]=="living":_rival_develop(state,c)
     if "generation" not in c:c["generation"]=_rival_generation(state,c)
 def _rival_social_tick(state,living):
   adults=[c for c in living if c["moons"]>=14]
@@ -3524,7 +3524,7 @@ def _rival_social_tick(state,living):
       if random.random()<.25:_rival_news(state,f"{_rival_name(a)} and {_rival_name(b)} grow closer while sharing duties.","relationships",(a,b))
 def _rival_health_tick(state,living):
   workers=[c for c in living if c["rank"] in ("warrior","leader","deputy","apprentice")]
-  state["food"]=max(0,min(len(living)*3,state["food"]+sum(2 if not c["development"]["conditions"] else 0 for c in workers)-len(living)))
+  state["food"]=max(0,min(len(living)*3,state["food"]+sum(2 if not any(v>0 for v in c["development"]["conditions"].values()) else 0 for c in workers)-len(living)))
   med=any(c["rank"]=="medicine cat" for c in living)
   state["herbs"]=max(0,min(30,state["herbs"]+(2 if med else 0)))
   for c in living:
@@ -3662,10 +3662,23 @@ def _rival_diplomacy_tick(states):
       msg=f"{_rival_name(x)} of {a}Clan and {_rival_name(y)} of {b}Clan {'exchange tense words' if hostile else 'talk at the Gathering'}."
       news.append({"clan":a,"text":msg})
       world["connections"]=world["connections"][-150:]
+  if names:
+    own=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=14]
+    n=random.choice(names);visitors=[c for c in states[n]["cats"] if c["state"]=="living" and c["moons"]>=14]
+    if own and visitors:
+      a=random.choice(own);b=random.choice(visitors)
+      key=[str(a.ID),n,b["id"]]
+      links=world.setdefault("playerConnections",[])
+      link=next((x for x in links if x["key"]==key),None)
+      if link is None:
+        link={"key":key,"cat":str(a.ID),"catName":str(a.name),"clan":n,"rival":b["id"],"rivalName":_rival_name(b),"like":10,"trust":10};links.append(link)
+      link["like"]=min(100,link["like"]+5);link["trust"]=min(100,link["trust"]+3)
+      world["playerConnections"]=links[-100:]
+      news.append({"clan":n,"text":f"{a.name} of {game.clan.name}Clan talks with {_rival_name(b)} of {n}Clan at the Gathering."})
   world["gatherings"].append({"moon":game.clan.age,"news":news[:20]});world["gatherings"]=world["gatherings"][-60:]
 def _rival_world_display(name):
   world=clangensim_data.get("rival_world_v1",{})
-  return {"diplomacy":[r for r in world.get("relations",{}).values() if name in r["clans"]],"connections":[c for c in world.get("connections",[]) if name in (c["aClan"],c["bClan"])],"gatherings":world.get("gatherings",[])[-12:]}
+  return {"diplomacy":[r for r in world.get("relations",{}).values() if name in r["clans"]],"connections":[c for c in world.get("connections",[]) if name in (c["aClan"],c["bClan"])],"gatherings":world.get("gatherings",[])[-12:],"playerConnections":[x for x in world.get("playerConnections",[]) if x["clan"]==name]}
 
 def _rival_tick():
   from scripts.cat.personality import Personality
