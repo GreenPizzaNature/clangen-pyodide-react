@@ -93,9 +93,11 @@ function EventsPage() {
   );
 
   const announcements=events.filter(isMateAnnouncement);
+  const major=events.filter(e=>e.types.includes("major_consequence"));
   return (
     <BasePage crumbs={crumbs}>
       <div className="events-browser">
+        {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(e.text)}</article>)}<Link to="/justice">Justice records</Link> · <Link to="/politics">Clan politics</Link></section>}
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(e.text)}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
         <input aria-label="Search events" placeholder="Search events or cats..." value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
@@ -106,7 +108,7 @@ function EventsPage() {
         <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> Show routine interactions</label>
         <p>{visible.length} of {events.length} events</p>
         {groups.map(group => {
-          const items = visible.filter(event => !isMateAnnouncement(event) && groupFor(event) === group);
+          const items = visible.filter(event => !isMateAnnouncement(event) && !event.types.includes("major_consequence") && groupFor(event) === group);
           if (!showEmpty && !items.length) return null;
           const isOpen = opened.includes(group) || !!search.trim();
           return <section key={group} className="events-group">

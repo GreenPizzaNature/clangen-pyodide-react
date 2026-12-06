@@ -57,6 +57,7 @@ type Cat = {
   ID: string;
   name: Name;
   moons: number;
+  conduct?: import('./justiceTypes').Conduct|null;
   generation?: number | null;
   nameOrigin?: {kind:string;prefix:string;text:string;parentID:string;sourceID:string|null;moon:number}|null;
   ambition?: string | null;

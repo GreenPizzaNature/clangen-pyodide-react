@@ -6,7 +6,7 @@ const groups=[
  {label:"Clan",items:[["Cats","/cats"],["Allegiances","/allegiances"],["Skills","/skills"],["Pending recruits","/cats?category=pending_recruits"]]},
  {label:"Duties",items:[["Patrol","/patrols"],["Training","/training"],["Mediate","/mediate"]]},
  {label:"Care",items:[["Nursery","/nursery"],["Medicine","/medicine"]]},
- {label:"Leadership",items:[["Leader's Den","/dens/leaders-den"],["Warrior's Den","/dens/warriors-den"],["Other Clans","/other-clans"]]},
+ {label:"Leadership",items:[["Leader's Den","/dens/leaders-den"],["Warrior's Den","/dens/warriors-den"],["Justice & investigations","/justice"],["Clan politics","/politics"],["Warrior Code","/code"],["Other Clans","/other-clans"]]},
  {label:"Records",items:[["Clan history","/history"],["Population statistics","/statistics"]]},
 ];
 function Navbar(){

@@ -160,6 +160,7 @@ function CatProfilePage() {
             </div>
           </div>
           <div className="cat-profile-sections" key={catID}>
+          {cat.conduct&&<details className="manage-section"><summary>Beliefs &amp; conduct ({cat.conduct.cases.length} records)</summary><div className="details-content">{Object.entries(cat.conduct.beliefs).map(([k,v])=><div key={k}>{k}: {v}/100 <progress value={v} max={100} style={{width:"100%"}}/></div>)}{cat.conduct.cases.map(c=><p key={c.id}><b>{c.offense}</b> · Moon {c.moon} · {c.visibility} · {c.status}<br/>{c.guilty?"Remorse: "+c.remorse:"False accusation"} · {c.punishment||"No punishment"}{c.until!=null&&" until moon "+c.until}</p>)}<Link to="/justice">Justice records</Link></div></details>}
           <details className="manage-section"><summary>Background &amp; ambitions</summary><div className="details-content">
             <p><b>Backstory:</b> {cat.backstory}</p>
             <p><b>Generation:</b> {cat.generation!=null?`Generation ${cat.generation}`:"Unknown / not established"}</p>

@@ -215,6 +215,9 @@ class Clangen {
     await this.saveGame();
   }
 
+  public async getJustice():Promise<import('./justiceTypes').JusticeData>{return this._clangenApi.get_justice();}
+  public async setJusticeMode(mode:string):Promise<void>{this._clangenApi.set_justice_mode(mode);await this.saveGame();}
+  public async decideJustice(id:string,decision:string):Promise<void>{this._clangenApi.decide_justice(id,decision);await this.saveGame();}
   public async getOrganization():Promise<OrganizationData>{return this._clangenApi.get_organization();}
   public async getFavorites():Promise<string[]>{return Array.from(this._clangenApi.get_favorites());}
   public async toggleFavorite(id:string):Promise<boolean>{const value=this._clangenApi.toggle_favorite(id);await this.saveGame();return value;}
