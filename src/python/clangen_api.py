@@ -18,6 +18,13 @@ from scripts.cat.names import Name
 from scripts.patrol.patrol import Patrol
 from scripts.clan import Clan, clan_symbol_sprite
 from scripts.events import events_class
+
+# Disable unsolicited gender identity changes during monthly simulation.
+# Existing identities and manual profile editing remain untouched.
+def _skip_random_coming_out(self, cat):
+  return None
+
+type(events_class).coming_out = _skip_random_coming_out
 from scripts.event_class import Single_Event
 from scripts.clan import clan_class
 from scripts.utility import get_alive_status_cats
