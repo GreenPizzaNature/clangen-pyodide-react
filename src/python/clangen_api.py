@@ -496,6 +496,45 @@ def _medical_add(cat,name,reason,born=False):
   game.cur_events_list.append(Single_Event(f"{cat.name} {reason} ({name}).","health",[cat.ID]))
   return True
 
+# Generate a cause at the moment a new custom injury or diagnosis occurs.
+# Do not invent past causes or alter the original condition probabilities.
+_MEDICAL_ACCIDENT_STORIES={
+  "torn claw":("snags a claw on a tangled root while crossing rough ground","catches a claw between two stones","tears a claw while scrambling over fallen timber"),
+  "muscle tear":("lands awkwardly after leaping over a fallen branch","overextends a muscle while scrambling up a steep slope","strains a muscle trying to free a trapped paw"),
+  "concussion":("strikes their head after slipping on uneven ground","is struck on the head by a falling branch","hits their head while scrambling through a narrow rocky passage"),
+  "broken ribs":("falls against a rock after losing their footing","is struck in the chest by a falling branch","is pinned briefly beneath a shifting log"),
+  "broken pelvis":("falls from a rocky ledge and lands heavily on their hindquarters","is caught beneath a heavy fallen branch","slips down a steep bank and strikes their hip against a rock")
+}
+_MEDICAL_DIAGNOSIS_STORIES={
+  "chronic anxiety":("has been struggling with persistent fear and restlessness, and the medicine cats recognize an ongoing condition",),
+  "chronic fatigue":("continues to feel exhausted despite rest, prompting the medicine cats to investigate",),
+  "chronic digestive problems":("has recurring stomach trouble that persists beyond ordinary illness",),
+  "asthma":("has repeated bouts of wheezing and difficulty breathing, which the medicine cats recognize as a chronic condition",),
+  "weakened immune system":("has been unusually susceptible to illness, leading the medicine cats to suspect a weakened immune system",),
+  "arthritis":("develops persistent stiffness and joint pain, especially after resting",),
+  "dental disease":("struggles to chew prey, and an examination reveals problems with their teeth",),
+  "chronic back pain":("experiences persistent soreness along their back that does not resolve with rest",),
+  "heart disease":("has recurring weakness and breathlessness, leading the medicine cats to suspect a heart condition",),
+  "kidney disease":("shows persistent changes in thirst and energy, prompting concern about a chronic kidney condition",),
+  "infertility":("is found to be unable to have biological kits",)
+}
+def _medical_reason(cat,name):
+  # Known complications take precedence over a newly generated accident.
+  if name=="concussion" and "head damage" in cat.injuries:
+    return "shows signs of a concussion following their existing head injury"
+  if name=="balance disorder" and "head damage" in cat.injuries:
+    return "develops persistent balance difficulties after their head injury"
+  if name=="missing eye" and "damaged eyes" in cat.injuries:
+    return "loses an eye after their existing eye injury fails to heal"
+  if name in ("chronic back pain","chronic nerve pain") and "broken back" in cat.injuries:
+    return "develops persistent pain following their serious back injury"
+  if name in ("trauma-related nightmares","chronic anxiety") and ("lingering shock" in cat.injuries or "lasting grief" in cat.permanent_condition):
+    return "continues to struggle with the emotional aftermath of a distressing experience"
+  if name=="infertility" and "recovering from birth" in cat.injuries and "blood loss" in cat.injuries:
+    return "is found to have lasting reproductive complications following a difficult birth"
+  choices=_MEDICAL_ACCIDENT_STORIES.get(name) or _MEDICAL_DIAGNOSIS_STORIES.get(name)
+  return random.choice(choices) if choices else "is diagnosed with an ongoing condition of uncertain origin"
+
 def _medical_tick():
   # At most two spontaneous diagnoses/accidents per Clan moon. Existing
   # injury complications and pregnancy outcomes are separate.
@@ -542,7 +581,7 @@ def _medical_tick():
     roll=random.random()
     for name,chance in options:
       if roll<chance:
-        if _medical_add(cat,name,"develops a condition" if name in _MEDICAL_CHRONIC else "is injured"):
+        if _medical_add(cat,name,_medical_reason(cat,name)):
           count+=1
         break
       roll-=chance
