@@ -163,8 +163,8 @@ def _review_newcomers():
     if cat.ID in admitted or cat.ID not in game.clan.clan_cats or cat.dead or cat.outside:
       continue
     if cat.ID not in pending and cat.ID not in declined:
-      # Clan-born biological offspring of approved parents are automatic members.
-      if cat.moons == 0 and any(pid in admitted for pid in (cat.parent1, cat.parent2)):
+      # Newly born or adopted kits of approved parents are automatic members.
+      if cat.moons == 0 and any(pid in admitted for pid in (cat.parent1, cat.parent2,*cat.adoptive_parents)):
         admitted.add(cat.ID)
         continue
       if cat.ID in clangensim_data["war_prisoners"] or cat.ID in clangensim_data["released_prisoners"]:
@@ -394,6 +394,7 @@ Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pr
 
 _original_family_second_parent=Pregnancy_Events.get_second_parent
 def _family_second_parent(cat,clan):
+  cat.mate[:]=[cid for cid in cat.mate if Cat.all_cats.get(cid) is not None]
   chosen,affair=_original_family_second_parent(cat,clan)
   def eligible(other):
     if not _survival_active(other) or other.ID not in clan.clan_cats or other.ID==cat.ID:return False
@@ -411,6 +412,14 @@ def _family_second_parent(cat,clan):
   # rather than silently turning a failed pairing into an unknown-parent litter.
   return chosen,affair
 Pregnancy_Events.get_second_parent=staticmethod(_family_second_parent)
+_original_family_check_second=Pregnancy_Events.check_second_parent
+def _family_check_second(cat,other,single,affair,same_birth,same_adoption):
+  if other is not None:
+    if not _training_member(other) or other.ID==cat.ID or cat.is_related(other,game.clan.clan_settings["first cousin mates"]):return False,False
+    pending={pid for cid,d in game.clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
+    if cat.ID in pending or other.ID in pending:return False,False
+  return _original_family_check_second(cat,other,single,affair,same_birth,same_adoption)
+Pregnancy_Events.check_second_parent=staticmethod(_family_check_second)
 
 
 # Medical expansion: register the same definitions in both engine dictionaries.
@@ -539,7 +548,7 @@ def _medical_reason(cat,name):
 def _medical_tick():
   # At most two spontaneous diagnoses/accidents per Clan moon. Existing
   # injury complications and pregnancy outcomes are separate.
-  cats=[c for c in Cat.all_cats.values() if _survival_active(c)]
+  cats=[c for c in Cat.all_cats.values() if _training_member(c)]
   random.shuffle(cats)
   count=0
   congenital=clangensim_data.setdefault("medical_birth_checks",[])
@@ -554,7 +563,7 @@ def _medical_tick():
           _medical_add(cat,name,"is born with a chronic condition",born=True)
           break
         roll-=chance
-    if cat.moons>=15 and _survival_fertility_index(cat)==len(_SURVIVAL_FERTILITY)-1:
+    if game.clan.game_mode!="classic" and cat.moons>=15 and _survival_fertility_index(cat)==len(_SURVIVAL_FERTILITY)-1:
       # Existing infertile fertility tier is a diagnosis, not a second 1% roll.
       _medical_add(cat,"infertility","is found to be unable to have biological kits")
     if count>=2 or cat.moons<6 or game.clan.game_mode=="classic":
@@ -856,7 +865,7 @@ def _grief_get_ill(self,name,event_triggered=False,lethal=True,severity="default
   prior=self.illnesses.get(name)
   deceased=_grief_context[-1] if _grief_context else None
   severe=severity=="severe" or (prior is not None and prior.get("severity")=="severe")
-  if not severe and severity!="minor":
+  if not severe and severity!="minor" and game.clan is not None:
     severe=random.random()<_severe_grief_chance(self,deceased)
   result=_original_grief_get_ill(self,name,event_triggered,lethal,"severe" if severe else "minor")
   condition=self.illnesses.get(name)
@@ -1087,7 +1096,7 @@ def _clan_generation(cat, visiting=None):
   visiting.remove(cat.ID)
   previous=records.get(cat.ID)
   if depths:
-    value=max(depths)+1
+    value=max(max(depths)+1,previous or 1)
   elif previous is not None:
     value=previous
   elif any(pid in admitted for pid in (cat.parent1,cat.parent2) if pid):
@@ -1790,10 +1799,10 @@ def _patrol_mentor_score(cat, apprentice):
 def _patrol_substitute(apprentice,excluded=()):
   if apprentice.status not in ("apprentice","medicine cat apprentice"):return None
   mentor=_training_mentor(apprentice)
-  if mentor is None or not mentor.not_working():return None
+  if mentor is None or (not mentor.not_working() and "mentor restriction" not in _justice_restrictions(mentor)):return None
   candidates=[c for c in Cat.all_cats.values()
     if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
-    and _is_patrollable(c) and not c.apprentice
+    and _is_patrollable(c) and not c.apprentice and "mentor restriction" not in _justice_restrictions(c)
     and not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values())]
   return max(candidates,key=lambda c:(_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
 
@@ -1803,7 +1812,7 @@ def get_patrollable_cats():
     if _is_patrollable(the_cat):
       data=cat_to_dict(the_cat)
       mentor=_training_mentor(the_cat)
-      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and mentor.not_working():
+      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (mentor.not_working() or "mentor restriction" in _justice_restrictions(mentor)):
         data["mentorUnwell"]=True
         candidates=[]
         excluded=set()
@@ -3248,6 +3257,7 @@ def _justice_judge(c,decision=None):
   c["punishment"]=decision;c["status"]="dismissed" if decision=="dismiss" else "sentenced"
   durations={"extra duties":2,"mediation":2,"supervised patrols":2,"mentor restriction":4,"promotion delay":2,"camp restriction":2}
   c["until"]=game.clan.age+durations[decision] if decision in durations else None
+  if decision in ("warning","reprimand"):c["status"]="completed"
   if decision in ("demotion","remove leader","exile"):_justice_remove(a,decision=="exile")
   if (decision=="dismiss" and c["guilty"] and c["evidence"]>=70) or (decision!="dismiss" and not c["guilty"]):
     _survival_rep_add(judge,"corrupt")
@@ -3277,6 +3287,7 @@ def _justice_generate():
   offense=random.choice(options)
   if offense=="neglect kits":v=random.choice(kits)
   false=_survival_trait_label(a) in ("jealous","cunning","vengeful") and random.random()<.08
+  if false and v.moons<14:false=False
   if false:a,v=v,a
   c=_justice_create(a,v,offense,f"generated:{game.clan.age}:{a.ID}","private",v,guilty=not false)
   if not false:_survival_change_relation(v,a,{"trust":-3,"dislike":3})
@@ -3293,6 +3304,8 @@ def _justice_process():
       continue
     if c["status"] in ("dismissed","closed","completed","sentenced"):continue
     if not _training_member(a):c["status"]="closed";continue
+    if c["status"]=="awaiting decision" and s["mode"]=="automatic":c["status"]="reported"
+    if c["status"]=="awaiting decision" and s["mode"]=="hybrid" and c["severity"]<3:c["status"]="reported"
     if c["visibility"]=="secret":continue
     if c["visibility"]=="private":
       witnesses=[Cat.all_cats.get(cid) for cid in c["witnesses"]]
@@ -3354,7 +3367,7 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _justice_sync();_justice_generate();_justice_process();_justice_politics(True)
+  _justice_sync();_justice_process();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
@@ -4122,7 +4135,7 @@ def start_patrol(patrol_members, patrol_type):
   for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
     if cat.status not in ("apprentice","medicine cat apprentice"):continue
     mentor=_training_mentor(cat)
-    if mentor and mentor.not_working():
+    if mentor and (mentor.not_working() or "mentor restriction" in _justice_restrictions(mentor)):
       outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
       substitute=_patrol_substitute(cat,outside_selection|reserved)
       if substitute:
@@ -4174,6 +4187,7 @@ def finish_patrol(id, action):
     for cat in patrol.patrol_cats:
       temporary_id=getattr(patrol,"survival_temporary_mentors",{}).get(cat.ID)
       mentor=Cat.all_cats.get(temporary_id) if temporary_id else Cat.fetch_cat(cat.mentor) if cat.mentor else None
+      if mentor and (mentor not in patrol.patrol_cats or "mentor restriction" in _justice_restrictions(mentor)):mentor=None
       for i,skill in enumerate(skills):
         _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5),mentor)
       if temporary_id and _survival_active(cat) and _survival_active(mentor) and not mentor.not_working():
