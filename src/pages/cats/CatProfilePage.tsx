@@ -160,14 +160,23 @@ function CatProfilePage() {
             </div>
           </div>
           <div className="cat-profile-sections" key={catID}>
-          {cat.conduct&&<details className="manage-section"><summary>Beliefs &amp; conduct ({cat.conduct.cases.length} records)</summary><div className="details-content">{Object.entries(cat.conduct.beliefs).map(([k,v])=><div key={k}>{k}: {v}/100 <progress value={v} max={100} style={{width:"100%"}}/></div>)}{cat.conduct.cases.map(c=><p key={c.id}><b>{c.offense}</b> · Moon {c.moon} · {c.visibility} · {c.status}<br/>{c.guilty?"Remorse: "+c.remorse:"False accusation"} · {c.punishment||"No punishment"}{c.until!=null&&" until moon "+c.until}</p>)}<Link to="/justice">Justice records</Link></div></details>}
-          <details className="manage-section"><summary>Background &amp; ambitions</summary><div className="details-content">
-            <p><b>Backstory:</b> {cat.backstory}</p>
-            <p><b>Generation:</b> {cat.generation!=null?`Generation ${cat.generation}`:"Unknown / not established"}</p>
-            <p><b>Life ambition:</b> {cat.ambition||"Not yet assigned"}{cat.ambitionProgress&&" — "+cat.ambitionProgress}</p>
-            <p><b>Reputation:</b> {cat.reputationLabels?.join(", ")||"Not yet established"}</p>
-            {cat.nameOrigin&&<><h4>Name meaning</h4><p>{cat.nameOrigin.text}</p><p>Named at Moon {cat.nameOrigin.moon} · {cat.nameOrigin.kind==="remembrance"?"Remembrance":"Parental hope"}</p>{cat.name.prefix!==cat.nameOrigin.prefix&&<p>Original prefix: {cat.nameOrigin.prefix}</p>}<p><Link to={`/cats/${cat.nameOrigin.parentID}`}>Parent who chose the name</Link>{cat.nameOrigin.sourceID&&<> · <Link to={`/cats/${cat.nameOrigin.sourceID}`}>Namesake</Link></>}</p></>}
-          </div></details>
+<details className="profile-group"><summary>Health & wellbeing{!!conditions?.length&&<span className="profile-condition-count"> · {conditions.length} active</span>}</summary><div className="profile-group-content">
+          <div>
+            <details className="manage-section">
+              <summary>
+                Conditions
+                {conditions && conditions.length > 0 && (
+                  <TbExclamationCircleFilled />
+                )}
+              </summary>
+
+              <div className="details-content">
+                <ConditionsDisplay conditions={conditions} />
+              </div>
+            </details>
+          </div>
+</div></details>
+<details className="profile-group"><summary>Skills & duties</summary><div className="profile-group-content">
           <div><details className="manage-section">
         <summary>Skills &amp; natural aptitude</summary>
         <div className="details-content" style={{minWidth:0}}>
@@ -176,24 +185,13 @@ function CatProfilePage() {
           {cat.specializedSkills?.map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.level>=80 ? " — specialist" : s.specialty ? " — training focus" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
         </div>
       </details></div>
-          {cat.development && <div><details className="manage-section" key={catID+"-development"}>
-            <summary>Life &amp; personality</summary>
-            <div className="details-content">
-              <h4>Emotions</h4>
-              {Object.entries(cat.development.emotions).map(([k,v])=><div key={k}>{k}: {v}/100<progress value={v} max={100} aria-label={k} style={{width:"100%"}}/></div>)}
-              <h4>Work preferences &amp; career</h4>
-              <p>Enjoys: {cat.development.enjoys} · Dislikes: {cat.development.dislikes}</p>
-              <p>Career ambition: {cat.development.career??"not yet chosen"}{cat.development.career&&(" · "+(cat.development.careerAchieved?"achieved":cat.development.careerProgress+"/85"))}</p>
-              <h4>Parenting</h4><p>Parenting style: {cat.development.parenting}</p>
-              <p>Upbringing: {cat.development.upbringing.support} supportive, {cat.development.upbringing.pressure} pressured, {cat.development.upbringing.neglect} neglected parent-moons</p>
-              <h4>Fears</h4>{Object.keys(cat.development.fears).length?Object.entries(cat.development.fears).map(([k,v])=><p key={k}>{k}: {v}/100</p>):<p>No recorded fears.</p>}
-            </div></details></div>}
-          {cat.development && <div><details className="manage-section" key={catID+"-memories"}><summary>Personal memories ({cat.development.memories.length})</summary><div className="details-content">{!cat.development.memories.length&&<p>No recorded memories yet.</p>}{[...cat.development.memories].reverse().map((m,i)=><p key={i}>Moon {m.moon} · Age {m.age}: {m.text} ({m.kind})</p>)}</div></details></div>}
           {(cat.mentor||cat.apprentices.length>0||cat.formerApprentices.length>0)&&<details className="manage-section"><summary>Mentorship &amp; apprentices</summary><div className="details-content">
             {cat.mentor&&<p><b>Mentor:</b> <Link to={`/cats/${cat.mentor.ID}`}>{cat.mentor.name.display}</Link></p>}
             {[[ "Current apprentices",cat.apprentices] as const,["Former apprentices",cat.formerApprentices] as const].map(([label,list])=>list.length>0&&<p key={label}><b>{label} ({list.length}):</b> {list.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>)}</p>)}
           </div></details>}
           {cat.development?.assessmentDetails && <div><details className="manage-section" key={catID+"-assessment"}><summary>Apprentice assessment</summary><div className="details-content"><p>{cat.development.assessmentDetails.ready?"Skill requirements met":"Still training"} · Minimum age 10 moons; native experience requirements also apply.</p>{cat.development.assessmentDetails.requirements.map(s=><p key={s.name}>{s.name}: {s.level}/{s.required} — {s.level>=s.required?"Met":"Needs practice"}</p>)}{cat.development.assessmentDetails.last&&<p>Last assessment: {cat.development.assessmentDetails.last.result} (Moon {cat.development.assessmentDetails.last.moon})</p>}</div></details></div>}
+</div></details>
+<details className="profile-group"><summary>Social & family</summary><div className="profile-group-content">
           <div>
             <details className="manage-section">
               <summary>Relationships</summary>
@@ -213,20 +211,31 @@ function CatProfilePage() {
               </div>
             </details>
           </div>
-          <div>
-            <details className="manage-section">
-              <summary>
-                Conditions
-                {conditions && conditions.length > 0 && (
-                  <TbExclamationCircleFilled />
-                )}
-              </summary>
-
-              <div className="details-content">
-                <ConditionsDisplay conditions={conditions} />
-              </div>
-            </details>
-          </div>
+</div></details>
+<details className="profile-group"><summary>Personality & background</summary><div className="profile-group-content">
+          {cat.development && <div><details className="manage-section" key={catID+"-development"}>
+            <summary>Life &amp; personality</summary>
+            <div className="details-content">
+              <h4>Emotions</h4>
+              {Object.entries(cat.development.emotions).map(([k,v])=><div key={k}>{k}: {v}/100<progress value={v} max={100} aria-label={k} style={{width:"100%"}}/></div>)}
+              <h4>Work preferences &amp; career</h4>
+              <p>Enjoys: {cat.development.enjoys} · Dislikes: {cat.development.dislikes}</p>
+              <p>Career ambition: {cat.development.career??"not yet chosen"}{cat.development.career&&(" · "+(cat.development.careerAchieved?"achieved":cat.development.careerProgress+"/85"))}</p>
+              <h4>Parenting</h4><p>Parenting style: {cat.development.parenting}</p>
+              <p>Upbringing: {cat.development.upbringing.support} supportive, {cat.development.upbringing.pressure} pressured, {cat.development.upbringing.neglect} neglected parent-moons</p>
+              <h4>Fears</h4>{Object.keys(cat.development.fears).length?Object.entries(cat.development.fears).map(([k,v])=><p key={k}>{k}: {v}/100</p>):<p>No recorded fears.</p>}
+            </div></details></div>}
+          <details className="manage-section"><summary>Background &amp; ambitions</summary><div className="details-content">
+            <p><b>Backstory:</b> {cat.backstory}</p>
+            <p><b>Generation:</b> {cat.generation!=null?`Generation ${cat.generation}`:"Unknown / not established"}</p>
+            <p><b>Life ambition:</b> {cat.ambition||"Not yet assigned"}{cat.ambitionProgress&&" — "+cat.ambitionProgress}</p>
+            <p><b>Reputation:</b> {cat.reputationLabels?.join(", ")||"Not yet established"}</p>
+            {cat.nameOrigin&&<><h4>Name meaning</h4><p>{cat.nameOrigin.text}</p><p>Named at Moon {cat.nameOrigin.moon} · {cat.nameOrigin.kind==="remembrance"?"Remembrance":"Parental hope"}</p>{cat.name.prefix!==cat.nameOrigin.prefix&&<p>Original prefix: {cat.nameOrigin.prefix}</p>}<p><Link to={`/cats/${cat.nameOrigin.parentID}`}>Parent who chose the name</Link>{cat.nameOrigin.sourceID&&<> · <Link to={`/cats/${cat.nameOrigin.sourceID}`}>Namesake</Link></>}</p></>}
+          </div></details>
+          {cat.conduct&&<details className="manage-section"><summary>Beliefs &amp; conduct ({cat.conduct.cases.length} records)</summary><div className="details-content">{Object.entries(cat.conduct.beliefs).map(([k,v])=><div key={k}>{k}: {v}/100 <progress value={v} max={100} style={{width:"100%"}}/></div>)}{cat.conduct.cases.map(c=><p key={c.id}><b>{c.offense}</b> · Moon {c.moon} · {c.visibility} · {c.status}<br/>{c.guilty?"Remorse: "+c.remorse:"False accusation"} · {c.punishment||"No punishment"}{c.until!=null&&" until moon "+c.until}</p>)}<Link to="/justice">Justice records</Link></div></details>}
+</div></details>
+<details className="profile-group"><summary>History & records</summary><div className="profile-group-content">
+          {cat.development && <div><details className="manage-section" key={catID+"-memories"}><summary>Personal memories ({cat.development.memories.length})</summary><div className="details-content">{!cat.development.memories.length&&<p>No recorded memories yet.</p>}{[...cat.development.memories].reverse().map((m,i)=><p key={i}>Moon {m.moon} · Age {m.age}: {m.text} ({m.kind})</p>)}</div></details></div>}
           {notes && (
             <div>
               <details className="manage-section">
@@ -254,6 +263,7 @@ function CatProfilePage() {
               </details>
             </div>
           )}
+</div></details>
           </div>
         </>
       )}

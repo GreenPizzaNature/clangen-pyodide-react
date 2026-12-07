@@ -37,3 +37,5 @@
 .cat-profile-sections .details-content h4 {margin:12px 0 5px;}
 .cat-profile-sections .details-content p {margin:7px 0;}
 .cat-profile-sections summary {box-sizing:border-box;}
+
+.profile-group{border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 22%,transparent);border-radius:9px;min-width:0;overflow:hidden}.profile-group>summary{padding:12px;font-weight:700;cursor:pointer;overflow-wrap:anywhere}.profile-group-content{padding:0 8px 8px;display:grid;gap:5px;min-width:0}.profile-group-content>div{min-width:0}.profile-group-content .manage-section{border:0;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent);border-radius:0}.profile-group-content .manage-section>summary{padding:9px 6px;font-size:.92em}.profile-condition-count{font-size:.8em;font-weight:400}.cat-profile-sections{gap:8px}
