@@ -4707,6 +4707,7 @@ def dawn_skip(days):
       _native_moonskip()
       game.freshkill_event_list[:0]=_food_log
     _dawn_daily_events()
+    if state['day']%7==0 and state['day']%30!=0:_autonomy_tick()
     if state["day"]%30!=0 and random.random()<.35:_extra_everyday_events()
     _story_archive()
     batch.extend(game.cur_events_list)
@@ -4842,6 +4843,7 @@ def _native_moonskip():
   _rival_tick()
   _century_disaster()
   _development_after_moon()
+  _autonomy_tick()
   _justice_tick()
   _war_capture_event()
   _org_after_moon(org_before)
@@ -5551,15 +5553,7 @@ def _dawn_food_day(day):
   spoiled=sum(b[1] for b in batches if b[0]<=day)
   batches[:]=[b for b in batches if b[0]>day]
   _dawn_sync_pile(pile,batches)
-  caught=0
-  for c in living:
-    if c.status not in ("warrior","apprentice","leader","deputy") or c.not_working() or _queen_duty(c):continue
-    skill=_special_skill_record(c)["points"].get("hunting",0)
-    lo,hi=(0,2) if skill<20 else (0,3) if skill<40 else (1,4) if skill<60 else (2,5) if skill<80 else (2,6) if skill<95 else (3,7)
-    amount=random.randint(lo,hi)
-    if random.random()<.12:amount=0
-    if str(game.clan.current_season).lower()=="leaf-bare":amount=max(0,amount-1)
-    caught+=amount
+  caught=0 # Dawn prey comes only from resolved hunting patrols.
   pile.add_freshkill(caught)
   pile.living_cats=living
   pile.update_nutrition(living)
@@ -5581,3 +5575,53 @@ def _dawn_food_day(day):
   game.freshkill_event_list.append(line)
   if consumed<len(living) or pile.total_amount<len(living):
     game.cur_events_list.append(Single_Event(line+" The fresh-kill pile is running low.",["misc"],[]))
+
+# Individual behavior uses existing traits, beliefs, preferences and emotions.
+_AUTONOMY_STYLES={
+ "reckless":"bold","daring":"bold","bold":"bold","adventurous":"bold","restless":"bold","independent":"independent","rebellious":"independent","stubborn":"independent","lonesome":"quiet","reserved":"quiet","gloomy":"quiet","secretive":"quiet","sneaky":"quiet","careful":"quiet","observant":"quiet","thoughtful":"quiet","skeptical":"quiet",
+ "loving":"caring","compassionate":"caring","gentle":"caring","empathetic":"caring","protective":"caring","loyal":"caring","faithful":"caring","devoted":"caring","forgiving":"caring","patient":"caring","wise":"caring","sincere":"caring","diplomatic":"caring",
+ "ambitious":"driven","competitive":"driven","proud":"driven","arrogant":"driven","perfectionist":"driven","disciplined":"driven","responsible":"driven","strict":"driven","calculating":"driven","cunning":"driven","resourceful":"driven",
+ "cruel":"abrasive","bloodthirsty":"abrasive","vengeful":"abrasive","jealous":"abrasive","cold":"abrasive","grumpy":"abrasive",
+ "playful":"social","charismatic":"social","mischievous":"social","childish":"social","optimistic":"social","clingy":"social"}
+def _autonomy_tick():
+  living=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=6]
+  if not living:return
+  random.shuffle(living)
+  for c in living[:max(1,min(8,len(living)//5+1))]:
+    rec=_development_record(c)
+    em=rec["emotions"]
+    beliefs=_justice_beliefs(c)
+    style=_AUTONOMY_STYLES.get(_survival_trait_label(c),"balanced")
+    if random.random()>.65:continue
+    peers=[x for x in living if x.ID!=c.ID and x.ID in c.relationships]
+    friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
+    skill=rec.get("career") if style=="driven" else rec.get("enjoys")
+    text=None;ids=[c.ID]
+    if em["stress"]>=65 or c.not_working():
+      _dev_emotion(rec,stress=-4)
+      text=f"{c.name} chooses to spend their free time resting rather than taking on extra duties."
+    elif style in ("caring","social") and friend and _justice_bond(c,friend)>0:
+      rel=c.relationships[friend.ID]
+      rel.platonic_like=min(100,rel.platonic_like+2)
+      rel.trust=min(100,rel.trust+1)
+      _dev_emotion(rec,loneliness=-4,happiness=2)
+      text=f"{c.name} seeks out {friend.name} for companionship." if style=="social" else f"{c.name} makes time to check on {friend.name}."
+      ids.append(friend.ID)
+    elif style=="abrasive" and friend and beliefs["mercy"]<40 and random.random()<.5:
+      rival=min(peers,key=lambda x:_justice_bond(c,x))
+      rel=c.relationships[rival.ID]
+      rel.dislike=min(100,rel.dislike+2)
+      text=f"{c.name} chooses to voice their frustration with {rival.name}."
+      ids.append(rival.ID)
+    elif style=="independent" and beliefs["tradition"]<55 and game.clan.leader and game.clan.leader.ID!=c.ID:
+      leader=game.clan.leader
+      text=f"{c.name} openly questions whether the Clan's usual way of doing things is best."
+      ids.append(leader.ID)
+      _dev_emotion(rec,confidence=2)
+    elif skill in _special_skill_record(c)["points"] and skill in _SKILL_ROLE.get(c.status,()) and not _queen_duty(c):
+      gain=_special_skill_gain(c,skill,1.5 if style=="driven" else .8)
+      if gain>0:
+        text=f"{c.name} independently practices {skill}, gaining {gain:.2f} skill."
+        _dev_emotion(rec,confidence=1,happiness=1)
+    if text:
+      game.cur_events_list.append(Single_Event(text,["misc"],ids))
