@@ -202,7 +202,7 @@ function PatrolsPage() {
                 return (
                   <div className="cat" key={index}>
                     <CatDisplay cat={cat} w="50px" h="50px" />
-                    <div>{cat.name.display}</div>
+                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> Energy {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small></div>}
                     <div className="cat-search-select-status">{cat.status}</div>
                   </div>
                 );
