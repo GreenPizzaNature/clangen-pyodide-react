@@ -4698,7 +4698,11 @@ def dawn_skip(days):
     current_patrols.clear()
     game.patrolled.clear()
     game.mediated.clear()
-    if state["day"]%30==0: _native_moonskip()
+    _dawn_food_day(state["day"])
+    if state["day"]%30==0:
+      _food_log=list(game.freshkill_event_list)
+      _native_moonskip()
+      game.freshkill_event_list[:0]=_food_log
     _dawn_daily_events()
     if state["day"]%30!=0 and random.random()<.35:_extra_everyday_events()
     _story_archive()
@@ -5484,3 +5488,60 @@ def _extra_everyday_events():
     elif not c.not_working():
       options+=["practices a familiar technique.","takes pride in completing a small task."]
     game.cur_events_list.append(Single_Event(f"{c.name} {random.choice(options)}",["misc"],[c.ID]))
+
+# Dawn uses native monthly prey units, divided into thirty daily rations.
+from scripts.clan_resources.freshkill import FreshkillPile as _DawnFreshkillPile
+_dawn_original_food_skip=_DawnFreshkillPile.time_skip
+_dawn_original_feed_cat=_DawnFreshkillPile.feed_cat
+_dawn_original_auto_hunt=type(events_class).get_moon_freshkill
+_dawn_feeding=False
+def _dawn_food_skip(self,living_cats,event_list):
+  if "dawn" not in clangensim_data:
+    return _dawn_original_food_skip(self,living_cats,event_list)
+def _dawn_auto_hunt(self):
+  if "dawn" not in clangensim_data:
+    return _dawn_original_auto_hunt(self)
+def _dawn_feed_cat(self,cat,amount,actual_needed):
+  if _dawn_feeding:
+    if cat in self.already_fed:return
+    amount=amount/30
+    actual_needed=actual_needed/30
+  return _dawn_original_feed_cat(self,cat,amount,actual_needed)
+_DawnFreshkillPile.time_skip=_dawn_food_skip
+_DawnFreshkillPile.feed_cat=_dawn_feed_cat
+type(events_class).get_moon_freshkill=_dawn_auto_hunt
+def _dawn_food_day(day):
+  global _dawn_feeding
+  pile=game.clan.freshkill_pile
+  if pile is None:return
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  if not living:return
+  pile.living_cats=living
+  caught=0
+  for c in living:
+    if c.status not in ("warrior","apprentice","leader","deputy") or c.not_working() or _queen_duty(c):continue
+    low,high=game.prey_config["auto_apprentice_prey" if c.status=="apprentice" else "auto_warrior_prey"]
+    caught+=random.randint(low,high)/30
+  pile.add_freshkill(caught)
+  spoiled=0
+  if day%7==0:
+    spoiled=pile.pile["expires_in_1"]
+    for n in (1,2,3):pile.pile["expires_in_"+str(n)]=pile.pile["expires_in_"+str(n+1)]
+    pile.pile["expires_in_4"]=0
+    pile.update_total_amount()
+  before=sum(pile.pile.values())
+  pile.already_fed=[]
+  _dawn_feeding=True
+  try:
+    pile.feed_cats(living.copy())
+  finally:
+    _dawn_feeding=False
+    pile.already_fed=[]
+  pile._update_needed_food(living)
+  pile.update_total_amount()
+  consumed=max(0,before-pile.total_amount)
+  line=f"Day {day}: {caught:.2f} prey caught, {consumed:.2f} consumed."
+  if spoiled>0:line+=f" {spoiled:.2f} prey spoiled."
+  game.freshkill_event_list.append(line)
+  if spoiled>0 or pile.total_amount<pile.amount_food_needed()/30:
+    game.cur_events_list.append(Single_Event(line+(" The fresh-kill pile is running low." if pile.total_amount<pile.amount_food_needed()/30 else ""),["misc"],[]))
