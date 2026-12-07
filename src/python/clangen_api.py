@@ -1633,6 +1633,9 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
     game.clan.all_clans.clear()
     clangensim_data["dawn"]={"day":0,"founder":leader,"background":background,"research":{}}
     game.clan.leader_lives=1
+    if game.clan.freshkill_pile:
+      _dawn_sync_pile(game.clan.freshkill_pile,[])
+      game.clan.freshkill_pile.add_freshkill(3)
     founder.name.suffix=""
     founder.name.specsuffix_hidden=True
   # Survival edition defaults; existing saves keep their player settings.
@@ -4996,8 +4999,9 @@ def finish_patrol(id, action):
     result={"hunting":"The patrol catches prey.","border":"The patrol surveys the territory and finds a safe route.","training":"The cats practice their field skills.","med":"The cats locate promising plants."}[kind] if success else "The patrol makes little progress today."
     detail=""
     if kind=="hunting" and success and game.clan.freshkill_pile:
-      game.clan.freshkill_pile.add_freshkill(len(cats))
-      detail=f"Fresh-kill added: {len(cats)}."
+      caught=sum(random.randint(1,2+int(_special_skill_record(c)["points"].get("hunting",0)//25)) for c in cats)
+      game.clan.freshkill_pile.add_freshkill(caught)
+      detail=f"Fresh-kill added: {caught}."
     for c in cats:_special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale())
     game.cur_events_list.append(Single_Event(result,["misc"],[c.ID for c in cats]))
     return to_js([result,detail,None])
@@ -5126,6 +5130,7 @@ def get_clan_info():
     "reputation": game.clan.reputation,
   }
   if game.clan.game_mode != "classic":
+    if "dawn" in clangensim_data:_dawn_sync_pile(game.clan.freshkill_pile,_dawn_batches(game.clan.freshkill_pile))
     clan_info["freshkill"] = round(game.clan.freshkill_pile.total_amount, 2)
     clan_info["requiredFreshkill"] = round(game.clan.freshkill_pile.amount_food_needed(), 2)
   return to_js(clan_info, dict_converter=js.Object.fromEntries)
@@ -5489,59 +5494,90 @@ def _extra_everyday_events():
       options+=["practices a familiar technique.","takes pride in completing a small task."]
     game.cur_events_list.append(Single_Event(f"{c.name} {random.choice(options)}",["misc"],[c.ID]))
 
-# Dawn uses native monthly prey units, divided into thirty daily rations.
+
+# Dawn whole-prey economy; native pile remains the saved inventory.
 from scripts.clan_resources.freshkill import FreshkillPile as _DawnFreshkillPile
 _dawn_original_food_skip=_DawnFreshkillPile.time_skip
-_dawn_original_feed_cat=_DawnFreshkillPile.feed_cat
 _dawn_original_auto_hunt=type(events_class).get_moon_freshkill
-_dawn_feeding=False
+_dawn_original_add=_DawnFreshkillPile.add_freshkill
+_dawn_original_remove=_DawnFreshkillPile.remove_freshkill
+_dawn_original_needed=_DawnFreshkillPile.amount_food_needed
 def _dawn_food_skip(self,living_cats,event_list):
-  if "dawn" not in clangensim_data:
-    return _dawn_original_food_skip(self,living_cats,event_list)
+  if "dawn" not in clangensim_data:return _dawn_original_food_skip(self,living_cats,event_list)
 def _dawn_auto_hunt(self):
-  if "dawn" not in clangensim_data:
-    return _dawn_original_auto_hunt(self)
-def _dawn_feed_cat(self,cat,amount,actual_needed):
-  if _dawn_feeding:
-    if cat in self.already_fed:return
-    amount=amount/30
-    actual_needed=actual_needed/30
-  return _dawn_original_feed_cat(self,cat,amount,actual_needed)
+  if "dawn" not in clangensim_data:return _dawn_original_auto_hunt(self)
+def _dawn_food_members():
+  return [c for c in Cat.all_cats.values() if _training_member(c)]
+def _dawn_needed(self):
+  if "dawn" not in clangensim_data:return _dawn_original_needed(self)
+  return len(_dawn_food_members())
+def _dawn_batches(pile):
+  state=clangensim_data["dawn"]
+  if "preyBatches" not in state:
+    count=max(0,int(round(pile.total_amount)))
+    state["preyBatches"]=[[state["day"]+_dawn_shelf_life(),count]] if count else []
+  return state["preyBatches"]
+def _dawn_shelf_life():
+  return {"newleaf":5,"greenleaf":3,"leaf-fall":7,"leaf-bare":10}.get(str(game.clan.current_season).lower(),5)
+def _dawn_sync_pile(pile,batches):
+  for key in pile.pile:pile.pile[key]=0
+  pile.pile["expires_in_4"]=sum(b[1] for b in batches)
+  pile.update_total_amount()
+def _dawn_add(self,amount):
+  if "dawn" not in clangensim_data:return _dawn_original_add(self,amount)
+  batches=_dawn_batches(self)
+  amount=max(0,int(round(amount)))
+  if amount:batches.append([clangensim_data["dawn"]["day"]+_dawn_shelf_life(),amount])
+  _dawn_sync_pile(self,batches)
+def _dawn_remove(self,amount,take_random=False):
+  if "dawn" not in clangensim_data:return _dawn_original_remove(self,amount,take_random)
+  batches=_dawn_batches(self)
+  remaining=max(0,int(round(amount)))
+  batches.sort(key=lambda b:b[0])
+  for b in batches:
+    used=min(remaining,b[1]);b[1]-=used;remaining-=used
+  batches[:]=[b for b in batches if b[1]>0]
+  _dawn_sync_pile(self,batches)
 _DawnFreshkillPile.time_skip=_dawn_food_skip
-_DawnFreshkillPile.feed_cat=_dawn_feed_cat
+_DawnFreshkillPile.amount_food_needed=_dawn_needed
+_DawnFreshkillPile.add_freshkill=_dawn_add
+_DawnFreshkillPile.remove_freshkill=_dawn_remove
 type(events_class).get_moon_freshkill=_dawn_auto_hunt
 def _dawn_food_day(day):
-  global _dawn_feeding
   pile=game.clan.freshkill_pile
   if pile is None:return
-  living=[c for c in Cat.all_cats.values() if _training_member(c)]
-  if not living:return
-  pile.living_cats=living
+  living=_dawn_food_members()
+  batches=_dawn_batches(pile)
+  spoiled=sum(b[1] for b in batches if b[0]<=day)
+  batches[:]=[b for b in batches if b[0]>day]
+  _dawn_sync_pile(pile,batches)
   caught=0
   for c in living:
     if c.status not in ("warrior","apprentice","leader","deputy") or c.not_working() or _queen_duty(c):continue
-    low,high=game.prey_config["auto_apprentice_prey" if c.status=="apprentice" else "auto_warrior_prey"]
-    caught+=random.randint(low,high)/30
+    skill=_special_skill_record(c)["points"].get("hunting",0)
+    lo,hi=(0,2) if skill<20 else (0,3) if skill<40 else (1,4) if skill<60 else (2,5) if skill<80 else (2,6) if skill<95 else (3,7)
+    amount=random.randint(lo,hi)
+    if random.random()<.12:amount=0
+    if str(game.clan.current_season).lower()=="leaf-bare":amount=max(0,amount-1)
+    caught+=amount
   pile.add_freshkill(caught)
-  spoiled=0
-  if day%7==0:
-    spoiled=pile.pile["expires_in_1"]
-    for n in (1,2,3):pile.pile["expires_in_"+str(n)]=pile.pile["expires_in_"+str(n+1)]
-    pile.pile["expires_in_4"]=0
-    pile.update_total_amount()
-  before=sum(pile.pile.values())
-  pile.already_fed=[]
-  _dawn_feeding=True
-  try:
-    pile.feed_cats(living.copy())
-  finally:
-    _dawn_feeding=False
-    pile.already_fed=[]
-  pile._update_needed_food(living)
-  pile.update_total_amount()
-  consumed=max(0,before-pile.total_amount)
-  line=f"Day {day}: {caught:.2f} prey caught, {consumed:.2f} consumed."
-  if spoiled>0:line+=f" {spoiled:.2f} prey spoiled."
+  pile.living_cats=living
+  pile.update_nutrition(living)
+  settings=game.clan.clan_settings
+  if settings.get("younger first"):living.sort(key=lambda c:c.moons)
+  elif settings.get("less nutrition first"):living.sort(key=lambda c:pile.nutrition_info[c.ID].percentage if c.ID in pile.nutrition_info else 100)
+  elif settings.get("more experience first"):living.sort(key=lambda c:-c.experience)
+  elif settings.get("hunter first"):living.sort(key=lambda c:-_special_skill_record(c)["points"].get("hunting",0))
+  elif settings.get("sick/injured first"):living.sort(key=lambda c:not(c.is_ill() or c.is_injured()))
+  else:living.sort(key=lambda c:(not(c.status in ("newborn","kitten") or _queen_duty(c)),c.moons))
+  consumed=0
+  for c in living:
+    fed=pile.total_amount>=1
+    if fed:pile.remove_freshkill(1);consumed+=1
+    n=pile.nutrition_info.get(c.ID)
+    if n:n.current_score+=n.max_score*(.07 if fed else -.10)
+  pile.needed_prey=len(living)
+  line=f"Day {day}: {caught} prey caught, {consumed} consumed, {spoiled} spoiled."
   game.freshkill_event_list.append(line)
-  if spoiled>0 or pile.total_amount<pile.amount_food_needed()/30:
-    game.cur_events_list.append(Single_Event(line+(" The fresh-kill pile is running low." if pile.total_amount<pile.amount_food_needed()/30 else ""),["misc"],[]))
+  if consumed<len(living) or pile.total_amount<len(living):
+    game.cur_events_list.append(Single_Event(line+" The fresh-kill pile is running low.",["misc"],[]))
