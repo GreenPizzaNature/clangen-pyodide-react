@@ -800,6 +800,8 @@ Pregnancy_Events.get_kits=staticmethod(_named_kits)
 
 # Independent learned skills and stable, partly inherited aptitudes.
 _SKILL_NAMES=("hunting","combat","herbs","healing","tracking","stealth","agility","endurance","teaching","leadership","diplomacy","kit care")
+_NEW_SKILLS=("fishing","defense","ambush","evasion","climbing","swimming","diagnosis","emergency care","midwifery","organization","strategy","persuasion","emotional support","patience","navigation","foraging","shelter building","kit protection")
+_SKILL_NAMES+=_NEW_SKILLS
 _SKILL_APTITUDES=(("struggles",.55),("slow learner",.8),("average",1.0),("gifted",1.4),("prodigy",1.8))
 _SKILL_ROLE={
   "warrior":("hunting","combat","tracking","stealth","agility","endurance"),
@@ -816,7 +818,12 @@ def _special_skill_record(cat, visiting=None):
   import hashlib
   records=clangensim_data.setdefault("specialized_skills_v1",{})
   cid=str(cat.ID)
-  if cid in records: return records[cid]
+  if cid in records:
+    rec=records[cid]
+    for skill in _NEW_SKILLS:
+      rec["aptitude"].setdefault(skill, int(hashlib.sha256((cid+skill).encode()).hexdigest()[:8],16)%5)
+      rec["points"].setdefault(skill,0)
+    return rec
   visiting=set() if visiting is None else set(visiting)
   visiting.add(cid)
   rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cid+":specialized-v1").encode()).hexdigest()[:16],16))
@@ -886,6 +893,9 @@ def _special_skill_tick():
       else:
         base=1.8 if skill==focus else .85
       _special_skill_gain(cat,skill,base,mentor)
+    practice={"warrior":("defense","ambush","evasion","navigation","foraging","climbing","shelter building"),"apprentice":("defense","evasion","navigation","climbing"),"medicine cat":("diagnosis","emergency care","midwifery","foraging"),"medicine cat apprentice":("diagnosis","foraging"),"leader":("organization","strategy","persuasion"),"deputy":("organization","strategy","navigation"),"mediator":("persuasion","emotional support","patience"),"mediator apprentice":("emotional support","patience"),"elder":("patience","emotional support")}.get(cat.status,())
+    if _queen_duty(cat):practice=("kit protection","patience","emotional support")
+    if practice:_special_skill_gain(cat,random.choice(practice),1.6,mentor)
     if cat.apprentice and not _queen_duty(cat):
       _special_skill_gain(cat,"teaching",1.5)
     if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
@@ -896,7 +906,7 @@ def _special_skill_display(cat):
   _special_skill_focus(cat,rec)
   return [{"name":"parenting" if s=="kit care" else s,"level":round(rec["points"][s],1),"aptitude":_SKILL_APTITUDES[rec["aptitude"][s]][0],"multiplier":_SKILL_APTITUDES[rec["aptitude"][s]][1],"specialty":s==rec["focus"]} for s in _SKILL_NAMES]
 
-_SPECIAL_PATROL_SKILLS={"hunting":("hunting","stealth","tracking"),"border":("combat","tracking","endurance"),"training":("combat","agility","endurance"),"med":("herbs","healing","tracking")}
+_SPECIAL_PATROL_SKILLS={"hunting":("hunting","stealth","tracking","ambush","foraging"),"border":("combat","tracking","endurance","defense","navigation"),"training":("combat","agility","endurance","evasion","climbing"),"med":("herbs","healing","tracking","diagnosis","foraging")}
 _original_special_patrol_success=Patrol.calculate_success
 def _special_patrol_success(self,success_outcome,fail_outcome):
   skills=_SPECIAL_PATROL_SKILLS.get(getattr(self,"survival_skill_type",""),())
@@ -4022,7 +4032,12 @@ def _rival_states():
 # Living neighbors: lightweight persistent agents, distinct from native Cat objects.
 def _rival_develop(state,c):
   import hashlib
-  if "development" in c:return c["development"]
+  if "development" in c:
+    d=c["development"]
+    for k in _NEW_SKILLS:
+      d["skills"].setdefault(k,0)
+      d["aptitudes"].setdefault(k,1)
+    return d
   rng=random.Random(int(hashlib.sha256((str(state.get("identity",""))+":"+c["id"]+":"+c["prefix"]).encode()).hexdigest()[:16],16))
   trait=c["trait"]
   skills={k:round(min(85,max(0,c["moons"]-6)*rng.uniform(.2,.8)),1) for k in _SKILL_NAMES}
@@ -4685,6 +4700,7 @@ def dawn_skip(days):
     game.mediated.clear()
     if state["day"]%30==0: _native_moonskip()
     _dawn_daily_events()
+    if state["day"]%30!=0 and random.random()<.35:_extra_everyday_events()
     _story_archive()
     batch.extend(game.cur_events_list)
   game.cur_events_list[:]=batch
@@ -4721,6 +4737,7 @@ _STORY_TEMPLATES={
  "belonging":("Finding belonging","{a} wonders what it means to belong here.","{a} begins to feel at home among their Clanmates.","{a} still feels like an outsider."),
  "ambition":("A personal ambition","{a} wonders what they want to achieve in their lifetime.","{a} feels encouraged to pursue their goals.","{a} doubts whether their goals are within reach.")
 }
+_STORY_TEMPLATES.update({"gifted":["The gifted apprentice","{a} begins to attract attention for their unusual aptitude.","{a} learns to take pride in their progress without comparing themself to others.","{a} feels burdened by everyone's expectations."],"elder_legacy":["The elder's legacy","{a} begins reflecting on the knowledge they could pass on.","{a} finds renewed purpose in sharing their experience.","{a} worries their experience will be forgotten."],"leadership_burden":["The burden of leadership","{a} finds the responsibilities of leadership weighing heavily on them.","{a} finds a better balance between duty and rest.","{a} struggles to find time for themself."],"specialist":["An unexpected talent","{a} begins to recognize a particular strength in their work.","{a} feels encouraged to develop their talent further.","{a} worries they are not using their abilities well."],"healer":["The healer's burden","{a} reflects on the responsibility of caring for sick Clanmates.","{a} accepts that even skilled healers cannot control every outcome.","{a} continues to worry about their patients."],"parent":["The protective parent","{a} finds it difficult to watch their kits grow more independent.","{a} learns to trust their kits to make their own choices.","{a} still worries about their kits facing danger."],"elite":["The reluctant Elite","{a} begins questioning the demands of Elite service.","{a} feels more confident about their place on the team.","{a} remains uncertain about accepting dangerous duties."],"overlooked":["The overlooked warrior","{a} wonders whether their efforts are noticed by the Clan.","{a} finds satisfaction in their contributions.","{a} feels increasingly discouraged."]})
 def _story_tick():
   j=_story_journal();moon=game.clan.age
   living=[c for c in Cat.all_cats.values() if _training_member(c)]
@@ -4764,6 +4781,18 @@ def _story_tick():
     elif "recruitment" in t or "accepted as" in t:kind="belonging"
     if kind and pair:candidates.append((kind,pair))
   if living and random.random()<.12:candidates.append(("ambition",[random.choice(living).ID]))
+  for c in living:
+    if random.random()>.09:continue
+    kinds=[]
+    if c.status in ("apprentice","medicine cat apprentice","mediator apprentice") and max(_special_skill_record(c)["aptitude"].values())>=3:kinds.append("gifted")
+    if c.status=="elder":kinds.append("elder_legacy")
+    if c.status in ("leader","deputy"):kinds.append("leadership_burden")
+    if c.status=="medicine cat":kinds.append("healer")
+    if c.status=="warrior":kinds.append("overlooked")
+    if max(_special_skill_record(c)["points"].values())>=80:kinds.append("specialist")
+    if _queen_duty(c):kinds.append("parent")
+    if c.ID in clangensim_data.get("elites_v1",{}).get("members",{}):kinds.append("elite")
+    if kinds:candidates.append((random.choice(kinds),[c.ID]))
   random.shuffle(candidates)
   for kind,ids in candidates:
     key=kind+":"+":".join(sorted(ids))
@@ -4810,6 +4839,7 @@ def _native_moonskip():
   _war_capture_event()
   _org_after_moon(org_before)
   _story_tick()
+  _extra_everyday_events()
   _story_archive()
   current_patrols.clear()
 
@@ -5443,3 +5473,14 @@ def elite_mission(kind,idsObj):
   line=" ".join(lines)
   s["history"].append({"moon":game.clan.age,"text":line})
   game.cur_events_list.append(Single_Event(line,["misc"],ids))
+
+def _extra_everyday_events():
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  if not living:return
+  for c in random.sample(living,min(len(living),max(1,min(5,len(living)//8+1)))):
+    options=["finds a comfortable spot to watch the sky.","takes a quiet moment to enjoy the familiar sounds of camp.","notices a change in the weather."]
+    if c.status in ("kitten","newborn"):options=["curls up for a nap.","watches the activity around the nursery."]
+    elif c.status=="elder":options+=["reminisces about their younger days.","reflects on how the Clan has changed."]
+    elif not c.not_working():
+      options+=["practices a familiar technique.","takes pride in completing a small task."]
+    game.cur_events_list.append(Single_Event(f"{c.name} {random.choice(options)}",["misc"],[c.ID]))

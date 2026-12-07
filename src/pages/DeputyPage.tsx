@@ -6,7 +6,7 @@ import {clangenRunner} from "../python/clangenRunner";
 import {Cat,PatrolType} from "../python/types";
 type Plan={type:PatrolType;members:string[];reason:string};
 const types:PatrolType[]=["hunting","border","training","med"];
-const skills:Record<PatrolType,string[]>={hunting:["hunting","tracking","stealth"],border:["combat","tracking","endurance"],training:["teaching","agility","combat"],med:["herbs","healing"]};
+const skills:Record<PatrolType,string[]>={hunting:["hunting","tracking","stealth","fishing","foraging"],border:["combat","tracking","endurance","defense","navigation"],training:["teaching","agility","combat","patience","evasion"],med:["herbs","healing","diagnosis","emergency care"]};
 const level=(c:Cat,k:string)=>c.specializedSkills?.find(s=>s.name===k)?.level||0;
 const medical=(c:Cat)=>c.status.startsWith("medicine cat");
 const eligible=(c:Cat,t:PatrolType)=>medical(c)===(t==="med");
