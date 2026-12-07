@@ -137,6 +137,19 @@ def _initialize_closed_clan():
   clangensim_data.setdefault("war_prisoners", {})
   clangensim_data.setdefault("released_prisoners", [])
 
+  # Repair unregistered Dawn guests left visible by earlier patrol versions.
+  if "dawn" in clangensim_data:
+    admitted=set(clangensim_data["recruitment_members"])
+    pending=clangensim_data["pending_recruits"]
+    excluded=set(clangensim_data["declined_recruits"])|set(clangensim_data["war_prisoners"])|set(clangensim_data["released_prisoners"])
+    for cat in list(Cat.all_cats.values()):
+      if cat.dead or cat.exiled or cat.ID in admitted or cat.ID in excluded or cat.ID in pending:continue
+      if cat.ID in game.clan.clan_cats or (not cat.outside and cat.status in ("warrior","apprentice")):
+        if cat.moons==0 and any(pid in admitted for pid in (cat.parent1,cat.parent2,*cat.adoptive_parents)):continue
+        pending[cat.ID]={"moon":game.clan.age,"rank":_recruitment_rank(cat)}
+        cat.outside=True
+        Cat.outside_cats[cat.ID]=cat
+
 def _recruitment_rank(cat):
   if cat.moons == 0: return "newborn"
   if cat.moons < 6: return "kitten"
@@ -5732,8 +5745,11 @@ def _dawn_resolve_encounter(patrol):
   if success and category=="recruit":
     age=random.randint(12,70) if random.random()<.85 else random.randint(6,11)
     guest=Cat(status="warrior" if age>=12 else "apprentice",moons=age,backstory="clanborn")
-    game.clan.add_to_clan(guest)
-    arrivals=_review_newcomers()
+    _initialize_closed_clan()
+    clangensim_data["pending_recruits"][guest.ID]={"moon":game.clan.age,"rank":_recruitment_rank(guest)}
+    guest.outside=True
+    Cat.outside_cats[guest.ID]=guest
+    clangensim_data["recruitment_members"]=[cid for cid in clangensim_data["recruitment_members"] if cid!=guest.ID]
     ids.append(guest.ID)
     details.append(f"{guest.name} is waiting in Cats > Pending recruits. Accept them to join the Clan.")
   elif success and kind=="hunting" and game.clan.freshkill_pile:
