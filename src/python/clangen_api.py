@@ -2067,7 +2067,7 @@ def get_training():
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
 def _is_patrollable(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and not _queen_duty(the_cat) and the_cat.status not in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and _development_record(the_cat).get("restUntil",-1)<=_autonomy_clock() and not _training_busy(the_cat) and not _queen_duty(the_cat) and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
       ] and not the_cat.outside and not the_cat.not_working()
 
@@ -5584,6 +5584,7 @@ _AUTONOMY_STYLES={
  "cruel":"abrasive","bloodthirsty":"abrasive","vengeful":"abrasive","jealous":"abrasive","cold":"abrasive","grumpy":"abrasive",
  "playful":"social","charismatic":"social","mischievous":"social","childish":"social","optimistic":"social","clingy":"social"}
 def _autonomy_tick():
+  _autonomy_requests_tick()
   living=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=6]
   if not living:return
   random.shuffle(living)
@@ -5625,3 +5626,55 @@ def _autonomy_tick():
         _dev_emotion(rec,confidence=1,happiness=1)
     if text:
       game.cur_events_list.append(Single_Event(text,["misc"],ids))
+
+# Persistent, player-resolved personal requests. No automatic rank changes.
+def _autonomy_requests():
+  return clangensim_data.setdefault("autonomy_requests_v1",{"items":[],"last":{}})
+def _autonomy_clock():
+  return clangensim_data.get("dawn",{}).get("day",game.clan.age*30)
+def _autonomy_requests_tick():
+  state=_autonomy_requests();now=_autonomy_clock()
+  for item in state["items"]:
+    c=Cat.all_cats.get(item["cat"])
+    if item["status"]=="pending" and (not c or not _training_member(c) or now-item["created"]>=90):
+      item["status"]="expired"
+  living=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=6]
+  random.shuffle(living)
+  for c in living:
+    if any(x["status"]=="pending" and x["cat"]==c.ID for x in state["items"]):continue
+    if now-state["last"].get(c.ID,-90)<30 or random.random()>.18:continue
+    rec=_development_record(c);em=rec["emotions"];kind=None;reason=None
+    if c.ID in _elite_state()["members"] and (em["stress"]>=55 or em["fear"]>=45):
+      kind="elite resignation";reason="The demands of Elite service have become too much."
+    elif em["stress"]>=50 and not c.not_working() and c.status not in ("elder","leader"):
+      kind="rest";reason="They feel overwhelmed and want time away from patrols."
+    elif c.status in _SKILL_ROLE and rec.get("enjoys") in _SKILL_ROLE[c.status] and rec.get("career")!=rec.get("enjoys"):
+      kind="career focus";reason="They would rather specialize in "+rec["enjoys"]+"."
+    if not kind:continue
+    state["items"].append({"id":str(uuid.uuid4()),"cat":c.ID,"name":str(c.name),"kind":kind,"reason":reason,"created":now,"status":"pending"})
+    state["last"][c.ID]=now
+    game.cur_events_list.append(Single_Event(f"{c.name} makes a personal request: {kind}.",["misc"],[c.ID]))
+    break
+  pending=[x for x in state["items"] if x["status"]=="pending"]
+  state["items"]=[x for x in state["items"] if x["status"]!="pending"][-100:]+pending
+def get_autonomy_requests():
+  return to_js(_autonomy_requests()["items"],dict_converter=js.Object.fromEntries)
+def resolve_autonomy_request(rid,decision):
+  item=next((x for x in _autonomy_requests()["items"] if x["id"]==rid and x["status"]=="pending"),None)
+  if not item or decision not in ("approve","deny"):raise ValueError("Request is no longer pending")
+  c=Cat.all_cats.get(item["cat"])
+  if not c or not _training_member(c):raise ValueError("Cat is no longer available")
+  rec=_development_record(c)
+  if decision=="approve":
+    if item["kind"]=="elite resignation":_elite_state()["members"].pop(c.ID,None)
+    elif item["kind"]=="rest":
+      rec["restUntil"]=_autonomy_clock()+(1 if "dawn" in clangensim_data else 30)
+      _dev_emotion(rec,stress=-8)
+    elif item["kind"]=="career focus":
+      if rec["enjoys"] not in _SKILL_ROLE.get(c.status,()):raise ValueError("Career focus no longer fits this role")
+      rec["career"]=rec["enjoys"];rec["careerAchieved"]=False
+    _dev_emotion(rec,happiness=4,loyalty=3)
+  else:
+    _dev_emotion(rec,stress=4,loyalty=-3)
+  item["status"]="approved" if decision=="approve" else "denied"
+  game.cur_events_list.append(Single_Event(f"{c.name}'s request for {item['kind']} was {item['status']}.",["misc"],[c.ID]))
