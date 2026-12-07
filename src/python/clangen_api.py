@@ -5411,7 +5411,7 @@ def elite_action(action,cid):
     for officer in _elite_officers():
       rel=officer.relationships.get(c.ID)
       bias=(rel.trust-rel.dislike)/300 if rel else 0
-      trait=str(officer.trait)
+      trait=str(officer.personality.trait)
       votes.append(passed and random.random()<max(.25,min(.98,.82+bias+(.06 if trait in ("compassionate","wise") else -.08 if trait in ("strict","cold") else 0))))
     s["assessments"][cid]={"passed":passed,"leader":votes[0],"deputy":votes[1],"moon":game.clan.age,"officers":[o.ID for o in _elite_officers()]}
     game.cur_events_list.append(Single_Event(f"{c.name} completes an Elite assessment.",["misc"],[cid]))
