@@ -1,4 +1,35 @@
 const korean: Record<string,string> = {
+"Clan events":"클랜 소식",
+"Current events":"최근 이벤트",
+"Storylines":"이야기",
+"History":"기록",
+"Ongoing stories":"진행 중인 이야기",
+"No storylines yet.":"아직 진행 중인 이야기가 없습니다.",
+"Search history or cats":"기록 또는 고양이 검색",
+"Any moon":"모든 달",
+"Show more":"더 보기",
+"Major disaster":"대규모 재난",
+"Regional Clan reports":"주변 클랜 소식",
+"Justice records":"재판 기록",
+"Search events or cats...":"이벤트 또는 고양이 검색...",
+"Expand all":"모두 펼치기",
+"Collapse all":"모두 접기",
+"Show empty categories":"빈 항목 표시",
+"Show routine interactions":"일상적인 교류 표시",
+"Loading events...":"이벤트 불러오는 중...",
+"No matching events.":"일치하는 이벤트가 없습니다.",
+"Births & pregnancies":"출산 및 임신",
+"Deaths":"사망",
+"Health & recovery":"건강 및 회복",
+"Relationships & romance":"관계 및 연애",
+"Training & skills":"훈련 및 기술",
+"Ceremonies & promotions":"의식 및 승급",
+"Patrols & resources":"순찰 및 자원",
+"Everyday life":"일상생활",
+"Important Clan consequences":"클랜의 주요 사건",
+"New mates":"새로운 짝",
+"Unspecified cats":"알 수 없는 고양이",
+"Grouped by cat pair or group. Exact changes appear inline; older unrecorded changes are marked as such.":"고양이별로 교류를 묶어 표시합니다. 기록된 관계 변화 수치도 함께 표시됩니다.",
   "Home": "홈",
   "Events": "이벤트",
   "Clan": "클랜",
@@ -66,3 +97,36 @@ export function language(){return localStorage.getItem("clangen-language")==="ko
 export function tr(value:string){return language()==="ko"?(korean[value]??value):value;}
 export function setLanguage(value:string){localStorage.setItem("clangen-language",value==="ko"?"ko":"en");document.documentElement.lang=language();}
 document.documentElement.lang=language();
+
+const eventPatterns: [RegExp,string][] = [
+ [/^(.+) died\.$/i,"$1이(가) 죽었습니다."],
+ [/^(.+) passed away\.$/i,"$1이(가) 세상을 떠났습니다."],
+ [/^(.+) has died\.$/i,"$1이(가) 죽었습니다."],
+ [/^(.+) and (.+) are now mates\.?$/i,"$1와(과) $2이(가) 이제 짝이 되었습니다."],
+ [/^(.+) is expecting kits\.?$/i,"$1이(가) 새끼를 기다리고 있습니다."],
+ [/^(.+) is pregnant\.?$/i,"$1이(가) 임신했습니다."],
+ [/^(.+) gave birth to (.+)\.$/i,"$1이(가) 출산했습니다: $2."],
+ [/^(.+) has recovered from (.+)\.$/i,"$1이(가) $2에서 회복했습니다."],
+ [/^(.+) chooses to spend their free time resting rather than taking on extra duties\.$/,"$1은(는) 추가 임무 대신 휴식을 선택했습니다."],
+ [/^(.+) seeks out (.+) for companionship\.$/,"$1은(는) 함께 시간을 보내기 위해 $2을(를) 찾아갑니다."],
+ [/^(.+) makes time to check on (.+)\.$/,"$1은(는) 시간을 내어 $2의 안부를 살핍니다."],
+ [/^(.+) stays beside grieving (.+)\.$/,"$1은(는) 슬픔에 잠긴 $2의 곁을 지킵니다."],
+ [/^(.+) envies (.+)'s accomplishments\.$/,"$1은(는) $2의 성취를 부러워합니다."],
+ [/^(.+) plays a harmless prank on (.+)\.$/,"$1은(는) $2에게 가벼운 장난을 칩니다."],
+ [/^(.+) chooses to spend the evening beside (.+)\.$/,"$1은(는) 저녁을 $2의 곁에서 보내기로 합니다."],
+ [/^(.+) finds a comfortable spot to watch the sky\.$/,"$1은(는) 하늘을 바라볼 편안한 자리를 찾습니다."],
+ [/^(.+) takes a quiet moment to enjoy the familiar sounds of camp\.$/,"$1은(는) 조용히 야영지의 익숙한 소리를 즐깁니다."],
+ [/^(.+) notices a change in the weather\.$/,"$1은(는) 날씨의 변화를 알아차립니다."],
+ [/^(.+) curls up for a nap\.$/,"$1은(는) 몸을 웅크리고 낮잠을 잡니다."],
+ [/^(.+) watches the activity around the nursery\.$/,"$1은(는) 육아실 주변의 움직임을 지켜봅니다."],
+ [/^(.+) takes pride in completing a small task\.$/,"$1은(는) 작은 임무를 마치고 뿌듯해합니다."],
+ [/^(.+) practices a familiar technique\.$/,"$1은(는) 익숙한 기술을 연습합니다."],
+ [/^(.+) reminisces about their younger days\.$/,"$1은(는) 어린 시절을 회상합니다."],
+ [/^(.+) reflects on how the Clan has changed\.$/,"$1은(는) 클랜이 어떻게 변해 왔는지 생각합니다."],
+ [/^Day (\d+): (\d+) prey caught, (\d+) consumed, (\d+) spoiled\.( The fresh-kill pile is running low\.)?$/,"$1일: 먹이 $2마리 사냥, $3마리 소비, $4마리 부패."],
+];
+export function eventTranslation(value:string):string {
+ if(language()!=="ko")return value;
+ for(const [pattern,replacement] of eventPatterns){if(pattern.test(value))return value.replace(pattern,replacement)+(value.endsWith("The fresh-kill pile is running low.")?" 먹이가 부족합니다.":"");}
+ return tr(value);
+}

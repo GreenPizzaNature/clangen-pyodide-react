@@ -1,3 +1,4 @@
+import {tr,language,eventTranslation} from "../language";
 import { useEffect, useState } from "react";
 import { clangenRunner } from "../python/clangenRunner";
 
@@ -93,7 +94,7 @@ function EventsPage() {
 
   const visible = events.filter(event =>
     (showInteractions || !event.types.includes("interaction")) &&
-    [event.text, ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
+    [event.text,eventTranslation(event.text), ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
 
   const announcements=events.filter(isMateAnnouncement);
@@ -102,20 +103,21 @@ function EventsPage() {
   return (
     <BasePage crumbs={crumbs}>
       <div className="events-browser">
-        <h2>Clan events</h2><div className="events-actions">{[["current","Current events"],["stories","Storylines"],["history","History"]].map(([id,label])=><button key={id} className={view===id?"btn-primary":"btn-secondary"} onClick={()=>setView(id)}>{label}</button>)}</div>
-        {view==="stories"&&<section><h3>Ongoing stories</h3>{!(journal.data?.arcs.length)&&<p>No storylines yet.</p>}{[...(journal.data?.arcs||[])].reverse().map(a=><details key={a.id} className="story-entry" open={a.status==="active"||undefined}><summary>{a.title} · {a.status} · Moon {a.start}</summary><p>{a.cats.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</p>{a.chapters.map((c,i)=><p key={i}><small>Moon {c.moon}</small> — {c.text}</p>)}</details>)}</section>}
-        {view==="history"&&<section><h3>Clan history</h3><input placeholder="Search history or cats" value={search} onChange={e=>{setSearch(e.target.value);setHistoryLimit(100)}}/><input type="number" min="0" placeholder="Any moon" value={historyMoon} onChange={e=>{setHistoryMoon(e.target.value);setHistoryLimit(100)}}/>{[...(journal.data?.events||[])].reverse().filter(e=>(!historyMoon||e.moon===Number(historyMoon))&&[e.text,...e.cats_involved.map(id=>cats[id]?.name.display||"")].join(" ").toLowerCase().includes(search.toLowerCase())).slice(0,historyLimit).map((e,i)=><article className="story-entry" key={i}><small>Moon {e.moon}{e.day!=null?` · Day ${e.day+1}`:""} · {groupFor(e)}</small><p>{formatText(e.text)}</p>{e.cats_involved.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</article>)}<button onClick={()=>setHistoryLimit(n=>n+100)}>Show more</button></section>}
+        {language()==="ko"&&<p><small>일부 이벤트는 한국어로 번역됩니다. 번역되지 않은 이벤트는 원문으로 표시됩니다. 브라우저의 한국어 페이지 번역 기능으로 나머지 내용을 읽을 수 있습니다.</small></p>}
+        <h2>{tr("Clan events")}</h2><div className="events-actions">{[["current","Current events"],["stories","Storylines"],["history","History"]].map(([id,label])=><button key={id} className={view===id?"btn-primary":"btn-secondary"} onClick={()=>setView(id)}>{tr(label)}</button>)}</div>
+        {view==="stories"&&<section><h3>{tr("Ongoing stories")}</h3>{!(journal.data?.arcs.length)&&<p>{tr("No storylines yet.")}</p>}{[...(journal.data?.arcs||[])].reverse().map(a=><details key={a.id} className="story-entry" open={a.status==="active"||undefined}><summary>{a.title} · {a.status} · Moon {a.start}</summary><p>{a.cats.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</p>{a.chapters.map((c,i)=><p key={i}><small>Moon {c.moon}</small> — {eventTranslation(c.text)}</p>)}</details>)}</section>}
+        {view==="history"&&<section><h3>Clan history</h3><input placeholder={tr("Search history or cats")} value={search} onChange={e=>{setSearch(e.target.value);setHistoryLimit(100)}}/><input type="number" min="0" placeholder={tr("Any moon")} value={historyMoon} onChange={e=>{setHistoryMoon(e.target.value);setHistoryLimit(100)}}/>{[...(journal.data?.events||[])].reverse().filter(e=>(!historyMoon||e.moon===Number(historyMoon))&&[e.text,eventTranslation(e.text),...e.cats_involved.map(id=>cats[id]?.name.display||"")].join(" ").toLowerCase().includes(search.toLowerCase())).slice(0,historyLimit).map((e,i)=><article className="story-entry" key={i}><small>Moon {e.moon}{e.day!=null?` · Day ${e.day+1}`:""} · {tr(groupFor(e))}</small><p>{formatText(eventTranslation(e.text))}</p>{e.cats_involved.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</article>)}<button onClick={()=>setHistoryLimit(n=>n+100)}>{tr("Show more")}</button></section>}
         {view==="current"&&<>
-        {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>Major disaster</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(e.text)}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">Regional Clan reports</Link></section>}
-        {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(e.text)}</article>)}<Link to="/justice">Justice records</Link> · <Link to="/politics">Clan politics</Link></section>}
-        {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(e.text)}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
-        <input aria-label="Search events" placeholder="Search events or cats..." value={search} onChange={e => setSearch(e.target.value)} />
+        {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>{tr("Major disaster")}</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(eventTranslation(e.text))}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">{tr("Regional Clan reports")}</Link></section>}
+        {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}</article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
+        {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
+        <input aria-label="Search events" placeholder={tr("Search events or cats...")} value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
-          <button onClick={() => setOpened([...groups])}>Expand all</button>
-          <button onClick={() => setOpened([])}>Collapse all</button>
+          <button onClick={() => setOpened([...groups])}>{tr("Expand all")}</button>
+          <button onClick={() => setOpened([])}>{tr("Collapse all")}</button>
         </div>
-        <label><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> Show empty categories</label>
-        <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> Show routine interactions</label>
+        <label><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> {tr("Show empty categories")}</label>
+        <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> {tr("Show routine interactions")}</label>
         <p>{visible.length} of {events.length} events</p>
         {groups.map(group => {
           const items = visible.filter(event => !isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster") && groupFor(event) === group);
@@ -123,11 +125,11 @@ function EventsPage() {
           const isOpen = opened.includes(group) || !!search.trim();
           return <section key={group} className="events-group">
             <button className="events-group-toggle" aria-expanded={isOpen} onClick={() => { if (search.trim()) setSearch(""); setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
-              {isOpen ? "▾" : "▸"} {group} ({items.length})
+              {isOpen ? "▾" : "▸"} {tr(group)} ({items.length})
             </button>
             {isOpen && (() => {
               const renderEvent=(event:Event,i:number)=><li className="event-display" key={i}>
-                <div className="event-display__text">{formatText(group==="Relationships & romance"?relationshipText(event.text):event.text)}</div>
+                <div className="event-display__text">{formatText(eventTranslation(group==="Relationships & romance"?relationshipText(event.text):event.text))}</div>
                 <div className="event-display__cats">
                   {Array.from(new Set(event.cats_involved)).filter(id=>!!cats[id]).map(id=><Link tabIndex={0} key={id} to={`/cats/${id}`} title={cats[id].name.display}><CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]}/>{cats[id].name.display}</Link>)}
                 </div>
@@ -142,7 +144,7 @@ function EventsPage() {
               }
               const title=(ids:string[])=>ids.length?ids.map(id=>cats[id]?.name.display??`Cat #${id}`).sort((a,b)=>a.localeCompare(b)).join(" & "):"Unspecified cats";
               return <div style={{padding:"0 4px"}}>
-                <p><small>Grouped by cat pair or group. Exact changes appear inline; older unrecorded changes are marked as such.</small></p>
+                <p><small>{tr("Grouped by cat pair or group. Exact changes appear inline; older unrecorded changes are marked as such.")}</small></p>
                 {[...pairs.entries()].sort((a,b)=>title(a[1].ids).localeCompare(title(b[1].ids))).map(([key,pair])=><details key={key} open={!!search.trim()||undefined} style={{margin:"8px 0",border:"1px solid currentColor",borderRadius:6,padding:8}}>
                   <summary>{title(pair.ids)} ({pair.events.length})</summary>
                   <ul className="row-list">{pair.events.map(renderEvent)}</ul>
