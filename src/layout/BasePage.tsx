@@ -66,7 +66,7 @@ function BasePage({
   return (
     <>
       <div className="head">
-        <div className="profile-info">
+        <div className="profile-info" style={clanInfo?.gameMode==="dawn"?{maxWidth:"100%",minWidth:0,boxSizing:"border-box",padding:"12px",display:"flex",flexDirection:"column"}:undefined}>
           <div className="profile-info__clan">
             <Link to="/allegiances">
               <ClanSymbol symbol={clanInfo?.symbol} />
@@ -88,7 +88,7 @@ function BasePage({
               </li>
             </ul>
           </div>
-          {clanInfo?.gameMode==="dawn"?<div className="button-row"><span>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} weeks · {((clanInfo.dawnDay||0)%30)%7} days</span>{[1,7,30].map((d,i)=><button key={d} disabled={busy} onClick={()=>skip(d)}>+1 {["Day","Week","Moon"][i]}</button>)}</div>:<Link
+          {clanInfo?.gameMode==="dawn"?<div style={{display:"flex",flexDirection:"column",gap:8,width:"100%",minWidth:0,boxSizing:"border-box",padding:"8px 0 0"}}><div style={{fontSize:"0.9em",textAlign:"center"}}>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} <Pluralize num={Math.floor(((clanInfo.dawnDay||0)%30)/7)}>week</Pluralize> · {((clanInfo.dawnDay||0)%30)%7} <Pluralize num={((clanInfo.dawnDay||0)%30)%7}>day</Pluralize></div><div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6,width:"100%"}}>{[1,7,30].map((d,i)=><button key={d} style={{minWidth:0,width:"100%",padding:"10px 3px",fontSize:"clamp(12px,3.4vw,16px)",whiteSpace:"nowrap",margin:0,boxSizing:"border-box"}} disabled={busy} onClick={()=>skip(d)}>+1 {["Day","Week","Moon"][i]}</button>)}</div></div>:<Link
             to="/moonskip"
             tabIndex={0}
             className="btn btn-secondary profile-info_next-moon"
