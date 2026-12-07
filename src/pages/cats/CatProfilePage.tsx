@@ -207,7 +207,7 @@ function CatProfilePage() {
                 <p><b>Mates:</b> {cat.mates.length?cat.mates.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>):"None"}</p>
                 {cat.fertility&&<p><b>Fertility:</b> {cat.fertility} ({cat.fertilityMultiplier}×)</p>}
                 {!!cat.parents.length&&<p><b>Parents:</b> {cat.parents.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>)}</p>}
-                {family && <FamilyDisplay family={family} />}
+                {family && <FamilyDisplay key={catID} family={family} cat={cat} />}
               </div>
             </details>
           </div>

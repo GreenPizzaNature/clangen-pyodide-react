@@ -23,3 +23,14 @@
   padding: 0 0.5em;
   text-decoration: none;
 }
+
+.genealogy{max-width:100%;min-width:0;text-align:center;padding:10px 0}
+.genealogy-tier{margin:8px 0}
+.genealogy-tier h4{margin:4px 0 8px}
+.genealogy-row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;align-items:stretch}
+.genealogy-cat{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid currentColor;border-radius:8px;padding:6px;width:108px;max-width:100%;box-sizing:border-box;text-decoration:none;overflow-wrap:anywhere}
+.genealogy-cat small{font-size:.72em}
+.genealogy-focus{border:3px solid currentColor}
+.genealogy-dead{border-style:dashed}
+.genealogy-line{height:18px;width:0;border-left:2px solid currentColor;margin:0 auto;opacity:.65}
+.genealogy-cat:focus-visible{outline:3px solid currentColor;outline-offset:2px}
