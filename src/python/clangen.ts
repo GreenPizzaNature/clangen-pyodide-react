@@ -555,6 +555,9 @@ class Clangen {
   /**
    * Gets current game settings.
    */
+  public async getElites():Promise<{enabled:boolean;officersReady:boolean;members:Record<string,string>;candidates:{id:string;name:string;skill:string;level:number;available:boolean;assessment?:{passed:boolean;leader:boolean;deputy:boolean;moon:number}}[];history:{moon:number;text:string}[];missionReady:boolean;missions:{id:string;name:string;risk:number}[]}>{return this._clangenApi.get_elites();}
+  public async eliteAction(action:string,id:string){this._clangenApi.elite_action(action,id);await this.saveGame();}
+  public async eliteMission(kind:string,ids:string[]){this._clangenApi.elite_mission(kind,ids);await this.saveGame();}
   public async getSettings(): Promise<Record<string, boolean>> {
     return this._clangenApi.get_settings();
   }

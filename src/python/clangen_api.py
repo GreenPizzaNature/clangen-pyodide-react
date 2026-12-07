@@ -5354,9 +5354,92 @@ def refresh_cats():
         game.clan.remove_cat(x)
 
 def get_settings():
+  game.clan.clan_settings.setdefault('elite teams', True)
   return to_js(game.clan.clan_settings, dict_converter=js.Object.fromEntries)
 
 def set_settings(settingsObj):
   settings = settingsObj.to_py()
   for name, setting in settings.items():
     game.clan.clan_settings[name] = setting
+
+# Optional elite roster, persisted with the Clan.
+_ELITE_MISSIONS={"tracks":("Investigate predator tracks",.12),"rescue":("Rescue a missing Clanmate",.28),"fox":("Drive away a fox",.45),"badger":("Drive away a badger",.55),"dog":("Drive away a dog",.65),"twolegs":("Rescue cats from Twolegs",.70)}
+def _elite_state():
+  return clangensim_data.setdefault("elites_v1",{"members":{},"assessments":{},"history":[],"lastMission":None})
+def _elite_turn():
+  return str(game.clan.age)+":"+str(clangensim_data.get("dawn",{}).get("day","moon"))
+def _elite_enabled():
+  return game.clan.clan_settings.get("elite teams",True)
+def _elite_eligible(c):
+  return c is not None and _survival_active(c) and c.ID in game.clan.clan_cats and c.moons>=12 and c.status in ("warrior","medicine cat","mediator")
+def _elite_points(c):
+  return _special_skill_record(c)["points"]
+def _elite_officers():
+  return [getattr(game.clan,k,None) for k in ("leader","deputy")]
+def _elite_officers_ready():
+  return all(c and _survival_active(c) and not c.not_working() for c in _elite_officers())
+def get_elites():
+  s=_elite_state()
+  for cid in list(s["members"]):
+    if not _elite_eligible(Cat.all_cats.get(cid)):del s["members"][cid]
+  candidates=[]
+  if _elite_enabled():
+    for c in Cat.all_cats.values():
+      if not _elite_eligible(c):continue
+      points=_elite_points(c)
+      best=max(points,key=points.get)
+      if points[best]<80:continue
+      candidates.append({"id":c.ID,"name":str(c.name),"skill":best,"level":points[best],"available":_is_patrollable(c),"assessment":s["assessments"].get(c.ID)})
+  candidates.sort(key=lambda c:-c["level"])
+  return to_js({"enabled":_elite_enabled(),"officersReady":_elite_officers_ready(),"members":s["members"],"candidates":candidates,"history":s["history"],"missionReady":s["lastMission"]!=_elite_turn(),"missions":[{"id":k,"name":v[0],"risk":v[1]} for k,v in _ELITE_MISSIONS.items()]},dict_converter=js.Object.fromEntries)
+def elite_action(action,cid):
+  if not _elite_enabled():raise ValueError("Elite teams are disabled")
+  s=_elite_state()
+  if action=="remove":
+    s["members"].pop(cid,None)
+    return
+  if not _elite_officers_ready():raise ValueError("Both officers must be available")
+  c=Cat.all_cats.get(cid)
+  if not _elite_eligible(c) or not _is_patrollable(c):raise ValueError("Candidate is unavailable")
+  points=_elite_points(c);skill=max(points,key=points.get)
+  if points[skill]<80:raise ValueError("Specialization required")
+  if action=="assess":
+    old=s["assessments"].get(cid)
+    if old and old["moon"]==game.clan.age:raise ValueError("Assessment already attempted this moon")
+    passed=random.random()<min(.95,.65+(points[skill]-80)/100+min(.15,c.experience/1000))
+    votes=[]
+    for officer in _elite_officers():
+      rel=officer.relationships.get(c.ID)
+      bias=(rel.trust-rel.dislike)/300 if rel else 0
+      trait=str(officer.trait)
+      votes.append(passed and random.random()<max(.25,min(.98,.82+bias+(.06 if trait in ("compassionate","wise") else -.08 if trait in ("strict","cold") else 0))))
+    s["assessments"][cid]={"passed":passed,"leader":votes[0],"deputy":votes[1],"moon":game.clan.age,"officers":[o.ID for o in _elite_officers()]}
+    game.cur_events_list.append(Single_Event(f"{c.name} completes an Elite assessment.",["misc"],[cid]))
+  elif action=="appoint":
+    a=s["assessments"].get(cid,{})
+    if not all(a.get(k) for k in ("passed","leader","deputy")) or a.get("officers")!=[o.ID for o in _elite_officers()]:raise ValueError("Both current officers must approve")
+    if len(s["members"])>=5:raise ValueError("All five positions are filled")
+    s["members"][cid]=skill
+    game.cur_events_list.append(Single_Event(f"{c.name} is appointed to the Elites by the leader.",["misc"],[cid]))
+  else:raise ValueError("Unknown Elite action")
+def elite_mission(kind,idsObj):
+  if not _elite_enabled():raise ValueError("Elite teams are disabled")
+  s=_elite_state();ids=list(idsObj.to_py())
+  if kind not in _ELITE_MISSIONS or not ids or len(ids)!=len(set(ids)) or any(i not in s["members"] for i in ids):raise ValueError("Select qualified Elite members")
+  cats=[Cat.all_cats.get(i) for i in ids]
+  if any(not _elite_eligible(c) or not _is_patrollable(c) for c in cats):raise ValueError("A member is unavailable")
+  if s["lastMission"]==_elite_turn():raise ValueError("Mission already completed this turn")
+  name,risk=_ELITE_MISSIONS[kind]
+  strength=sum(max(_elite_points(c).get("combat",0),_elite_points(c).get("agility",0),_elite_points(c).get("tracking",0)) for c in cats)/len(cats)
+  success=random.random()<max(.15,min(.95,.55+strength/200+len(cats)*.045-risk*.6))
+  _training_spend(cats);s["lastMission"]=_elite_turn()
+  lines=[name+": "+("successful" if success else "the team retreats")]
+  for c in cats:
+    skill=s["members"][c.ID]
+    _special_skill_gain(c,skill,2*_dawn_action_scale())
+    if random.random()<risk*(.12 if success else .35):
+      c.get_injured("claw-wound")
+      lines.append(str(c.name)+" was injured.")
+  line=" ".join(lines)
+  s["history"].append({"moon":game.clan.age,"text":line})
+  game.cur_events_list.append(Single_Event(line,["misc"],ids))

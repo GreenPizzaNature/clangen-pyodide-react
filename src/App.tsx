@@ -1,3 +1,4 @@
+import ElitesPage from "./pages/ElitesPage";
 import DeputyPage from "./pages/DeputyPage";
 import DawnPage from "./pages/DawnPage";
 import { BrowserRouter, Route, Routes } from "react-router";
@@ -39,6 +40,7 @@ function App() {
             <Route path="/new-clan" element={<NewClanPage />} />
             <Route path="/moonskip" element={<NextMoonPage />} />
             <Route path="/events" element={<EventsPage />} />
+            <Route path="/elites" element={<ElitesPage />} />
             <Route path="/deputy" element={<DeputyPage />} />
             <Route path="/patrols" element={<PatrolsPage />} />
             <Route path="/training" element={<TrainingPage />} />

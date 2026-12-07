@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
+  'elite teams': {label:'Enable Elite teams and special missions'},
   disasters: {
     label: "Allow mass extinction events",
   },
