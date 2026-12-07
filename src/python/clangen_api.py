@@ -4983,6 +4983,8 @@ def start_patrol(patrol_members, patrol_type):
       if substitute:
         temporary[cat.ID]=substitute.ID
         reserved.add(substitute.ID)
+  for c in patrol_members_obj:
+    if _personality_refuses(c,patrol_type):raise ValueError(f"{c.name} refuses this patrol and needs rest.")
   id = str(uuid.uuid4())
   if "dawn" in clangensim_data and not game.clan.all_clans and patrol_type in ("hunting","border","training","med"):
     from types import SimpleNamespace
@@ -5408,6 +5410,7 @@ def refresh_cats():
 
 def get_settings():
   game.clan.clan_settings.setdefault('elite teams', True)
+  game.clan.clan_settings.setdefault('cat autonomy', True)
   return to_js(game.clan.clan_settings, dict_converter=js.Object.fromEntries)
 
 def set_settings(settingsObj):
@@ -5596,6 +5599,7 @@ _AUTONOMY_STYLES={
  "cruel":"abrasive","bloodthirsty":"abrasive","vengeful":"abrasive","jealous":"abrasive","cold":"abrasive","grumpy":"abrasive",
  "playful":"social","charismatic":"social","mischievous":"social","childish":"social","optimistic":"social","clingy":"social"}
 def _autonomy_tick():
+  if not _autonomy_enabled():return
   _autonomy_requests_tick()
   living=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=6]
   if not living:return
@@ -5636,6 +5640,7 @@ def _autonomy_tick():
       if gain>0:
         text=f"{c.name} independently practices {skill}, gaining {gain:.2f} skill."
         _dev_emotion(rec,confidence=1,happiness=1)
+    if not text:text,ids=_personality_event(c,rec,peers)
     if text:
       game.cur_events_list.append(Single_Event(text,["misc"],ids))
 
@@ -5662,8 +5667,10 @@ def _autonomy_requests_tick():
       kind="rest";reason="They feel overwhelmed and want time away from patrols."
     elif c.status in _SKILL_ROLE and rec.get("enjoys") in _SKILL_ROLE[c.status] and rec.get("career")!=rec.get("enjoys"):
       kind="career focus";reason="They would rather specialize in "+rec["enjoys"]+"."
+    target=None
+    if not kind:kind,reason,target=_personal_change_request(c,rec)
     if not kind:continue
-    state["items"].append({"id":str(uuid.uuid4()),"cat":c.ID,"name":str(c.name),"kind":kind,"reason":reason,"created":now,"status":"pending"})
+    state["items"].append({"id":str(uuid.uuid4()),"cat":c.ID,"name":str(c.name),"kind":kind,"reason":reason,"target":target,"created":now,"status":"pending"})
     state["last"][c.ID]=now
     game.cur_events_list.append(Single_Event(f"{c.name} makes a personal request: {kind}.",["misc"],[c.ID]))
     break
@@ -5685,6 +5692,13 @@ def resolve_autonomy_request(rid,decision):
     elif item["kind"]=="career focus":
       if rec["enjoys"] not in _SKILL_ROLE.get(c.status,()):raise ValueError("Career focus no longer fits this role")
       rec["career"]=rec["enjoys"];rec["careerAchieved"]=False
+    elif item["kind"]=="mentor change":
+      mentor=Cat.all_cats.get(item.get("target"))
+      if not mentor or not _training_member(mentor) or not c.is_valid_mentor(mentor):raise ValueError("Requested mentor is no longer eligible")
+      c.update_mentor(mentor.ID)
+    elif item["kind"]=="retirement":
+      if c.status not in ("warrior","mediator") or c.apprentice:raise ValueError("Retirement no longer eligible")
+      c.status_change("elder",resort=True)
     _dev_emotion(rec,happiness=4,loyalty=3)
   else:
     _dev_emotion(rec,stress=4,loyalty=-3)
@@ -5816,7 +5830,10 @@ def _kit_play_skill(cat,rec):
   rec["lastKitPlay"]=cat.moons
   if random.random()<.20:return
   options=[("agility","plays chase around the nursery"),("combat","play-wrestles with other kits"),("stealth","practices sneaking around camp"),("tracking","follows familiar scents around camp"),("patience","listens to an elder's stories"),("emotional support","comforts another kit"),("climbing","scrambles over a small log"),("hunting","pounces on a drifting leaf")]
-  skill,activity=random.choice([(s,t) for s,t in options if s in rec["points"]])
+  options=[(s,t) for s,t in options if s in rec["points"]]
+  trait=_survival_trait_label(cat)
+  favored={"curious":("tracking","climbing"),"inquisitive":("tracking","stealth"),"energetic":("agility","combat"),"gentle-hearted":("emotional support","patience"),"clingy":("emotional support",),"mischievous":("stealth","agility"),"determined":("hunting","combat")}.get(trait,())
+  skill,activity=random.choices(options,weights=[3 if s in favored else 1 for s,t in options])[0]
   before=rec["points"][skill]
   rec["points"][skill]=round(min(8,before+random.uniform(.4,1.5)*_SKILL_APTITUDES[rec["aptitude"][skill]][1]),2)
   if rec["points"][skill]>before:
@@ -5831,3 +5848,49 @@ def _repair_admitted_members():
     if not c or c.dead or c.exiled or c.outside or cid in pending or cid in excluded:continue
     if cid not in game.clan.clan_cats:game.clan.add_cat(c)
     Cat.outside_cats.pop(cid,None)
+
+def _autonomy_enabled():
+  return game.clan.clan_settings.get("cat autonomy",True)
+def _personality_refuses(c,kind):
+  if not _autonomy_enabled() or "dawn" not in clangensim_data or c.status=="leader":return False
+  rec=_development_record(c);em=rec["emotions"];energy=_dawn_energy(c)["energy"]
+  trait=_survival_trait_label(c)
+  threshold=15 if trait in ("reckless","devoted","ambitious") else 40 if trait in ("careful","cautious","reserved","independent") else 25
+  if energy>=threshold or em["stress"]<45:return False
+  # Stable decision for this day, so repeatedly clicking cannot reroll.
+  import hashlib
+  roll=int(hashlib.sha256(f"{c.ID}:{_autonomy_clock()}:{kind}".encode()).hexdigest()[:8],16)%100
+  chance=min(75,max(0,threshold-energy+em["stress"]//3-_justice_beliefs(c)["loyalty"]//5))
+  return roll<chance
+def _personal_change_request(c,rec):
+  em=rec["emotions"]
+  mentor=_training_mentor(c)
+  if mentor and (_justice_bond(c,mentor)<0 or em["stress"]>=65):
+    candidates=[x for x in Cat.all_cats.values() if x.ID!=mentor.ID and _training_member(x) and c.is_valid_mentor(x) and not x.not_working() and not _queen_duty(x)]
+    best=max(candidates,key=lambda x:_justice_bond(c,x),default=None)
+    if best and _justice_bond(c,best)>_justice_bond(c,mentor)+10:return "mentor change",f"They would prefer to train with {best.name}.",best.ID
+  if c.status in ("warrior","mediator") and c.moons>=90 and not c.apprentice and (em["stress"]>=55 or c.moons>=120):
+    return "retirement","They feel ready to retire from active duties.",None
+  return None,None,None
+def _personality_event(c,rec,peers):
+  trait=_survival_trait_label(c);em=rec["emotions"]
+  friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
+  if trait in ("protective","empathetic","gentle","devoted") and peers:
+    target=max(peers,key=lambda x:_development_record(x)["emotions"]["grief"])
+    other=_development_record(target)
+    if other["emotions"]["grief"]>=30:
+      _dev_emotion(other,grief=-3,loneliness=-3)
+      _survival_change_relation(target,c,{"trust":2,"comfortable":2})
+      return f"{c.name} stays beside grieving {target.name}.",[c.ID,target.ID]
+  if trait in ("jealous","proud") and peers:
+    target=max(peers,key=lambda x:max(_special_skill_record(x)["points"].values()))
+    if max(_special_skill_record(target)["points"].values())>max(_special_skill_record(c)["points"].values())+15:
+      _survival_change_relation(c,target,{"jealousy":2})
+      return f"{c.name} envies {target.name}'s accomplishments.",[c.ID,target.ID]
+  if trait in ("mischievous","playful") and friend:
+    _survival_change_relation(friend,c,{"platonic_like":1} if _justice_bond(friend,c)>0 else {"dislike":1})
+    return f"{c.name} plays a harmless prank on {friend.name}.",[c.ID,friend.ID]
+  if trait in ("clingy","devoted") and friend:
+    _dev_emotion(rec,loneliness=-3)
+    return f"{c.name} chooses to spend the evening beside {friend.name}.",[c.ID,friend.ID]
+  return None,[c.ID]
