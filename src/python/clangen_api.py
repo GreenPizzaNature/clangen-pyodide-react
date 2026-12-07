@@ -208,6 +208,7 @@ def decide_recruitment(cat_id, accept):
     cat.outside = False
     cat.exiled = False
     game.clan.add_to_clan(cat)
+    game.clan.add_cat(cat)
     rank = pending[cat_id].get("rank")
     if rank not in ("warrior", "elder", "medicine cat", "mediator", "medicine cat apprentice", "mediator apprentice", "apprentice") or cat.moons < 6 or (rank.endswith("apprentice") and cat.moons >= 25):
       rank = _recruitment_rank(cat)
@@ -2120,6 +2121,7 @@ def _patrol_substitute(apprentice,excluded=()):
   return max(candidates,key=lambda c:(_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
 
 def get_patrollable_cats():
+  _repair_admitted_members()
   cats = []
   for the_cat in Cat.all_cats_list:
     if _is_patrollable(the_cat):
@@ -5819,3 +5821,13 @@ def _kit_play_skill(cat,rec):
   rec["points"][skill]=round(min(8,before+random.uniform(.4,1.5)*_SKILL_APTITUDES[rec["aptitude"][skill]][1]),2)
   if rec["points"][skill]>before:
     game.cur_events_list.append(Single_Event(f"{cat.name} {activity}, developing early {skill} skills.",["misc"],[cat.ID]))
+
+def _repair_admitted_members():
+  _initialize_closed_clan()
+  pending=clangensim_data["pending_recruits"]
+  excluded=set(clangensim_data["declined_recruits"])|set(clangensim_data["war_prisoners"])|set(clangensim_data["released_prisoners"])
+  for cid in clangensim_data["recruitment_members"]:
+    c=Cat.all_cats.get(cid)
+    if not c or c.dead or c.exiled or c.outside or cid in pending or cid in excluded:continue
+    if cid not in game.clan.clan_cats:game.clan.add_cat(c)
+    Cat.outside_cats.pop(cid,None)
