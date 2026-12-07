@@ -4961,9 +4961,9 @@ def start_patrol(patrol_members, patrol_type):
   id = str(uuid.uuid4())
   if "dawn" in clangensim_data and not game.clan.all_clans and patrol_type in ("hunting","border","training","med"):
     from types import SimpleNamespace
-    cat=patrol_members_obj[0]
-    current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type)
-    return to_js({"text":f"{cat.name} prepares for "+{"hunting":"a hunt","border":"a territory survey","training":"a practice session","med":"a herb search"}[patrol_type]+".","canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
+    encounter=_dawn_choose_encounter(patrol_type)
+    current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type,encounter=encounter)
+    return to_js({"text":f"{patrol_members_obj[0].name}: "+encounter[0],"canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
   patrol = Patrol()
   patrol.survival_skill_type = patrol_type
   patrol.survival_temporary_mentors=temporary
@@ -4993,20 +4993,7 @@ def finish_patrol(id, action):
     if any(not _is_patrollable(c) for c in cats):raise CatCantWork
     _training_spend(cats)
     if action=="decline":return to_js(["The patrol returns to camp.","No encounter resolved.",None])
-    kind=patrol.kind
-    skills={"hunting":"hunting","border":"combat","training":"agility","med":"herbs"}
-    skill=skills[kind]
-    points=sum(_special_skill_record(c)["points"].get(skill,0) for c in cats)/len(cats)
-    success=random.random()<min(.95,.55+points/250)
-    result={"hunting":"The patrol catches prey.","border":"The patrol surveys the territory and finds a safe route.","training":"The cats practice their field skills.","med":"The cats locate promising plants."}[kind] if success else "The patrol makes little progress today."
-    detail=""
-    if kind=="hunting" and success and game.clan.freshkill_pile:
-      caught=sum(random.randint(1,2+int(_special_skill_record(c)["points"].get("hunting",0)//25)) for c in cats)
-      game.clan.freshkill_pile.add_freshkill(caught)
-      detail=f"Fresh-kill added: {caught}."
-    for c in cats:_special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale())
-    game.cur_events_list.append(Single_Event(result,["misc"],[c.ID for c in cats]))
-    return to_js([result,detail,None])
+    return _dawn_resolve_encounter(patrol)
   if action == "decline":
     # A refusal is a completed decision, not a new patrol or a reroll.
     # Do not invoke encounter outcomes, recruitment, or skill rewards.
@@ -5678,3 +5665,84 @@ def resolve_autonomy_request(rid,decision):
     _dev_emotion(rec,stress=4,loyalty=-3)
   item["status"]="approved" if decision=="approve" else "denied"
   game.cur_events_list.append(Single_Event(f"{c.name}'s request for {item['kind']} was {item['status']}.",["misc"],[c.ID]))
+
+# Dawn patrol encounters: narrative, success, failure, prey range, risk.
+_DAWN_PATROL_EVENTS={
+"hunting":[
+("A mouse rustles beneath dry leaves.","The patrol catches the mouse.","The mouse disappears into its burrow.",1,1,0),
+("Rabbit tracks lead toward a patch of tall grass.","The patrol catches a rabbit.","The rabbit outruns the hunters.",2,4,.02),
+("A flock of birds settles near the bushes.","The hunters catch a bird before the flock scatters.","The birds take flight too early.",1,2,0),
+("A vole ventures out beside a fallen log.","The patrol catches the vole.","The vole slips beneath the log.",1,1,0),
+("Several mice are feeding among scattered seeds.","The patrol brings home several mice.","The mice scatter into hiding.",2,4,0),
+("A squirrel pauses on a low branch.","The patrol catches the squirrel.","The squirrel escapes up the tree.",1,2,.03),
+("Fresh tracks cross a muddy clearing.","The patrol follows the tracks to a successful catch.","The tracks vanish in the mud.",1,3,0),
+("A shrew moves through the undergrowth.","The patrol catches the shrew.","The shrew vanishes into thick cover.",1,1,0),
+("A rat guards a sheltered feeding spot.","The patrol catches the rat.","The rat fights back and escapes.",2,3,.10),
+("A thrush searches for worms in damp soil.","The patrol catches the thrush.","The thrush flies away.",1,2,0),
+("A promising scent leads through thorny brambles.","The patrol emerges with prey.","The hunters lose the scent among the thorns.",1,3,.08),
+("A sheltered hollow holds signs of abundant prey.","The patrol makes an unusually good catch.","The hollow is empty by the time they arrive.",3,5,0),
+("A gust of wind masks the hunters' approach.","The patrol takes advantage of the wind and catches prey.","The changing wind alerts the prey.",1,3,0),
+("A small bird struggles through dense grass.","The patrol makes a quick catch.","The bird escapes into the bushes.",1,1,0),
+("A rabbit warren offers several possible hunting spots.","The patrol catches prey near the warren.","The rabbits retreat underground.",2,4,.02),
+("An unfamiliar scent interrupts a hunt.","The patrol avoids the scent and catches prey elsewhere.","The patrol abandons the hunt for safety.",1,2,0)],
+"border":[
+("An unfamiliar scent crosses the territory.","The patrol identifies an old trail and renews the scent markers.","The trail is too faint to identify.",0,0,0),
+("A fallen tree blocks a familiar route.","The patrol discovers a safe way around it.","The patrol turns back at the obstruction.",0,0,.03),
+("A fox scent hangs near the bushes.","The patrol avoids the danger and marks a safer boundary.","The patrol retreats from the area.",0,0,.06),
+("A narrow path winds between rocks.","The patrol finds a useful lookout.","Loose stones make the route unsafe.",0,0,.04),
+("Rain has washed away old scent marks.","The patrol restores the boundary markers.","The rain washes away the new marks.",0,0,0),
+("A distant dog barks beyond the territory.","The patrol finds a quiet route away from the noise.","The barking forces the patrol to retreat.",0,0,0)],
+"training":[
+("A fallen branch offers a chance to practice balance.","The patrol improves its balance.","The exercise proves difficult.",0,0,.02),
+("A quiet clearing offers room for combat drills.","The patrol practices defensive movements.","The patrol struggles with the technique.",0,0,.02),
+("A trail of old pawprints offers a tracking exercise.","The patrol follows the trail successfully.","The trail becomes confusing.",0,0,0),
+("A steep bank offers a climbing challenge.","The patrol practices climbing safely.","The patrol decides the bank is too steep.",0,0,.03),
+("A patch of tall grass offers a stalking exercise.","The patrol practices moving silently.","Dry grass gives away the patrol's movements.",0,0,0)],
+"med":[
+("A patch of moss grows beside a shaded log.","The patrol identifies a useful gathering spot.","The moss is too dry to be useful.",0,0,0),
+("A familiar plant grows near a sheltered bank.","The patrol identifies the plant.","The plant is too damaged to identify.",0,0,0),
+("Several unfamiliar leaves grow in a clearing.","The patrol studies the leaves carefully.","The patrol cannot identify the leaves safely.",0,0,0),
+("A thorny path leads toward promising vegetation.","The patrol finds a promising herb location.","The thorns prevent further exploration.",0,0,.04)]}
+_DAWN_RECRUIT_EVENTS=[
+("A hungry loner watches from a distance.","The loner accepts an invitation to visit camp."),
+("A wandering rogue asks whether the territory is occupied.","The rogue is interested in joining the new Clan."),
+("A former kittypet approaches cautiously.","The kittypet asks for a chance to live in the wild."),
+("A solitary traveler asks about the Clan.","The traveler agrees to meet the Clan's leader."),
+("An exhausted stranger rests beneath a bush.","The stranger accepts the patrol's offer of shelter."),
+("A curious young cat follows the patrol's scent.","The young cat asks to join the Clan.")]
+def _dawn_choose_encounter(kind):
+  n=len(_dawn_food_members())
+  chance=.25 if n<=1 else .18 if n<=5 else .12 if n<=10 else .07 if n<=20 else .03
+  if kind!="training" and random.random()<chance and len(clangensim_data.get("pending_recruits",{}))<max(3,n//2):
+    intro,success=random.choice(_DAWN_RECRUIT_EVENTS)
+    return (intro,success,"The stranger politely declines and continues on their way.",0,0,0,"recruit")
+  return (*random.choice(_DAWN_PATROL_EVENTS[kind]),"ordinary")
+def _dawn_resolve_encounter(patrol):
+  cats=patrol.patrol_cats;kind=patrol.kind
+  intro,good,bad,lo,hi,risk,category=patrol.encounter
+  skill={"hunting":"hunting","border":"combat","training":"agility","med":"herbs"}[kind]
+  points=sum(_special_skill_record(c)["points"].get(skill,0) for c in cats)/len(cats)
+  chance=min(.95,.55+points/250)
+  if category=="recruit":
+    chance=min(.95,.80+_justice_beliefs(cats[0])["mercy"]/500)
+  elif kind=="hunting" and str(game.clan.current_season).lower()=="leaf-bare":chance-=.12
+  success=random.random()<chance
+  result=good if success else bad
+  details=[];ids=[c.ID for c in cats]
+  if success and category=="recruit":
+    age=random.randint(12,70) if random.random()<.85 else random.randint(6,11)
+    guest=Cat(status="warrior" if age>=12 else "apprentice",moons=age,backstory="clanborn")
+    game.clan.add_to_clan(guest)
+    arrivals=_review_newcomers()
+    ids.append(guest.ID)
+    details.append(f"{guest.name} is waiting in Cats > Pending recruits. Accept them to join the Clan.")
+  elif success and kind=="hunting" and game.clan.freshkill_pile:
+    caught=random.randint(lo,hi)+max(0,len(cats)-1)+int(points//50)
+    game.clan.freshkill_pile.add_freshkill(caught)
+    details.append(f"Fresh-kill added: {caught}.")
+  if not success and risk and random.random()<risk:
+    injured=random.choice(cats);injured.get_injured("claw-wound")
+    details.append(f"{injured.name} suffers a claw-wound.")
+  for c in cats:_special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale())
+  game.cur_events_list.append(Single_Event(result+" "+" ".join(details),["misc"],ids))
+  return to_js([result," ".join(details),None])
