@@ -1,4 +1,5 @@
 const korean: Record<string,string> = {
+  "Family trees":"가계도",
 "Clan events":"클랜 소식",
 "Current events":"최근 이벤트",
 "Storylines":"이야기",

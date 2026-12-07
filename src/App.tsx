@@ -1,3 +1,4 @@
+import FamilyTreesPage from "./pages/FamilyTreesPage";
 import ElitesPage from "./pages/ElitesPage";
 import DeputyPage from "./pages/DeputyPage";
 import DawnPage from "./pages/DawnPage";
@@ -54,6 +55,7 @@ function App() {
             <Route path="/medicine" element={<OrganizationPage key="medicine" view="medicine" />} />
             <Route path="/history" element={<OrganizationPage key="history" view="history" />} />
             <Route path="/statistics" element={<OrganizationPage key="statistics" view="statistics" />} />
+            <Route path="/family-trees" element={<FamilyTreesPage />} />
             <Route path="/cats" element={<CatsPage />} />
             <Route path="/cats/:id" element={<CatProfilePage />} />
             <Route path="/cats/:id/edit" element={<CatEditPage />} />

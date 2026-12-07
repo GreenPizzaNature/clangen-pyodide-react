@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router";
 import { clangenRunner } from "../python/clangenRunner";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 const groups=[
- {label:"Clan",items:[["Cats","/cats"],["Allegiances","/allegiances"],["Skills","/skills"],["Pending recruits","/cats?category=pending_recruits"]]},
+ {label:"Clan",items:[["Cats","/cats"],["Family trees","/family-trees"],["Allegiances","/allegiances"],["Skills","/skills"],["Pending recruits","/cats?category=pending_recruits"]]},
  {label:"Duties",items:[["Patrol","/patrols"],["Training","/training"],["Mediate","/mediate"]]},
  {label:"Care",items:[["Nursery","/nursery"],["Medicine","/medicine"]]},
  {label:"Leadership",items:[["Leader's Den","/dens/leaders-den"],["Deputy & assignments","/deputy"],["The Elites","/elites"],["Warrior's Den","/dens/warriors-den"],["Justice & investigations","/justice"],["Clan politics","/politics"],["Warrior Code","/code"],["Other Clans","/other-clans"]]},
