@@ -40,7 +40,7 @@ export default function SkillsPage(){
   },[mode,mentorRole]);
   useEffect(()=>setLimit(10),[skill,role,mode,search,specialists,mentorRole]);
   const rows=cats.flatMap(cat=>{
-    const skills=cat.specializedSkills??[];
+    const skills=(cat.specializedSkills??[]).filter(s=>s.level>0);
     if(!skills.length)return [];
     const selected=skills.find(x=>x.name===skill);
     if(skill!=="overall"&&!selected)return [];

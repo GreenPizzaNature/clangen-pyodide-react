@@ -202,7 +202,7 @@ function PatrolsPage() {
                 return (
                   <div className="cat" key={index}>
                     <CatDisplay cat={cat} w="50px" h="50px" />
-                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> Energy {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small></div>}
+                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> Energy {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small><div><small>{Object.entries({hunting:2,border:2,training:1,med:2}).filter(([k])=>cat.status.startsWith("medicine cat")?k==="med":k!=="med").map(([k,n])=>k+": "+(n-((cat as typeof cat & {dawnPatrols?:Record<string,number>}).dawnPatrols?.[k]||0))+"/"+n).join(" · ")}</small></div></div>}
                     <div className="cat-search-select-status">{cat.status}</div>
                   </div>
                 );

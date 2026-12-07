@@ -182,7 +182,7 @@ function CatProfilePage() {
         <div className="details-content" style={{minWidth:0}}>
           <p><b>Experience:</b> {cat.experienceLevel}{showExp&&" ("+cat.experience+")"}</p><p><b>Natural skills:</b> {cat.skillString}</p>
           {!!cat.specializedSkills?.length&&<small>Learned skill (0–100) is separate from natural learning speed.</small>}
-          {cat.specializedSkills?.map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.level>=80 ? " — specialist" : s.specialty ? " — training focus" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
+          {cat.specializedSkills?.filter(s=>s.level>0).map(s=><div key={s.name} style={{marginTop:".65em"}}><b>{s.name}{s.level>=80 ? " — specialist" : s.specialty ? " — training focus" : ""}</b><div>{s.level}/100 · {s.aptitude} ({s.multiplier}×)</div><progress aria-label={s.name+" skill"} value={s.level} max={100} style={{width:"100%"}}/></div>)}
         </div>
       </details></div>
           {(cat.mentor||cat.apprentices.length>0||cat.formerApprentices.length>0)&&<details className="manage-section"><summary>Mentorship &amp; apprentices</summary><div className="details-content">

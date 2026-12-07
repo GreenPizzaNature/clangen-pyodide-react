@@ -853,7 +853,7 @@ def _special_skill_record(cat, visiting=None):
   roles=_SKILL_ROLE.get(cat.status,())
   points={}
   for skill in _SKILL_NAMES:
-    if cat.moons<6: value=0
+    if cat.moons<6 or cat.status in ("newborn","kitten"): value=0
     elif skill in roles:
       value=min(65,max(0,(cat.moons-6)*.65)*_SKILL_APTITUDES[aptitude[skill]][1]+rng.randint(0,3))
     else:
@@ -895,7 +895,10 @@ def _special_skill_tick():
   for cat in list(Cat.all_cats.values()):
     if not _survival_active(cat) or cat.ID not in game.clan.clan_cats: continue
     rec=_special_skill_record(cat)
-    if cat.moons<6 or cat.not_working(): continue
+    if cat.moons<6:
+      _kit_play_skill(cat,rec)
+      continue
+    if cat.not_working(): continue
     focus=_special_skill_focus(cat,rec)
     roles=("kit care",) if _queen_duty(cat) else _SKILL_ROLE.get(cat.status,())
     mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
@@ -1928,6 +1931,9 @@ def _training_turn():
 def _training_used(cid):
   return cid in _training_turn()["used"]
 def _training_spend(cats):
+  if "dawn" in clangensim_data:
+    if any(_dawn_energy(c)["energy"]<20 for c in cats):raise ValueError("Not enough energy for this duty.")
+    for c in cats:_dawn_energy(c)["energy"]-=20
   used=_training_turn()["used"]
   for c in cats:
     if c.ID not in used:used.append(c.ID)
@@ -5743,6 +5749,9 @@ def _dawn_resolve_encounter(patrol):
   if category=="recruit":
     chance=min(.95,.80+_justice_beliefs(cats[0])["mercy"]/500)
   elif kind=="hunting" and str(game.clan.current_season).lower()=="leaf-bare":chance-=.12
+  fatigue=sum(max(0,60-_dawn_energy(c)["energy"]) for c in cats)/len(cats)
+  chance=max(.15,chance-fatigue/250)
+  risk=min(.35,risk+fatigue/500)
   success=random.random()<chance
   result=good if success else bad
   details=[];ids=[c.ID for c in cats]
@@ -5798,3 +5807,15 @@ def _dawn_recover_energy():
     recovery=15 if pct<25 else 40 if pct<75 else 80
     if c.not_working():recovery=min(recovery,40)
     rec["energy"]=min(100,rec["energy"]+recovery)
+
+def _kit_play_skill(cat,rec):
+  if cat.moons<1 or cat.moons>=6 or cat.not_working():return
+  if rec.get("lastKitPlay")==cat.moons:return
+  rec["lastKitPlay"]=cat.moons
+  if random.random()<.20:return
+  options=[("agility","plays chase around the nursery"),("combat","play-wrestles with other kits"),("stealth","practices sneaking around camp"),("tracking","follows familiar scents around camp"),("patience","listens to an elder's stories"),("emotional support","comforts another kit"),("climbing","scrambles over a small log"),("hunting","pounces on a drifting leaf")]
+  skill,activity=random.choice([(s,t) for s,t in options if s in rec["points"]])
+  before=rec["points"][skill]
+  rec["points"][skill]=round(min(8,before+random.uniform(.4,1.5)*_SKILL_APTITUDES[rec["aptitude"][skill]][1]),2)
+  if rec["points"][skill]>before:
+    game.cur_events_list.append(Single_Event(f"{cat.name} {activity}, developing early {skill} skills.",["misc"],[cat.ID]))
