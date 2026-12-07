@@ -1934,7 +1934,8 @@ def _training_used(cid):
 def _training_spend(cats):
   if "dawn" in clangensim_data:
     if any(_dawn_energy(c)["energy"]<20 for c in cats):raise ValueError("Not enough energy for this duty.")
-    for c in cats:_dawn_energy(c)["energy"]-=20
+    for c in cats:
+      rec=_dawn_energy(c);rec["energy"]-=20;rec["used"]["other"]=rec["used"].get("other",0)+1
   used=_training_turn()["used"]
   for c in cats:
     if c.ID not in used:used.append(c.ID)
@@ -1968,7 +1969,8 @@ def _training_available(cat):
   if _queen_duty(mentor):return "Mentor is on nursery duty"
   if cat.not_working() or mentor.not_working():return "Apprentice or mentor is unwell"
   if "mentor restriction" in _justice_restrictions(mentor):return "Mentor temporarily restricted"
-  if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their patrol allowance"
+  if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their lesson allowance"
+  if "dawn" in clangensim_data and any(_dawn_energy(c)["energy"]<20 for c in (cat,mentor)):return "Not enough energy for a lesson"
   return ""
 def _training_history(cat):
   rec=_development_record(cat)
@@ -2097,7 +2099,7 @@ def _end_patrol_containing(cat_id):
   for key, patrol in current_patrols.items():
     for cat in patrol.patrol_cats:
       if cat.ID == cat_id:
-        patrol.proceed_patrol("decline")
+        if not getattr(patrol,"dawn_solo",False):patrol.proceed_patrol("decline")
         del current_patrols[key]
         return
 
@@ -2141,7 +2143,7 @@ def get_patrollable_cats():
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def _can_mediate(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and the_cat.status in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and ("dawn" not in clangensim_data or _dawn_energy(the_cat)["energy"]>=20) and the_cat.status in [
             'mediator', 'mediator apprentice'
           ] and not the_cat.outside and not the_cat.not_working()
 
@@ -4716,6 +4718,7 @@ def _dawn_daily_events():
 def dawn_skip(days):
   state=clangensim_data.get("dawn")
   if state is None or days not in (1,7,30): raise ValueError("Invalid Dawn time skip")
+  _repair_admitted_members()
   _story_archive()
   batch=[]
   for _ in range(days):
@@ -4835,6 +4838,7 @@ def _story_tick():
     emit(arc,_STORY_TEMPLATES[kind][1]);break
 
 def _native_moonskip():
+  _repair_admitted_members()
   _story_archive()
   _initialize_closed_clan()
   _migrate_grief_severity()
@@ -5035,9 +5039,9 @@ def finish_patrol(id, action):
     return to_js([str(text), "Patrol declined. The cats return to camp without resolving the encounter. Their patrol allowance is used for this turn.", None])
   if any(not _is_patrollable(c) for c in patrol.patrol_cats):
     raise CatCantWork
+  _spend_patrol(patrol)
   outcome = patrol.proceed_patrol(action)
   if action != "decline":
-    _spend_patrol(patrol)
     skills = _SPECIAL_PATROL_SKILLS.get(getattr(patrol,"survival_skill_type",""),())
     for cat in patrol.patrol_cats:
       temporary_id=getattr(patrol,"survival_temporary_mentors",{}).get(cat.ID)
@@ -5411,6 +5415,7 @@ def refresh_cats():
 def get_settings():
   game.clan.clan_settings.setdefault('elite teams', True)
   game.clan.clan_settings.setdefault('cat autonomy', True)
+  game.clan.clan_settings.setdefault('dawn prey spoilage', False)
   return to_js(game.clan.clan_settings, dict_converter=js.Object.fromEntries)
 
 def set_settings(settingsObj):
@@ -5483,7 +5488,7 @@ def elite_mission(kind,idsObj):
   s=_elite_state();ids=list(idsObj.to_py())
   if kind not in _ELITE_MISSIONS or not ids or len(ids)!=len(set(ids)) or any(i not in s["members"] for i in ids):raise ValueError("Select qualified Elite members")
   cats=[Cat.all_cats.get(i) for i in ids]
-  if any(not _elite_eligible(c) or not _is_patrollable(c) for c in cats):raise ValueError("A member is unavailable")
+  if any(not _elite_eligible(c) or c.not_working() or _queen_duty(c) or _training_busy(c) or ("dawn" in clangensim_data and _dawn_energy(c)["energy"]<20) for c in cats):raise ValueError("A member is unavailable")
   if s["lastMission"]==_elite_turn():raise ValueError("Mission already completed this turn")
   name,risk=_ELITE_MISSIONS[kind]
   strength=sum(max(_elite_points(c).get("combat",0),_elite_points(c).get("agility",0),_elite_points(c).get("tracking",0)) for c in cats)/len(cats)
@@ -5565,8 +5570,10 @@ def _dawn_food_day(day):
   if pile is None:return
   living=_dawn_food_members()
   batches=_dawn_batches(pile)
-  spoiled=sum(b[1] for b in batches if b[0]<=day)
-  batches[:]=[b for b in batches if b[0]>day]
+  spoiled=0
+  if game.clan.clan_settings.get("dawn prey spoilage",False):
+    spoiled=sum(b[1] for b in batches if b[0]<=day)
+    batches[:]=[b for b in batches if b[0]>day]
   _dawn_sync_pile(pile,batches)
   caught=0 # Dawn prey comes only from resolved hunting patrols.
   pile.add_freshkill(caught)
@@ -5580,16 +5587,20 @@ def _dawn_food_day(day):
   elif settings.get("sick/injured first"):living.sort(key=lambda c:not(c.is_ill() or c.is_injured()))
   else:living.sort(key=lambda c:(not(c.status in ("newborn","kitten") or _queen_duty(c)),c.moons))
   consumed=0
+  clangensim_data["dawn"]["fedToday"]=[]
   for c in living:
     fed=pile.total_amount>=1
-    if fed:pile.remove_freshkill(1);consumed+=1
+    if fed:
+      pile.remove_freshkill(1);consumed+=1
+      clangensim_data["dawn"]["fedToday"].append(c.ID)
     n=pile.nutrition_info.get(c.ID)
     if n:n.current_score+=n.max_score*(.07 if fed else -.10)
   pile.needed_prey=len(living)
   line=f"Day {day}: {caught} prey caught, {consumed} consumed, {spoiled} spoiled."
   game.freshkill_event_list.append(line)
-  if consumed<len(living) or pile.total_amount<len(living):
-    game.cur_events_list.append(Single_Event(line+" The fresh-kill pile is running low.",["misc"],[]))
+  if spoiled or consumed<len(living) or pile.total_amount<len(living):
+    suffix=" The fresh-kill pile is running low." if pile.total_amount<len(living) else ""
+    game.cur_events_list.append(Single_Event(line+suffix,["misc"],[]))
 
 # Individual behavior uses existing traits, beliefs, preferences and emotions.
 _AUTONOMY_STYLES={
@@ -5614,6 +5625,11 @@ def _autonomy_tick():
     friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
     skill=rec.get("career") if style=="driven" else rec.get("enjoys")
     text=None;ids=[c.ID]
+    if not c.not_working() and em["stress"]<65:
+      text,ids=_personality_event(c,rec,peers)
+      if text:
+        game.cur_events_list.append(Single_Event(text,["misc"],ids))
+        continue
     if em["stress"]>=65 or c.not_working():
       _dev_emotion(rec,stress=-4)
       text=f"{c.name} chooses to spend their free time resting rather than taking on extra duties."
@@ -5640,7 +5656,6 @@ def _autonomy_tick():
       if gain>0:
         text=f"{c.name} independently practices {skill}, gaining {gain:.2f} skill."
         _dev_emotion(rec,confidence=1,happiness=1)
-    if not text:text,ids=_personality_event(c,rec,peers)
     if text:
       game.cur_events_list.append(Single_Event(text,["misc"],ids))
 
@@ -5798,6 +5813,7 @@ def _dawn_energy(c):
   state=clangensim_data["dawn"]
   rec=state.setdefault("energy",{}).setdefault(c.ID,{"energy":100,"used":{},"day":state["day"]})
   if rec["day"]!=state["day"]:
+    rec["workedYesterday"]=bool(rec["used"])
     rec["used"]={};rec["day"]=state["day"]
   return rec
 def _dawn_cost(c,kind):
@@ -5820,7 +5836,9 @@ def _dawn_recover_energy():
     rec=_dawn_energy(c)
     n=pile.nutrition_info.get(c.ID) if pile else None
     pct=n.percentage if n else 100
-    recovery=15 if pct<25 else 40 if pct<75 else 80
+    fed=c.ID in clangensim_data["dawn"].get("fedToday",[])
+    recovery=15 if pct<25 else 40 if pct<75 or not fed else 80
+    if fed and pct>=75 and not rec.get("workedYesterday",False):recovery=100
     if c.not_working():recovery=min(recovery,40)
     rec["energy"]=min(100,rec["energy"]+recovery)
 
