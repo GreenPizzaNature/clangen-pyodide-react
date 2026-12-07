@@ -163,7 +163,7 @@ function PatrolsPage() {
   return (
     <BasePage crumbs={crumbs}>
       <h2>Patrols</h2><p><Link to="/deputy">Deputy assignments & presets</Link></p>
-      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>Required food<strong>{clanInfo.requiredFreshkill}</strong></div></div>}
+      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>{clanInfo.gameMode==="dawn"?"Daily food required":"Required food"}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>Weekly requirement<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>Moon requirement<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
       {screenState==="start" && <>
       <details className="manage-section"><summary>Patrol information</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">Skill rankings</Link> · <Link to="/training">Apprentice training</Link></p></details>
       <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({allPairs.length})</summary>
