@@ -1,3 +1,4 @@
+import {tr,language,setLanguage} from "../language";
 import { useEffect, useState } from "react";
 import Checkbox from "../components/generic/Checkbox";
 import { clangenRunner } from "../python/clangenRunner";
@@ -6,6 +7,8 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
+  'cat autonomy': {label:'Enable cat autonomy'},
+  'dawn prey spoilage': {label:'Enable Dawn prey spoilage'},
   'elite teams': {label:'Enable Elite teams and special missions'},
   disasters: {
     label: "Allow mass extinction events",
@@ -160,12 +163,15 @@ function SettingsPage() {
 
   return (
     <BasePage>
-      <h2>Game Settings</h2>
+      <h2>{tr("Language")} / Language</h2>
+      <select aria-label="Language / 언어" value={language()} onChange={e=>{setLanguage(e.target.value);window.location.reload();}}><option value="en">English</option><option value="ko">한국어 (Korean)</option></select>
+      <p>{language()==="ko"?"한국어 번역은 일부 메뉴와 설정에 적용됩니다. 이벤트와 고양이 이름은 아직 영어로 표시됩니다.":"Korean translation currently covers navigation and settings. Events and cat names remain in English."}</p>
+      <h2>{tr("Game Settings")}</h2>
       {Object.keys(settings).length !== 0
         ? Object.entries(settings).map(([settingName, value]) => (
             <Checkbox
               key={settingName}
-              label={settingLabels[settingName]?.label}
+              label={tr(settingLabels[settingName]?.label??settingName)}
               checked={value}
               onChange={() =>
                 setSettings({ ...settings, [settingName]: !value })
@@ -175,29 +181,29 @@ function SettingsPage() {
         : Object.entries(settingLabels).map(([settingName, _]) => (
             <Checkbox
               key={settingName}
-              label={settingLabels[settingName].label}
+              label={tr(settingLabels[settingName].label)}
               checked={false}
             />
           ))}
 
-      <h2>Site Settings</h2>
+      <h2>{tr("Site Settings")}</h2>
       <Checkbox
-        label="Show numerical experience value"
+        label={tr("Show numerical experience value")}
         onChange={() => setShowExpValue(!showExpValue)}
         checked={showExpValue}
       />
       <Checkbox
-        label="Enable shading for cat sprites"
+        label={tr("Enable shading for cat sprites")}
         onChange={() => setShading(!shading)}
         checked={shading}
       />
       <Checkbox
-        label="Export save as .zip instead of .sav"
+        label={tr("Export save as .zip instead of .sav")}
         onChange={() => setSaveAsZip(!saveAsZip)}
         checked={saveAsZip}
       />
       <Select
-        label="Site theme"
+        label={tr("Site theme")}
         onChange={(value: string) => setSiteTheme(value)}
         options={siteThemes}
         value={siteTheme}
@@ -222,7 +228,7 @@ function SettingsPage() {
       </div>
       <div className="submit">
         <button tabIndex={0} onClick={handleSave}>
-          Save
+          {tr("Save")}
         </button>
       </div>
     </BasePage>

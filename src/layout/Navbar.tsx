@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router";
 import { clangenRunner } from "../python/clangenRunner";
@@ -14,10 +15,10 @@ function Navbar(){
  useEffect(()=>{if(localStorage.getItem("queueCatRefresh")){localStorage.removeItem("queueCatRefresh");clangenRunner.refreshCats();}},[]);
  const active=(path:string)=>{const [base,query]=path.split("?");return base==="/"?location.pathname==="/":query?location.pathname===base&&location.search==="?"+query:location.pathname===base||location.pathname.startsWith(base+"/");};
  return <nav className="navbar organized-nav" aria-label="Main navigation">
- <Link className="nav-item" aria-current={active("/")?"page":undefined} to="/">Home</Link>
- <Link className="nav-item" aria-current={active("/events")?"page":undefined} to="/events">Events</Link>
- {groups.map(g=><Menu key={g.label}><MenuButton className="nav-item" data-section-active={g.items.some(([,p])=>active(p))?"true":undefined}>{g.label} <span aria-hidden="true">▾</span></MenuButton><MenuItems anchor="bottom start" className="nav-sublist organized-sublist">{g.items.map(([label,path])=><MenuItem key={path}><Link to={path} aria-current={active(path)?"page":undefined}>{label}</Link></MenuItem>)}</MenuItems></Menu>)}
- <Link className="nav-item" aria-current={active("/settings")?"page":undefined} to="/settings">Settings</Link>
+ <Link className="nav-item" aria-current={active("/")?"page":undefined} to="/">{tr("Home")}</Link>
+ <Link className="nav-item" aria-current={active("/events")?"page":undefined} to="/events">{tr("Events")}</Link>
+ {groups.map(g=><Menu key={g.label}><MenuButton className="nav-item" data-section-active={g.items.some(([,p])=>active(p))?"true":undefined}>{tr(g.label)} <span aria-hidden="true">▾</span></MenuButton><MenuItems anchor="bottom start" className="nav-sublist organized-sublist">{g.items.map(([label,path])=><MenuItem key={path}><Link to={path} aria-current={active(path)?"page":undefined}>{tr(label)}</Link></MenuItem>)}</MenuItems></Menu>)}
+ <Link className="nav-item" aria-current={active("/settings")?"page":undefined} to="/settings">{tr("Settings")}</Link>
  </nav>;
 }
 export default Navbar;
