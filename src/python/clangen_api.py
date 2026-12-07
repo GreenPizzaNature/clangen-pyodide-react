@@ -804,6 +804,7 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
       description=f"{parent.name} chose the name {prefix}, hoping their kit would {hope}."
       source=None
     kit.name.prefix=prefix
+    kit.name.suffix=_natural_suffix(prefix,kit.name.suffix)
     records[kit.ID]={"kind":kind,"prefix":prefix,"text":description,"parentID":parent.ID,"sourceID":source,"moon":clan.age}
     game.cur_events_list.append(Single_Event(f"{kit.name}: {description}","misc",[kit.ID,parent.ID]))
   return kits
@@ -4031,7 +4032,7 @@ def _rival_new(state, rank, moons, parents=None):
   # Only valid engine adult traits are used for a capture's original identity.
   from scripts.cat.personality import Personality
   group = "kit_traits" if moons < 6 else "normal_traits"
-  c = {"id":ident, "prefix":prefix, "suffix":random.choice(_RIVAL_SUFFIXES),
+  c = {"id":ident, "prefix":prefix, "suffix":_natural_suffix(prefix,random.choice(_RIVAL_SUFFIXES)),
        "rank":rank, "moons":moons, "sex":random.choice(("female","male")),
        "trait":random.choice(list(Personality.trait_ranges[group])),
        "state":"living", "parents":parents or [], "mate":None, "cooldown":0}
@@ -5912,3 +5913,33 @@ def _personality_event(c,rec,peers):
     _dev_emotion(rec,loneliness=-3)
     return f"{c.name} chooses to spend the evening beside {friend.name}.",[c.ID,friend.ID]
   return None,[c.ID]
+
+# Curated natural compounds; preserve loaded and manually supplied names.
+_NATURAL_SUFFIXES=("fur","pelt","tail","whisker","heart","leaf","shade","song","step","flight","wing","claw","strike","foot","nose","ear","eye","mist","frost","storm","cloud","light","shine","fall","breeze","pool","stream","brook","flower","bloom","fern","thorn","petal","dawn","dusk","feather","tuft","stripe","spot","patch","spring","leap","watch","wind","shadow","stone","flame","spark","crest","branch","root","stem","berry","willow","ripple","splash","gaze","bark","seed","drift")
+_NATURAL_GROUPS={
+ "bird":("flight","wing","feather","song","tail","claw","shade","heart","step","sky"),
+ "plant":("leaf","shade","flower","bloom","petal","thorn","stem","root","breeze","fall","heart","fur"),
+ "water":("ripple","splash","mist","pool","stream","brook","shine","step","heart","tail"),
+ "color":("fur","pelt","stripe","spot","patch","whisker","mist","shade","light","shine","heart","tail"),
+ "swift":("step","leap","flight","strike","claw","foot","wind","heart"),
+}
+def _natural_suffix(prefix,preferred=None,used=()):
+  a=str(prefix or "").lower()
+  def valid(s):
+    b=s.lower()
+    return bool(a and b and a not in b and b not in a and not (a[-2:]==b[0]*2 or b[:2]==a[-1]*2) and (a+b) not in Name.names_dict.get("inappropriate_names",[]) and not (prefix in Name.names_dict.get("animal_prefixes",[]) and s in Name.names_dict.get("animal_suffixes",[])) and (a+b) not in used)
+  group="bird" if a in ("finch","raven","crow","sparrow","lark","hawk","owl","eagle","robin","wren","thrush","dove","jay","swallow","falcon") else "plant" if a in ("willow","fern","bracken","oak","pine","birch","maple","holly","ivy","clover","rose","briar","thistle","heather","reed","laurel","ash","cedar") else "water" if a in ("rain","river","lake","brook","stream","pond","mist","dew","wave") else "color" if a in ("amber","gold","silver","black","white","gray","grey","cream","ginger","russet","snow","frost","smoke","coal") else "swift" if a in ("swift","quick","fleet","running","lightning") else None
+  allowed=[s for s in _NATURAL_SUFFIXES if valid(s)]
+  if not allowed:return preferred or "fur"
+  if preferred in allowed and random.random()<.35:return preferred
+  favored=_NATURAL_GROUPS.get(group,())
+  return random.choices(allowed,weights=[4 if s in favored else 1 for s in allowed])[0]
+
+_original_natural_name_init=Name.__init__
+def _natural_name_init(self,prefix=None,suffix=None,biome=None,specsuffix_hidden=False,load_existing_name=False,cat=None):
+  _original_natural_name_init(self,prefix,suffix,biome,specsuffix_hidden,load_existing_name,cat)
+  if load_existing_name or suffix is not None or not self.prefix:return
+  if cat is not None and getattr(cat,"status",None) in ("loner","rogue","kittypet"):return
+  used={(str(c.name.prefix)+str(c.name.suffix)).lower() for c in Cat.all_cats.values() if c is not cat and not c.dead and not c.outside and getattr(c,"name",None)}
+  self.suffix=_natural_suffix(self.prefix,self.suffix,used)
+Name.__init__=_natural_name_init
