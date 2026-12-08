@@ -58,4 +58,29 @@ test("signup", async ({ page }) => {
   await expect(profileInfo).toHaveText(/TestClan/);
   await expect(profileInfo).toHaveText(/Newleaf/);
   await expect(profileInfo).toHaveText(/0 moons/);
+
+  // Exercise custom simulation and persisted state in an isolated test Clan.
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("dialog", async dialog => { errors.push(dialog.message()); await dialog.dismiss(); });
+  await page.goto("http://localhost:5173/moonskip");
+  for (let moon = 1; moon <= 3; moon++) {
+    await page.getByRole("button", { name: "Timeskip One Moon" }).click();
+    await expect(page.getByText(`${moon} moons`, { exact: true }).first()).toBeVisible({ timeout: 90000 });
+    await expect(page.getByRole("button", { name: "Timeskip One Moon" })).toBeEnabled({ timeout: 90000 });
+  }
+  for (const [route, heading, loaded] of [
+    ["nursery", "Nursery", /Litters \(/],
+    ["medicine", "Medicine", /cats with recorded conditions/],
+    ["history", "Clan history", /Recorded from moon/],
+    ["statistics", "Population statistics", /Living Clan cats/],
+  ] as const) {
+    await page.goto("http://localhost:5173/" + route);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible({ timeout: 90000 });
+    await expect(page.getByText(loaded).first()).toBeVisible({ timeout: 90000 });
+    await expect(page.getByText("Unable to load Clan information.")).toHaveCount(0);
+  }
+  await page.goto("http://localhost:5173/cats");
+  await expect(page.locator(".profile-info").first()).toHaveText(/3 moons/, { timeout: 90000 });
+  expect(errors).toEqual([]);
 });
