@@ -370,6 +370,54 @@ from scripts.events_module.relationship.pregnancy_events import Pregnancy_Events
 _original_balanced_kit_chance = Pregnancy_Events.get_balanced_kit_chance
 _original_zero_moon_pregnant = Pregnancy_Events.handle_zero_moon_pregnant
 
+def _parenthood_record(cat):
+  import hashlib
+  records=clangensim_data.setdefault("parenthood_v1",{})
+  if cat.ID not in records:
+    rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cat.ID+":parenthood-v1").encode()).hexdigest()[:16],16))
+    trait=_survival_trait_label(cat)
+    desire=max(0,min(100,rng.randint(0,100)+(15 if trait in ("loving","gentle","protective","compassionate") else -15 if trait in ("cold","cruel","ambitious") else 0)))
+    records[cat.ID]={"desire":desire,"preference":_parenthood_preference(desire),"career":None,"training":0,"lastMoon":game.clan.age}
+  return records[cat.ID]
+
+def _parenthood_preference(desire):
+  return "childfree" if desire<15 else "small" if desire<35 else "modest" if desire<60 else "large" if desire<80 else "very large" if desire<95 else "lifelong parent"
+
+def _parenthood_count(cat):
+  return len(set(cat.get_children()))
+
+def _parenthood_intent(cat):
+  rec=_parenthood_record(cat)
+  target={"childfree":0,"small":2,"modest":4,"large":8,"very large":12,"lifelong parent":100000}[rec["preference"]]
+  return rec["desire"]>=15 and _parenthood_count(cat)<target
+
+def _parenthood_display(cat):
+  return dict(_parenthood_record(cat),children=_parenthood_count(cat))
+
+def _parenthood_tick():
+  living=[c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats]
+  for c in living:
+    if c.moons<15:continue
+    rec=_parenthood_record(c)
+    if rec["lastMoon"]==game.clan.age:continue
+    rec["lastMoon"]=game.clan.age
+    dev=_development_record(c)
+    if random.random()<.15:
+      delta=random.choice((-3,-1,1,3))
+      if dev["emotions"]["grief"]>=50:delta-=3
+      if dev["enjoys"]=="kit care":delta+=2
+      rec["desire"]=max(0,min(100,rec["desire"]+delta))
+      rec["preference"]=_parenthood_preference(rec["desire"])
+    if c.status!="warrior" or _recovery_blocks_learning(c):continue
+    if rec["career"]=="training":
+      rec["training"]+=1
+      if rec["training"]>=3 and _special_skill_record(c)["points"]["kit care"]>=25:
+        rec["career"]="permanent queen" if c.gender=="female" else "nursery caretaker"
+        game.cur_events_list.append(Single_Event(f"{c.name} completes nursery training and becomes a {rec['career']}.",["misc"],[c.ID]))
+    elif rec["career"] is None and dev["enjoys"]=="kit care" and random.random()<.08:
+      rec["career"]="training"
+      game.cur_events_list.append(Single_Event(f"{c.name} chooses to train in nursery care.",["misc"],[c.ID]))
+
 def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   chance = _original_balanced_kit_chance(first_parent, second_parent, affair, clan)
   # Adoption is not biological conception.
@@ -395,6 +443,9 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   if population<=12 and young<3:scale*=.60
   elif population<=25 and young<3:scale*=.80
   if young>=max(5,population*.30):scale*=1.6
+  # Family preferences influence frequency, never litter size. Low intent retains a rare accidental chance.
+  intents=[_parenthood_intent(p) for p in (first_parent,second_parent) if p is not None]
+  factor*=1.15 if all(intents) else .18 if any(intents) else .055
   # Cap the per-check chance at 20% to retain variation and cooldowns.
   return max(5.0, chance * scale / factor)
 
@@ -407,7 +458,14 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   # Do not allow a second conception while either parent already has a pregnancy.
   pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
   if cat.ID in pending or (other_cat and other_cat.ID in pending):return
-  return _original_zero_moon_pregnant(cat, other_cat, clan)
+  before=set(clan.pregnancy_data)
+  result=_original_zero_moon_pregnant(cat, other_cat, clan)
+  for cid in set(clan.pregnancy_data)-before:
+    parents=[p for p in (cat,other_cat) if p is not None]
+    intents=[_parenthood_intent(p) for p in parents]
+    kind="planned" if all(intents) else "accidental" if any(intents) else "unwanted"
+    clangensim_data.setdefault("parenthood_pregnancies_v1",{})[cid]={"kind":kind,"secret":any(p.status=="medicine cat" for p in parents)}
+  return result
 
 Pregnancy_Events.get_balanced_kit_chance = staticmethod(_survival_balanced_kit_chance)
 Pregnancy_Events.handle_zero_moon_pregnant = staticmethod(_survival_zero_moon_pregnant)
@@ -1380,6 +1438,8 @@ def _clan_generation(cat, visiting=None):
 def _queen_duty(cat):
   if game.clan is None or not _survival_active(cat) or cat.ID not in game.clan.clan_cats or cat.status != "warrior":
     return False
+  if _parenthood_record(cat)["career"] in ("training","permanent queen","nursery caretaker"):
+    return True
   if cat.ID in game.clan.pregnancy_data:
     return True
   for kit in Cat.all_cats.values():
@@ -1463,6 +1523,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'pronouns': pronouns,
     'status': cat.status,
     'queenDuty': not preview and _queen_duty(cat),
+    'parenthood': _parenthood_display(cat) if not preview and depth>0 and cat.moons>=15 else None,
     'outside': cat.outside,
     'prisonerClan': clangensim_data.get('war_prisoners', {}).get(cat.ID, {}).get('clan') if not preview else None,
     'pendingRecruit': not preview and cat.ID in clangensim_data.get('pending_recruits', {}) and not cat.dead and not cat.exiled,
@@ -1594,7 +1655,7 @@ def get_organization():
   for cid,d in game.clan.pregnancy_data.items():
     c=byid.get(cid)
     if not c or not _org_living(c):continue
-    pregnancies.append({"cat":_org_ref(c),"parent":ref(d.get("second_parent")),"moons":d.get("moons",0),"due":max(0,2-d.get("moons",0)),"conditions":[x["name"] for x in _org_conditions(c) if x["name"]!="pregnant"]})
+    pregnancies.append({"cat":_org_ref(c),"parent":ref(d.get("second_parent")),"moons":d.get("moons",0),"due":max(0,2-d.get("moons",0)),"parenthood":clangensim_data.get("parenthood_pregnancies_v1",{}).get(cid),"conditions":[x["name"] for x in _org_conditions(c) if x["name"]!="pregnant"]})
   litters={}
   for c in living:
     if c.moons>=6:continue
@@ -4898,6 +4959,7 @@ def _native_moonskip():
   _rival_tick()
   _century_disaster()
   _development_after_moon()
+  _parenthood_tick()
   _autonomy_tick()
   _justice_tick()
   _war_capture_event()

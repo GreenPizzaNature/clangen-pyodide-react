@@ -51,6 +51,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
           {cat.moons.toString()} <Pluralize num={cat.moons}>moon</Pluralize>
         </li>
         <li>{cat.queenDuty ? "queen" : cat.status} </li>
+        {cat.parenthood && <li>Desire for kits: {cat.parenthood.desire}/100 · {cat.parenthood.preference} · {cat.parenthood.children} children{cat.parenthood.career && ` · ${cat.parenthood.career}`}</li>}
         {cat.fertility && <li>fertility: {cat.fertility} ({cat.fertilityMultiplier}×)</li>}
         {cat.lives !== undefined && <li>remaining lives: {cat.lives}</li>}
         <li>backstory: {cat.backstory}</li>
