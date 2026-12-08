@@ -874,8 +874,13 @@ def _special_skill_focus(cat,rec):
   rec["lastRole"]=cat.status
   return rec["focus"]
 
+def _recovery_blocks_learning(cat):
+  return bool(cat.injuries or cat.illnesses or cat.not_working() or clangensim_data.get("cat_development_v1",{}).get(cat.ID,{}).get("restUntil",-1)>_autonomy_clock() or cat.ID in _learning_recovery_snapshot)
+
+_learning_recovery_snapshot=set()
+
 def _special_skill_gain(cat,skill,base,mentor=None):
-  if not _survival_active(cat) or cat.moons<6 or cat.not_working(): return 0
+  if not _survival_active(cat) or cat.moons<6 or _recovery_blocks_learning(cat): return 0
   rec=_special_skill_record(cat)
   focus=_special_skill_focus(cat,rec)
   before=rec["points"][skill]
@@ -1970,7 +1975,7 @@ def _training_available(cat):
   if _training_pass(cat) or _training_skills_met(cat):return "Core lessons complete; ready for field experience"
   if not mentor:return "No eligible assigned mentor"
   if _queen_duty(mentor):return "Mentor is on nursery duty"
-  if cat.not_working() or mentor.not_working():return "Apprentice or mentor is unwell"
+  if _recovery_blocks_learning(cat) or _recovery_blocks_learning(mentor):return "Apprentice or mentor is unwell"
   if "mentor restriction" in _justice_restrictions(mentor):return "Mentor temporarily restricted"
   if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their lesson allowance"
   if "dawn" in clangensim_data and any(_dawn_energy(c)["energy"]<20 for c in (cat,mentor)):return "Not enough energy for a lesson"
@@ -2096,7 +2101,7 @@ def get_training():
 def _is_patrollable(the_cat):
   return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and _development_record(the_cat).get("restUntil",-1)<=_autonomy_clock() and (_dawn_patrol_available(the_cat) if "dawn" in clangensim_data else not _training_busy(the_cat)) and not _queen_duty(the_cat) and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
-      ] and not the_cat.outside and not the_cat.not_working()
+      ] and not the_cat.outside and not _recovery_blocks_learning(the_cat)
 
 def _end_patrol_containing(cat_id):
   for key, patrol in current_patrols.items():
@@ -2650,6 +2655,7 @@ _SURVIVAL_TRAINING_FAILURE = (
 _original_apprentice_ex = type(events_class).handle_apprentice_EX
 
 def _survival_apprentice_ex(self, cat):
+  if _recovery_blocks_learning(cat):return
   before = cat.experience
   _original_apprentice_ex(self, cat)
   if cat.status not in _SURVIVAL_APPRENTICES or cat.dead or cat.outside or cat.exiled:
@@ -2791,7 +2797,7 @@ def _survival_social_events():
         diff = getattr(rel, stat) - before
         if diff:
           actual.append(f"{diff:+g} {stat.replace('_', ' ')}")
-      if skill_bonus and a.status in _SURVIVAL_APPRENTICES and not a.not_working():
+      if skill_bonus and a.status in _SURVIVAL_APPRENTICES and not _recovery_blocks_learning(a):
         skill = getattr(a.skills, "primary", None)
         if skill:
           before = skill.points
@@ -3992,7 +3998,7 @@ def _survival_ambition_events():
         label="parenting" if specialty=="kit care" else specialty
         game.cur_events_list.append(Single_Event(f"{cat.name} works toward their ambition. (+{gain:g} {label})","misc",[cat.ID]))
         count+=1
-    elif goal in ("master a skill", "become leader", "become deputy") and skill and cat.status in ("warrior", "apprentice", "deputy", "leader", "medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice"):
+    elif goal in ("master a skill", "become leader", "become deputy") and skill and not _recovery_blocks_learning(cat) and cat.status in ("warrior", "apprentice", "deputy", "leader", "medicine cat", "medicine cat apprentice", "mediator", "mediator apprentice"):
       before = skill.points
       skill.points += 2
       if skill.points > before:
@@ -4008,7 +4014,7 @@ def _survival_ambition_events():
         elif goal == "train three apprentices":
           _survival_rep_add(cat, "teaching")
           story = f"{cat.name} spends extra time encouraging their apprentice {b.name}."
-          if not b.not_working():
+          if not _recovery_blocks_learning(b):
             b.experience += 1
         else:
           _survival_rep_add(cat, "helpful")
@@ -4854,7 +4860,13 @@ def _native_moonskip():
   before_mates = _survival_mate_pairs()
   _chronic_prepare()
   cough_before=_cough_prepare()
-  events_class.one_moon()
+  _learning_recovery_snapshot.clear()
+  _learning_recovery_snapshot.update(c.ID for c in Cat.all_cats.values() if _survival_active(c) and _recovery_blocks_learning(c))
+  try:
+    events_class.one_moon()
+  except Exception:
+    _learning_recovery_snapshot.clear()
+    raise
   _cough_tick(cough_before)
   _survival_record_native_mates(before_mates)
   arrivals = _review_newcomers()
@@ -4881,6 +4893,7 @@ def _native_moonskip():
   _story_tick()
   _extra_everyday_events()
   _story_archive()
+  _learning_recovery_snapshot.clear()
   current_patrols.clear()
 
 
@@ -5846,7 +5859,7 @@ def _dawn_recover_energy():
     rec["energy"]=min(100,rec["energy"]+recovery)
 
 def _kit_play_skill(cat,rec):
-  if cat.moons<1 or cat.moons>=6 or cat.not_working():return
+  if cat.moons<1 or cat.moons>=6 or _recovery_blocks_learning(cat):return
   if rec.get("lastKitPlay")==cat.moons:return
   rec["lastKitPlay"]=cat.moons
   if random.random()<.20:return
