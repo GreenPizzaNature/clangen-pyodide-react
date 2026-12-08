@@ -764,6 +764,9 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
   clan=clan or game.clan
   kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
   if clan is None:return kits
+  for parent in (cat,other_cat):
+    if parent and parent.status=="medicine cat" and any(parent.ID in (k.parent1,k.parent2) for k in kits):
+      _forbidden_birth(parent,kits)
   admitted=set(clangensim_data.get("recruitment_members",[]))
   records=clangensim_data.setdefault("name_origins_v1",{})
   valid=set(Name.names_dict["normal_prefixes"])
@@ -1984,11 +1987,15 @@ def _training_history(cat):
   rec=_development_record(cat)
   return rec.setdefault("formalAssessments",[])
 def _training_pass(cat):
-  return any(a.get("role")==cat.status and a.get("passed") for a in _training_history(cat))
+  return any(a.get("role")==cat.status and a.get("passed") and a.get("moon",-1)>=_development_record(cat).get("retraining",{}).get("started",-1) for a in _training_history(cat))
 def _training_review(cat):
-  return cat.moons>=16
+  return cat.moons>=16 and not _development_record(cat).get("retraining")
 def _training_assessment_reason(cat):
   if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
+  retrain=_development_record(cat).get("retraining")
+  if retrain:
+    if retrain["healthyMoons"]<3:return "Retraining requires three healthy training moons"
+    if not _training_skills_met(cat):return "New role skill requirements not met"
   if cat.moons<10:return "Minimum age is 10 moons"
   if cat.moons<12 and not _training_pass(cat):
     points=_special_skill_record(cat)["points"]
@@ -3091,6 +3098,10 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
   if assessment_result and cat.status==promoted_to:
     rec=_development_record(cat)
+    retrain=rec.pop("retraining",None)
+    if retrain:
+      cat.name.suffix=retrain["suffix"]
+      _dev_memory(cat,f"Completed retraining as {promoted_to}.","positive")
     if cat.moons<=11:
       _dev_memory(cat,f"Graduated exceptionally early at {cat.moons} moons.","positive")
   return result
@@ -3940,7 +3951,7 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
+  _forbidden_relationship_tick();_justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
@@ -4882,6 +4893,7 @@ def _native_moonskip():
   _medical_tick()
   _chronic_tick()
   _special_skill_tick()
+  _retraining_tick()
   _survival_ambition_events()
   _rival_tick()
   _century_disaster()
@@ -5723,6 +5735,8 @@ def resolve_autonomy_request(rid,decision):
     elif item["kind"]=="career focus":
       if rec["enjoys"] not in _SKILL_ROLE.get(c.status,()):raise ValueError("Career focus no longer fits this role")
       rec["career"]=rec["enjoys"];rec["careerAchieved"]=False
+    elif item["kind"]=="role change":
+      _begin_role_retraining(c,item.get("target"))
     elif item["kind"]=="mentor change":
       mentor=Cat.all_cats.get(item.get("target"))
       if not mentor or not _training_member(mentor) or not c.is_valid_mentor(mentor):raise ValueError("Requested mentor is no longer eligible")
@@ -5897,6 +5911,8 @@ def _personality_refuses(c,kind):
   chance=min(75,max(0,threshold-energy+em["stress"]//3-_justice_beliefs(c)["loyalty"]//5))
   return roll<chance
 def _personal_change_request(c,rec):
+  change=_career_change_request(c,rec)
+  if change:return change
   em=rec["emotions"]
   mentor=_training_mentor(c)
   if mentor and (_justice_bond(c,mentor)<0 or em["stress"]>=65):
@@ -5958,3 +5974,89 @@ def _natural_name_init(self,prefix=None,suffix=None,biome=None,specsuffix_hidden
   used={(str(c.name.prefix)+str(c.name.suffix)).lower() for c in Cat.all_cats.values() if c is not cat and not c.dead and not c.outside and getattr(c,"name",None)}
   self.suffix=_natural_suffix(self.prefix,self.suffix,used)
 Name.__init__=_natural_name_init
+
+# Persistent career transitions and forbidden relationship stories.
+_JUSTICE_CODE.update({"medicine cat parenthood":3,"forbidden cross-clan relationship":3})
+_CAREER_TRACKS={"apprentice":"apprentice","warrior":"apprentice","medicine cat":"medicine cat apprentice","medicine cat apprentice":"medicine cat apprentice","mediator":"mediator apprentice","mediator apprentice":"mediator apprentice"}
+def _career_mentors(c,target):
+  return [m for m in Cat.all_cats.values() if m.ID!=c.ID and _training_member(m) and m.status in _TRAINING_MENTORS[target] and not _recovery_blocks_learning(m) and not _queen_duty(m)]
+def _career_change_request(c,rec):
+  if c.status not in _CAREER_TRACKS or rec.get("retraining") or c.apprentice or _queen_duty(c) or _recovery_blocks_learning(c):return None
+  if game.clan.age-rec.get("lastRoleChange",-100)<12:return None
+  if c.status=="medicine cat" and not any(m.ID!=c.ID and _training_member(m) and m.status=="medicine cat" for m in Cat.all_cats.values()):return None
+  trait=_survival_trait_label(c)
+  favored={"compassionate":"medicine cat apprentice","gentle":"medicine cat apprentice","devoted":"medicine cat apprentice","empathetic":"mediator apprentice","diplomatic":"mediator apprentice","protective":"apprentice","reckless":"apprentice","bold":"apprentice"}
+  points=_special_skill_record(c)["points"]
+  def score(role):
+    skills=_DEV_ASSESSMENTS[role]
+    return sum(points[s] for s in skills)/len(skills)+(25 if rec.get("enjoys") in skills else 0)+(25 if favored.get(trait)==role else 0)
+  current=_CAREER_TRACKS[c.status]
+  choices=[role for role in _TRAINING_MENTORS if role!=current and _career_mentors(c,role)]
+  if not choices:return None
+  target=max(choices,key=score)
+  if score(target)<score(current)+12 or random.random()>.35:return None
+  return "role change",f"They want to train as a {_TRAINING_PROMOTION[target]} instead of continuing their current duties.",target
+def _begin_role_retraining(c,target):
+  if target not in _TRAINING_MENTORS or c.status not in _CAREER_TRACKS or target==_CAREER_TRACKS[c.status] or c.apprentice or _recovery_blocks_learning(c):raise ValueError("Role change is no longer eligible")
+  mentors=_career_mentors(c,target)
+  if not mentors:raise ValueError("No qualified healthy mentor")
+  if c.status=="medicine cat" and not any(m.ID!=c.ID and _training_member(m) and m.status=="medicine cat" for m in Cat.all_cats.values()):raise ValueError("The Clan needs another qualified healer first")
+  rec=_development_record(c)
+  rec["lastRoleChange"]=game.clan.age
+  rec["retraining"]={"started":game.clan.age+1,"healthyMoons":0,"suffix":c.name.suffix,"oldRole":c.status}
+  rec["career"]=None;rec["careerAchieved"]=False;rec["assessment"]=None
+  _elite_state()["members"].pop(c.ID,None)
+  c.status_change(target,resort=True)
+  c.update_mentor(max(mentors,key=lambda m:_justice_bond(c,m)).ID)
+  _dev_memory(c,f"Begins retraining as a {_TRAINING_PROMOTION[target]}.","neutral")
+def _retraining_tick():
+  for c in Cat.all_cats.values():
+    if not _training_member(c) or c.status not in _TRAINING_MENTORS:continue
+    rec=_development_record(c);r=rec.get("retraining")
+    if not r or _recovery_blocks_learning(c):continue
+    mentor=_training_mentor(c)
+    if mentor and not _recovery_blocks_learning(mentor):r["healthyMoons"]+=1
+def _forbidden_birth(parent,kits):
+  key="medbirth:"+parent.ID+":"+str(game.clan.age)
+  case=_justice_create(parent,None,"medicine cat parenthood",key)
+  case["evidence"]=90
+  _dev_emotion(_development_record(parent),stress=12,fear=8)
+  game.cur_events_list.append(Single_Event(f"{parent.name} struggles to conceal the truth about their newborn kits.",["misc"],[parent.ID]))
+def _forbidden_relationship_tick():
+  moon=game.clan.age
+  adults=_justice_adults()
+  for case in _justice_state()["cases"]:
+    if case["offense"] not in ("medicine cat parenthood","forbidden cross-clan relationship") or case["visibility"]!="secret":continue
+    c=Cat.all_cats.get(case["actor"])
+    if not _training_member(c):continue
+    witnesses=[w for w in adults if w.ID!=c.ID]
+    if not witnesses:continue
+    if random.random()<.25:
+      w=random.choice(witnesses)
+      case["visibility"]="private";case["witnesses"]=[w.ID];case["evidence"]=85
+      game.cur_events_list.append(Single_Event(f"{w.name} discovers {c.name}'s secret and must decide whether to tell the Clan.",["misc"],[w.ID,c.ID]))
+  records=clangensim_data.setdefault("forbidden_romances_v1",{})
+  rivals=_rival_states()
+  for c in adults:
+    if c.moons<15:continue
+    rec=records.get(c.ID)
+    if rec:
+      if rec.get("ended"):continue
+      other=next((x for x in rivals.get(rec["clan"],{}).get("cats",[]) if x["id"]==rec["partner"] and x["state"]=="living"),None)
+      if not other:rec["ended"]=True;continue
+      if moon-rec["last"]<2 or random.random()>.45:continue
+      rec["last"]=moon;rec["stage"]+=1
+      name=other["prefix"]+other["suffix"]
+      if rec["stage"]==2:
+        game.cur_events_list.append(Single_Event(f"{c.name} grows increasingly fond of {name} from {rec['clan']}Clan.",["relation"],[c.ID]))
+      elif rec["stage"]==3:
+        game.cur_events_list.append(Single_Event(f"{c.name} and {name} confess their feelings in secret.",["relation"],[c.ID]))
+        case=_justice_create(c,None,"forbidden cross-clan relationship","crosslove:"+c.ID+":"+str(moon))
+        case["partnerName"]=name;case["partnerClan"]=rec["clan"]
+      continue
+    if not rivals or random.random()>.008*(1+(100-_justice_beliefs(c)["tradition"])/100):continue
+    candidates=[(cl,x) for cl,s in rivals.items() for x in s["cats"] if x["state"]=="living" and x["moons"]>=15 and x["rank"] in ("warrior","mediator","medicine cat","deputy","leader") and not x.get("mate")]
+    if not candidates:continue
+    cl,x=random.choice(candidates)
+    records[c.ID]={"clan":cl,"partner":x["id"],"stage":1,"last":moon}
+    game.cur_events_list.append(Single_Event(f"{c.name} feels an unexpected connection with {x['prefix']+x['suffix']} from {cl}Clan.",["relation"],[c.ID]))
