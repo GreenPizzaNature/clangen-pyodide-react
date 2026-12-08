@@ -28,7 +28,7 @@ function FamilyTreesPage(){
  },[q.data,adopt]);
  const {by,parents,adopted,kids,founders}=graph;
  const parentIDs=new Set([...parents.values(),...adopted.values()].flat());
- const ended=(c:Cat)=>c.dead&&!parentIDs.has(c.ID);
+ const ended=(c:Cat)=>c.dead&&c.generation===1&&!(parents.get(c.ID)||[]).length&&!(adopted.get(c.ID)||[]).length&&!parentIDs.has(c.ID);
  const activeFounders=founders.filter(c=>!ended(c));
  const endedFounders=founders.filter(ended);
  const selected=founders.find(c=>c.ID===root)||activeFounders[0]||endedFounders[0];
@@ -91,7 +91,7 @@ function FamilyTreesPage(){
  <div className="tree-row">{node(person)}</div><h3>{person.name.display} — {t("Extended family","확대 가족")}</h3>
  {relatives.map(([label,items],i)=>{const cats=uniq(items).map(id=>by.get(id)!).filter(visibleCat);if(!cats.length)return null;return <details key={person.ID+":"+label} className="tree-relative-group" open={i===1||i===3||i===7?true:undefined}><summary>{label} ({cats.length})</summary><div className="tree-row">{cats.map(c=>node(c))}</div></details>})}
  </section>}
- {showDead&&!search.trim()&&view!=="relatives"&&endedMembers.length>0&&<details key={selected.ID+":ended"} className="tree-relative-group"><summary>{t("Ended branches","끊긴 가지")} ({endedMembers.length})</summary><p>{t("Deceased cats with no recorded biological or adopted children. Their profiles and family records are preserved.","기록된 친자녀나 입양 자녀가 없는 사망한 고양이입니다. 프로필과 가족 기록은 유지됩니다.")}</p><div className="tree-row">{endedMembers.map(c=>node(c))}</div></details>}
+ {showDead&&!search.trim()&&view!=="relatives"&&endedMembers.length>0&&<details key={selected.ID+":ended"} className="tree-relative-group"><summary>{t("Ended branches","끊긴 가지")} ({endedMembers.length})</summary><p>{t("Deceased Generation 1 founders with no recorded biological or adopted children. All descendants remain in their family trees.","기록된 친자녀나 입양 자녀가 없는 사망한 1세대 시조입니다. 모든 후손은 가계도에 유지됩니다.")}</p><div className="tree-row">{endedMembers.map(c=>node(c))}</div></details>}
  </>}</div></BasePage>
 }
 export default FamilyTreesPage;
