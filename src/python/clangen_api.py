@@ -4866,10 +4866,31 @@ _STORY_TEMPLATES={
  "ambition":("A personal ambition","{a} wonders what they want to achieve in their lifetime.","{a} feels encouraged to pursue their goals.","{a} doubts whether their goals are within reach.")
 }
 _STORY_TEMPLATES.update({"gifted":["The gifted apprentice","{a} begins to attract attention for their unusual aptitude.","{a} learns to take pride in their progress without comparing themself to others.","{a} feels burdened by everyone's expectations."],"elder_legacy":["The elder's legacy","{a} begins reflecting on the knowledge they could pass on.","{a} finds renewed purpose in sharing their experience.","{a} worries their experience will be forgotten."],"leadership_burden":["The burden of leadership","{a} finds the responsibilities of leadership weighing heavily on them.","{a} finds a better balance between duty and rest.","{a} struggles to find time for themself."],"specialist":["An unexpected talent","{a} begins to recognize a particular strength in their work.","{a} feels encouraged to develop their talent further.","{a} worries they are not using their abilities well."],"healer":["The healer's burden","{a} reflects on the responsibility of caring for sick Clanmates.","{a} accepts that even skilled healers cannot control every outcome.","{a} continues to worry about their patients."],"parent":["The protective parent","{a} finds it difficult to watch their kits grow more independent.","{a} learns to trust their kits to make their own choices.","{a} still worries about their kits facing danger."],"elite":["The reluctant Elite","{a} begins questioning the demands of Elite service.","{a} feels more confident about their place on the team.","{a} remains uncertain about accepting dangerous duties."],"overlooked":["The overlooked warrior","{a} wonders whether their efforts are noticed by the Clan.","{a} finds satisfaction in their contributions.","{a} feels increasingly discouraged."]})
+def _kit_disability_notices():
+  # Persist per-cat diagnoses; do not repeat announcements after reload.
+  records=clangensim_data.setdefault("kit_disability_notices_v1",{})
+  for c in Cat.all_cats.values():
+    if not _training_member(c) or c.moons>=6:continue
+    known=records.setdefault(c.ID,[])
+    for name,condition in c.permanent_condition.items():
+      if name in known:continue
+      if condition.get("moons_until",0)>0:continue
+      known.append(name)
+      game.cur_events_list.append(Single_Event(f"The medicine cats discover that {c.name} has a permanent condition: {name}. The nursery will help them adapt.",["health","misc"],[c.ID]))
+
+_STORY_FOLLOWUPS={
+ "friendship":("{a} gives {b} some space, hoping their next conversation will go better.","{a} and {b} attempt to rebuild trust through small acts of kindness."),
+ "grief":("{a} shares a favorite memory of {b} with a Clanmate.","{a} finds that familiar routines still remind them of {b}."),
+ "family":("{a} asks the nursery staff for advice about their changing responsibilities.","{a} considers how to balance family life with their other duties."),
+ "romance":("{a} and {b} discuss what they each need from their relationship.","{a} makes time for {b} despite their other responsibilities."),
+ "mentor":("{a} asks for feedback on a difficult task.","{a} tries a different approach to a familiar challenge."),
+ "recovery":("{a} adjusts their routine to avoid overexertion.","{a} asks a Clanmate for help with a difficult task.")
+}
 def _story_tick():
   j=_story_journal();moon=game.clan.age
   living=[c for c in Cat.all_cats.values() if _training_member(c)]
   active=[x for x in j["arcs"] if x["status"]=="active"]
+  touched=set()
   def emit(arc,text):
     a=Cat.all_cats.get(arc["cats"][0]);b=Cat.all_cats.get(arc["cats"][-1])
     line=text.format(a=str(a.name) if a else "A Clanmate",b=str(b.name) if b else "a lost Clanmate")
@@ -4877,26 +4898,37 @@ def _story_tick():
     game.cur_events_list.append(Single_Event(line,["storyline",arc["kind"]],arc["cats"]))
   for arc in active:
     if moon<arc["next"]:continue
+    if touched.intersection(arc["cats"]):continue
+    if arc["kind"] not in _STORY_TEMPLATES:arc["status"]="interrupted";continue
     a=Cat.all_cats.get(arc["cats"][0]);b=Cat.all_cats.get(arc["cats"][-1])
     if not a or not _training_member(a) or (arc["kind"] in ("friendship","romance") and (not b or not _training_member(b))):
       arc["status"]="interrupted";continue
+    if arc["kind"]=="romance" and b.ID not in a.mate:arc["status"]="interrupted";continue
+    if arc["kind"]=="gifted" and a.status not in ("apprentice","medicine cat apprentice","mediator apprentice"):arc["status"]="resolved";continue
+    if arc["kind"]=="parent" and not _queen_duty(a):arc["status"]="resolved";continue
+    touched.update(arc["cats"])
     rec=_development_record(a);rel=a.relationships.get(b.ID) if b and b!=a else None
     chance=.55+(rec["emotions"].get("confidence",50)-50)/200
     if rel and arc["kind"] in ("friendship","romance"):chance+=(rel.trust-rel.dislike)/250
     positive=random.random()<max(.15,min(.85,chance))
-    emit(arc,_STORY_TEMPLATES[arc["kind"]][2 if positive else 3])
+    template=_STORY_TEMPLATES[arc["kind"]][2 if positive else 3]
+    if not positive and len(arc["chapters"])>1:
+      options=_STORY_FOLLOWUPS.get(arc["kind"],("{a} tries a new approach and asks a trusted Clanmate for advice.","{a} takes time to reconsider what matters most to them."))
+      template=options[min(len(arc["chapters"])-2,1)] if len(arc["chapters"])<4 else "{a} decides to put the matter aside for now, even though it remains unresolved."
+    emit(arc,template)
     if game.clan.game_mode!="classic":
       _dev_emotion(rec,stress=-5 if positive else 5,confidence=4 if positive else -3)
       _dev_memory(a,arc["chapters"][-1]["text"],"positive" if positive else "negative")
       if rel and arc["kind"] in ("friendship","romance"):
         rel.trust=max(0,min(100,rel.trust+(4 if positive else -4)))
-    arc["status"]="resolved" if positive or len(arc["chapters"])>=5 else "active"
+    arc["status"]="resolved" if positive else "interrupted" if len(arc["chapters"])>=5 else "active"
+    if arc["status"]!="active":j["cooldowns"][arc["kind"]+":"+":".join(sorted(arc["cats"]))]=moon
     arc["next"]=moon+random.randint(2,5)
   if len(active)>=max(2,min(12,len(living)//3+1)):return
   candidates=[]
   for event in list(game.cur_events_list):
     if "storyline" in event.types:continue
-    ids=[cid for cid in event.cats_involved if cid in Cat.all_cats]
+    ids=[cid for cid in (event.cats_involved or []) if cid in Cat.all_cats]
     live=[cid for cid in ids if _training_member(Cat.all_cats[cid])]
     dead=[cid for cid in ids if Cat.all_cats[cid].dead]
     t=event.text.lower();kind=None;pair=live[:1]
@@ -4924,7 +4956,9 @@ def _story_tick():
   random.shuffle(candidates)
   for kind,ids in candidates:
     key=kind+":"+":".join(sorted(ids))
-    if moon-j["cooldowns"].get(key,-100)<18 or random.random()>.45:continue
+    if touched.intersection(ids):continue
+    if moon-j["cooldowns"].get(key,-100)<36 or random.random()>.45:continue
+    if any(x["status"]=="active" and set(x["cats"]).intersection(ids) for x in j["arcs"]):continue
     if any(x["status"]=="active" and set(x["cats"])==set(ids) and x["kind"]==kind for x in j["arcs"]):continue
     arc={"id":str(uuid.uuid4()),"kind":kind,"title":_STORY_TEMPLATES[kind][0],"cats":ids,"start":moon,"next":moon+random.randint(2,5),"status":"active","chapters":[]}
     j["arcs"].append(arc);j["cooldowns"][key]=moon
@@ -4976,6 +5010,7 @@ def _native_moonskip():
   _justice_tick()
   _war_capture_event()
   _org_after_moon(org_before)
+  _kit_disability_notices()
   _story_tick()
   _extra_everyday_events()
   _story_archive()
@@ -5616,7 +5651,14 @@ def _extra_everyday_events():
     elif c.status=="elder":options+=["reminisces about their younger days.","reflects on how the Clan has changed."]
     elif not c.not_working():
       options+=["practices a familiar technique.","takes pride in completing a small task."]
-    game.cur_events_list.append(Single_Event(f"{c.name} {random.choice(options)}",["misc"],[c.ID]))
+    recent=clangensim_data.setdefault("everyday_event_history_v1",{})
+    history=recent.setdefault(c.ID,[])
+    available=[line for line in options if line not in history[-5:]]
+    if not available:continue
+    line=random.choice(available)
+    history.append(line)
+    recent[c.ID]=history[-5:]
+    game.cur_events_list.append(Single_Event(f"{c.name} {line}",["misc"],[c.ID]))
 
 
 # Dawn whole-prey economy; native pile remains the saved inventory.
