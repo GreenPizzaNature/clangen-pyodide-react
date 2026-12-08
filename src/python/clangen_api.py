@@ -1341,7 +1341,8 @@ def _development_display(cat):
 def _clan_generation(cat, visiting=None):
   admitted=set(clangensim_data.get("recruitment_members",[]))
   records=clangensim_data.setdefault("clan_generations_v1",{})
-  if cat.ID not in admitted:return None
+  if cat.ID not in admitted and visiting is None:
+    if not any(cat.ID in (child.parent1,child.parent2) for child in Cat.all_cats.values() if child.ID in admitted):return None
   visiting=set() if visiting is None else visiting
   if cat.ID in visiting:return None
   visiting.add(cat.ID)
@@ -1351,6 +1352,7 @@ def _clan_generation(cat, visiting=None):
     parent=Cat.all_cats.get(pid)
     value=_clan_generation(parent,visiting) if parent is not None else records.get(pid)
     if value is not None:depths.append(value)
+    elif parent is not None or pid not in admitted:depths.append(1)
   visiting.remove(cat.ID)
   previous=records.get(cat.ID)
   if depths:
