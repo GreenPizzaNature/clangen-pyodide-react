@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 
-test("signup", async ({ page }) => {
+test("signup and gameplay", async ({ page }) => {
+  test.setTimeout(180000);
   await page.goto("http://localhost:5173");
 
   // Redirect to signup page when no account
@@ -63,7 +64,7 @@ test("signup", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("dialog", async dialog => { errors.push(dialog.message()); await dialog.dismiss(); });
-  await page.goto("http://localhost:5173/moonskip");
+  await page.getByRole("link", {name:/Next Moon/}).click();
   for (let moon = 1; moon <= 3; moon++) {
     await page.getByRole("button", { name: "Timeskip One Moon" }).click();
     await expect(page.getByText(`${moon} moons`, { exact: true }).first()).toBeVisible({ timeout: 90000 });
@@ -75,12 +76,14 @@ test("signup", async ({ page }) => {
     ["history", "Clan history", /Recorded from moon/],
     ["statistics", "Population statistics", /Living Clan cats/],
   ] as const) {
-    await page.goto("http://localhost:5173/" + route);
+    await page.getByRole("button", {name: route === "nursery" || route === "medicine" ? /Care/ : /Records/}).click();
+    await page.getByRole("link", {name:heading,exact:true}).click();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible({ timeout: 90000 });
     await expect(page.getByText(loaded).first()).toBeVisible({ timeout: 90000 });
     await expect(page.getByText("Unable to load Clan information.")).toHaveCount(0);
   }
-  await page.goto("http://localhost:5173/cats");
+  await page.getByRole("button", {name:/^Clan/}).click();
+  await page.getByRole("link", {name:"Cats",exact:true}).click();
   await expect(page.locator(".profile-info").first()).toHaveText(/3 moons/, { timeout: 90000 });
   expect(errors).toEqual([]);
 });

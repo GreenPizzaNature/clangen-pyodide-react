@@ -394,8 +394,16 @@ def _parenthood_intent(cat):
 def _parenthood_display(cat):
   return dict(_parenthood_record(cat),children=_parenthood_count(cat))
 
+def _nursery_role(cat):
+  if not _queen_duty(cat):return cat.status
+  career=_parenthood_record(cat)["career"]
+  return "nursery trainee" if career=="training" else career or "queen"
+
 def _parenthood_tick():
   living=[c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats]
+  pending=clangensim_data.setdefault("parenthood_pregnancies_v1",{})
+  for cid in list(pending):
+    if cid not in game.clan.pregnancy_data:pending.pop(cid,None)
   for c in living:
     if c.moons<15:continue
     rec=_parenthood_record(c)
@@ -408,7 +416,11 @@ def _parenthood_tick():
       if dev["enjoys"]=="kit care":delta+=2
       rec["desire"]=max(0,min(100,rec["desire"]+delta))
       rec["preference"]=_parenthood_preference(rec["desire"])
-    if c.status!="warrior" or _recovery_blocks_learning(c):continue
+    if c.status!="warrior":
+      rec["career"]=None
+      rec["training"]=0
+      continue
+    if _recovery_blocks_learning(c):continue
     if rec["career"]=="training":
       rec["training"]+=1
       if rec["training"]>=3 and _special_skill_record(c)["points"]["kit care"]>=25:
@@ -1590,7 +1602,7 @@ def _org_members():
 def _org_living(c):
   return _survival_active(c) and c.ID in game.clan.clan_cats
 def _org_ref(c):
-  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":"queen" if _queen_duty(c) else c.status,"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
+  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":_nursery_role(c),"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
 def _org_snapshot():
   state=_org_state()
   cats=_org_members()
