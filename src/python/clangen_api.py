@@ -790,6 +790,7 @@ def _chronic_tick():
       break
 
 def _medical_tick():
+  if not _feature_enabled("medical expansion"):return
   # At most two spontaneous diagnoses/accidents per Clan moon. Existing
   # injury complications and pregnancy outcomes are separate.
   cats=[c for c in Cat.all_cats.values() if _training_member(c)]
@@ -2978,6 +2979,7 @@ _SURVIVAL_EVENTS = {
 }
 
 def _survival_story_events():
+  if not _feature_enabled("story arcs"):return
   living = [cat for cat in Cat.all_cats.values()
             if not cat.dead and not cat.outside and not cat.exiled
             and cat.ID in game.clan.clan_cats]
@@ -3177,6 +3179,7 @@ _SURVIVAL_SOCIAL_EVENTS = {
 }
 
 def _survival_social_events():
+  if not _feature_enabled("social drama"):return
   living = [c for c in Cat.all_cats.values() if not c.dead and not c.outside
             and not c.exiled and c.moons > 0 and c.ID in game.clan.clan_cats]
   by_id = {c.ID: c for c in living}
@@ -3339,6 +3342,7 @@ def _mate_report(living):
   return {"adults":len(adults),"singles":rows,"tooYoung":sum(c.moons<14 for c in living),"firstCousins":bool(game.clan.clan_settings["first cousin mates"])}
 
 def _survival_mate_formation():
+  if not _feature_enabled("mate formation"):return
   living = [c for c in Cat.all_cats.values() if c.ID in game.clan.clan_cats
             and not c.dead and not c.outside and not c.exiled]
   pressure = _survival_population_pressure(living)
@@ -3577,6 +3581,7 @@ def _survival_choose_deputy(self):
 type(events_class).check_and_promote_deputy = _survival_choose_deputy
 
 def _survival_role_events():
+  if not _feature_enabled("career events"):return
   living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons > 0]
   random.shuffle(living)
   count = 0
@@ -4034,6 +4039,7 @@ def _justice_sync():
         elif c["visibility"]=="secret":
           c["visibility"]="private";c["witnesses"]=[h["revealed_by"]];c["evidence"]=80
 def _justice_incident(a,b,kind):
+  if not _feature_enabled("justice system"):return
   if not _training_member(a) or not _training_member(b):return
   offense="abuse authority" if kind=="reckless encouragement" and a.status in ("leader","deputy") else "deliberate injury" if kind=="reckless encouragement" else "bullying"
   _justice_create(a,b,offense,f"incident:{game.clan.age}:{a.ID}:{b.ID}:{offense}","private",b)
@@ -4241,6 +4247,7 @@ def _justice_judge(c,decision=None):
     _dev_memory(a,f"Received {decision} for {c['offense']}.","negative");_dev_emotion(_development_record(a),stress=5,happiness=-3)
   _justice_event(f"{judge.name} decides on {decision} for {c['actorName']}'s {c['offense']} case.",[judge.ID,a.ID],c["severity"]>=3)
 def _justice_restrictions(a):
+  if not _feature_enabled('justice system'):return []
   return [c["punishment"] for c in _justice_state()["cases"] if c["actor"]==a.ID and c["status"]=="sentenced" and c["until"] is not None and c["until"]>game.clan.age]
 def _justice_duty_offenses(a):
   if a.status=="elder" or a.not_working() or _queen_duty(a):return []
@@ -4311,6 +4318,7 @@ def _justice_process():
       if s["mode"]=="manual" or (s["mode"]=="hybrid" and c["severity"]>=3):c["status"]="awaiting decision"
       else:_justice_judge(c)
 def _justice_politics(advance=False):
+  if not _feature_enabled('clan politics') or not _feature_enabled('justice system'):return {'leader':None,'approval':None,'stage':0,'members':[],'oppositionMoons':0}
   s=_justice_state();leader=game.clan.leader
   if not _training_member(leader):return {"leader":None,"approval":None,"stage":0,"members":[],"oppositionMoons":0}
   p=s["politics"].setdefault(leader.ID,{"stage":0,"oppositionMoons":0,"cooldown":0})
@@ -4369,7 +4377,9 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
-  _forbidden_relationship_tick();_justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
+  _forbidden_relationship_tick()
+  if not _feature_enabled('justice system'):return
+  _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
 def _justice_cat_display(c):
   return {"beliefs":_justice_beliefs(c),"cases":[x for x in _justice_state()["cases"] if x["actor"]==c.ID]}
 def get_justice():
@@ -4379,12 +4389,14 @@ def set_justice_mode(mode):
   if mode not in ("automatic","hybrid","manual"):raise ValueError("Invalid justice mode")
   _justice_state()["mode"]=mode
 def decide_justice(cid,decision):
+  if not _feature_enabled("justice system"):raise ValueError("Justice is disabled")
   c=next((x for x in _justice_state()["cases"] if x["id"]==cid),None)
   if not c or c["status"]!="awaiting decision":raise ValueError("Case not awaiting decision")
   _justice_judge(c,decision)
   _justice_apply_verdict_reactions()
 
 def _survival_ambition_events():
+  if not _feature_enabled("career events"):return
   living = [c for c in Cat.all_cats.values() if _survival_active(c) and c.ID in game.clan.clan_cats and c.moons >= 6]
   random.shuffle(living)
   count = 0
@@ -4756,7 +4768,9 @@ def _rival_extended_tick(state,name):
     if state["status"]!="extinct":state["status"]="extinct";_rival_news(state,f"{name}Clan has lost its last living member.","politics")
     return
   state["status"]="active"
-  _rival_social_tick(state,living);_rival_health_tick(state,living);_rival_justice_tick(state,living);_rival_refugee_tick(state,name,living)
+  _rival_social_tick(state,living);_rival_health_tick(state,living)
+  if _feature_enabled("justice system"):_rival_justice_tick(state,living)
+  _rival_refugee_tick(state,name,living)
 def _rival_diplomacy_tick(states):
   world=clangensim_data.setdefault("rival_world_v1",{"relations":{},"connections":[],"gatherings":[]})
   names=[n for n,s in states.items() if s.get("status")!="extinct" and any(c["state"]=="living" for c in s["cats"])]
@@ -4831,6 +4845,7 @@ def _rival_world_display(name):
   return {"leaderRelations":[r for r in world.get("leaderRelations",{}).values() if name in r["clans"]],"diplomacy":[r for r in world.get("relations",{}).values() if name in r["clans"]],"connections":[c for c in world.get("connections",[]) if name in (c["aClan"],c["bClan"])],"gatherings":world.get("gatherings",[])[-12:],"playerConnections":[x for x in world.get("playerConnections",[]) if x["clan"]==name]}
 
 def _rival_tick():
+  if not _feature_enabled("rival simulation"):return
   from scripts.cat.personality import Personality
   states = _rival_states()
   for other in game.clan.all_clans:
@@ -4840,7 +4855,7 @@ def _rival_tick():
     state["lastMoon"] = game.clan.age
     _rival_extended_state(state,other.name)
     living = [c for c in state["cats"] if c["state"] == "living"]
-    _rival_policy_tick(state,living)
+    if _feature_enabled("clan politics"):_rival_policy_tick(state,living)
     policies=state["leadership"]["policies"]
     war = game.clan.war.get("at_war") and game.clan.war.get("enemy") == other.name
     for c in living:
@@ -4921,7 +4936,7 @@ def _rival_tick():
     state["history"].append({"moon":game.clan.age,"population":len(living)})
     state["history"] = state["history"][-240:]
     _rival_extended_tick(state,other.name)
-  _rival_diplomacy_tick(states)
+  if _feature_enabled("clan politics"):_rival_diplomacy_tick(states)
 
 def _rival_record(record):
   return clangensim_data.get("rival_clans_v1",{}).get(record.get("clan"),{})
@@ -4939,6 +4954,7 @@ def _rival_return(record, cat, status):
       break
 
 def _war_capture_event():
+  if not _feature_enabled("war captures"):return
   _initialize_closed_clan()
   prisoners = clangensim_data["war_prisoners"]
   for cid in list(prisoners):
@@ -5328,6 +5344,7 @@ _STORY_FOLLOWUPS={
  "recovery":("{a} adjusts their routine to avoid overexertion.","{a} asks a Clanmate for help with a difficult task.")
 }
 def _story_tick():
+  if not _feature_enabled("story arcs"):return
   j=_story_journal();moon=game.clan.age
   living=[c for c in Cat.all_cats.values() if _training_member(c)]
   active=[x for x in j["arcs"] if x["status"]=="active"]
@@ -6000,7 +6017,19 @@ def _difficulty_factor():
   settings=game.clan.clan_settings
   return 1.5 if settings.get("difficulty hard") else .5 if settings.get("difficulty easy") else 1.0
 
+def _feature_enabled(key):
+  return not game.clan or game.clan.clan_settings.get(key,True)
+
 def get_settings():
+  game.clan.clan_settings.setdefault("justice system",True)
+  game.clan.clan_settings.setdefault("clan politics",True)
+  game.clan.clan_settings.setdefault("mate formation",True)
+  game.clan.clan_settings.setdefault("story arcs",True)
+  game.clan.clan_settings.setdefault("social drama",True)
+  game.clan.clan_settings.setdefault("career events",True)
+  game.clan.clan_settings.setdefault("medical expansion",True)
+  game.clan.clan_settings.setdefault("rival simulation",True)
+  game.clan.clan_settings.setdefault("war captures",True)
   game.clan.clan_settings.setdefault("cross clan relationships",True)
   game.clan.clan_settings.setdefault("medicine cat relationships",True)
   game.clan.clan_settings.setdefault("difficulty easy",False)
@@ -6601,6 +6630,7 @@ def _romantic_attraction(a,b):
 
 _original_orientation_mate_check=Cat.is_potential_mate
 def _orientation_mate_check(self,other_cat,*args,**kwargs):
+  if not _feature_enabled("mate formation") and other_cat is not None and other_cat.ID not in self.mate:return False
   if game.clan and other_cat is not None and other_cat.ID not in self.mate:
     if not game.clan.clan_settings.get("medicine cat relationships",True) and any(c.status in ("medicine cat","medicine cat apprentice") for c in (self,other_cat)):return False
   if not _original_orientation_mate_check(self,other_cat,*args,**kwargs):return False
@@ -6663,6 +6693,7 @@ def _retraining_tick():
     mentor=_training_mentor(c)
     if mentor and not _recovery_blocks_learning(mentor):r["healthyMoons"]+=1
 def _medicine_pregnancy_case(parent):
+  if not _feature_enabled("justice system"):return
   marker=clangensim_data.setdefault("parenthood_pregnancies_v1",{}).setdefault(parent.ID,{})
   key=marker.setdefault("justiceCase","medpreg:"+parent.ID+":"+str(game.clan.age))
   case=_justice_create(parent,None,"medicine cat parenthood",key)
@@ -6673,6 +6704,7 @@ def _medicine_pregnancy_case(parent):
     _justice_event(f"{parent.name}'s announced pregnancy breaks the medicine cat code. The Clan must decide how to respond.",[parent.ID],True)
   return case
 def _forbidden_birth(parent,kits):
+  if not _feature_enabled("justice system"):return
   marker=clangensim_data.get("parenthood_pregnancies_v1",{}).get(parent.ID,{})
   if marker.get("justiceCase") and any(c["id"]==marker["justiceCase"] for c in _justice_state()["cases"]):return
   key="medbirth:"+parent.ID+":"+str(game.clan.age)
@@ -6683,7 +6715,7 @@ def _forbidden_birth(parent,kits):
 def _forbidden_relationship_tick():
   moon=game.clan.age
   adults=_justice_adults()
-  for case in _justice_state()["cases"]:
+  for case in (_justice_state()["cases"] if _feature_enabled("justice system") else []):
     if case["offense"] not in ("medicine cat parenthood","forbidden cross-clan relationship") or case["visibility"]!="secret":continue
     c=Cat.all_cats.get(case["actor"])
     if not _training_member(c):continue
@@ -6710,8 +6742,9 @@ def _forbidden_relationship_tick():
         game.cur_events_list.append(Single_Event(f"{c.name} grows increasingly fond of {name} from {rec['clan']}Clan.",["relation"],[c.ID]))
       elif rec["stage"]==3:
         game.cur_events_list.append(Single_Event(f"{c.name} and {name} confess their feelings in secret.",["relation"],[c.ID]))
-        case=_justice_create(c,None,"forbidden cross-clan relationship","crosslove:"+c.ID+":"+str(moon))
-        case["partnerName"]=name;case["partnerClan"]=rec["clan"]
+        if _feature_enabled("justice system"):
+          case=_justice_create(c,None,"forbidden cross-clan relationship","crosslove:"+c.ID+":"+str(moon))
+          case["partnerName"]=name;case["partnerClan"]=rec["clan"]
       continue
     if not game.clan.clan_settings.get("medicine cat relationships",True) and c.status=="medicine cat":continue
     if not rivals or random.random()>.002*(1+(100-_justice_beliefs(c)["tradition"])/100):continue

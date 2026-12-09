@@ -7,6 +7,15 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
+  "justice system": {label:"Enable Warrior Code justice and punishments"},
+  "clan politics": {label:"Enable Clan politics and rebellions"},
+  "mate formation": {label:"Allow new mates"},
+  "story arcs": {label:"Enable extended storylines"},
+  "social drama": {label:"Enable extra social drama"},
+  "career events": {label:"Enable extra career and ambition events"},
+  "medical expansion": {label:"Enable extra medical incidents"},
+  "rival simulation": {label:"Enable expanded rival Clan simulation"},
+  "war captures": {label:"Enable prisoner-of-war events"},
   "cross clan relationships": {label:"Allow cross-Clan romantic relationships"},
   "medicine cat relationships": {label:"Allow medicine cat romantic relationships and pregnancies"},
   'cat autonomy': {label:'Enable cat autonomy'},
