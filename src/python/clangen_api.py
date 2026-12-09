@@ -3359,7 +3359,7 @@ def _survival_mate_formation():
       rel=source.relationships.get(target.ID) or source.create_one_relationship(target)
       if rel is None:continue
       warmth=max(1,round(3*_survival_trait_factor(source,"warmth")))
-      _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":warmth+1,"trust":warmth,"comfortable":warmth,"romantic_love":2 if random.random()<.5 else 0})
+      _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":warmth+1,"trust":warmth,"comfortable":warmth,"romantic_love":2 if _romantic_attraction(source,target) and _romantic_attraction(target,source) and random.random()<.5 else 0})
   if not chosen:return
   a, b, reason = chosen
   # Preserve original romance scores for nonromantic origins; set_mate normally
@@ -6546,6 +6546,29 @@ def _unique_clan_names(candidates=None):
     else:
       c.name.prefix,c.name.suffix=prefix,suffix
       seen.add(original)
+
+# Fictional gameplay distribution; preserve established relationships.
+def _romantic_orientation(c):
+  records=clangensim_data.setdefault("romantic_orientation_v1",{})
+  if c.ID not in records:
+    import hashlib
+    roll=int(hashlib.sha256(f"{game.clan.name if game.clan else ''}:{c.ID}:orientation".encode()).hexdigest()[:12],16)%100
+    partners=[Cat.all_cats[mid] for mid in c.mate if mid in Cat.all_cats]
+    same=any(m.gender==c.gender for m in partners)
+    different=any(m.gender!=c.gender for m in partners)
+    records[c.ID]="bisexual" if same and different else "gay" if same else "straight" if different else "straight" if roll<94 else "bisexual" if roll<99 else "gay"
+  return records[c.ID]
+
+def _romantic_attraction(a,b):
+  if b.ID in a.mate:return True
+  orientation=_romantic_orientation(a)
+  return orientation=="bisexual" or (a.gender==b.gender)==(orientation=="gay")
+
+_original_orientation_mate_check=Cat.is_potential_mate
+def _orientation_mate_check(self,other_cat,*args,**kwargs):
+  if not _original_orientation_mate_check(self,other_cat,*args,**kwargs):return False
+  return _romantic_attraction(self,other_cat) and _romantic_attraction(other_cat,self)
+Cat.is_potential_mate=_orientation_mate_check
 
 _original_natural_name_init=Name.__init__
 def _natural_name_init(self,prefix=None,suffix=None,biome=None,specsuffix_hidden=False,load_existing_name=False,cat=None):
