@@ -22,7 +22,7 @@ function CatDisplay({
     return <></>;
   }
 
-  if (!cat.canWork && cat.age !== "newborn") {
+  if (!cat.dead && (cat.visiblyUnwell || !cat.canWork) && cat.age !== "newborn") {
     if (cat.age === "kitten" || cat.age === "adolescent") {
       forceSprite = 19;
     } else {
