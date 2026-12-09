@@ -474,6 +474,7 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
     return
   clan=clan if clan is not None else game.clan
+  if not clan.clan_settings.get("medicine cat relationships",True) and any(p.status in ("medicine cat","medicine cat apprentice") for p in (cat,other_cat) if p is not None):return
   if not _survival_active(cat) or (other_cat and not _survival_active(other_cat)):return
   if other_cat and (cat.is_related(other_cat,clan.clan_settings["first cousin mates"]) or cat.ID==other_cat.ID):return
   # Do not allow a second conception while either parent already has a pregnancy.
@@ -5994,6 +5995,8 @@ def _difficulty_factor():
   return 1.5 if settings.get("difficulty hard") else .5 if settings.get("difficulty easy") else 1.0
 
 def get_settings():
+  game.clan.clan_settings.setdefault("cross clan relationships",True)
+  game.clan.clan_settings.setdefault("medicine cat relationships",True)
   game.clan.clan_settings.setdefault("difficulty easy",False)
   game.clan.clan_settings.setdefault("difficulty hard",False)
   game.clan.clan_settings.setdefault('elite teams', True)
@@ -6592,6 +6595,8 @@ def _romantic_attraction(a,b):
 
 _original_orientation_mate_check=Cat.is_potential_mate
 def _orientation_mate_check(self,other_cat,*args,**kwargs):
+  if game.clan and other_cat is not None and other_cat.ID not in self.mate:
+    if not game.clan.clan_settings.get("medicine cat relationships",True) and any(c.status in ("medicine cat","medicine cat apprentice") for c in (self,other_cat)):return False
   if not _original_orientation_mate_check(self,other_cat,*args,**kwargs):return False
   return _romantic_attraction(self,other_cat) and _romantic_attraction(other_cat,self)
 Cat.is_potential_mate=_orientation_mate_check
@@ -6682,6 +6687,7 @@ def _forbidden_relationship_tick():
       w=random.choice(witnesses)
       case["visibility"]="private";case["witnesses"]=[w.ID];case["evidence"]=85
       game.cur_events_list.append(Single_Event(f"{w.name} discovers {c.name}'s secret and must decide whether to tell the Clan.",["misc"],[w.ID,c.ID]))
+  if not game.clan.clan_settings.get("cross clan relationships",True):return
   records=clangensim_data.setdefault("forbidden_romances_v1",{})
   rivals=_rival_states()
   for c in adults:
@@ -6701,8 +6707,10 @@ def _forbidden_relationship_tick():
         case=_justice_create(c,None,"forbidden cross-clan relationship","crosslove:"+c.ID+":"+str(moon))
         case["partnerName"]=name;case["partnerClan"]=rec["clan"]
       continue
+    if not game.clan.clan_settings.get("medicine cat relationships",True) and c.status=="medicine cat":continue
     if not rivals or random.random()>.008*(1+(100-_justice_beliefs(c)["tradition"])/100):continue
     candidates=[(cl,x) for cl,s in rivals.items() for x in s["cats"] if x["state"]=="living" and x["moons"]>=15 and x["rank"] in ("warrior","mediator","medicine cat","deputy","leader") and not x.get("mate")]
+    if not game.clan.clan_settings.get("medicine cat relationships",True):candidates=[(cl,x) for cl,x in candidates if x["rank"]!="medicine cat"]
     if not candidates:continue
     cl,x=random.choice(candidates)
     records[c.ID]={"clan":cl,"partner":x["id"],"stage":1,"last":moon}

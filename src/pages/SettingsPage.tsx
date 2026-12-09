@@ -7,6 +7,8 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
+  "cross clan relationships": {label:"Allow cross-Clan romantic relationships"},
+  "medicine cat relationships": {label:"Allow medicine cat romantic relationships and pregnancies"},
   'cat autonomy': {label:'Enable cat autonomy'},
   'dawn prey spoilage': {label:'Enable Dawn prey spoilage'},
   'elite teams': {label:'Enable Elite teams and special missions'},
