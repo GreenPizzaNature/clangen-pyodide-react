@@ -22,6 +22,12 @@ function CommaSeparatedProfileLinks({ cats }: { cats: Cat[] }) {
   );
 }
 
+function Individuality({cat}:{cat:Cat}){
+  const data=cat.individuality;
+  if(!data)return null;
+  return <details className="manage-section" style={{marginTop:8}}><summary>Personality &amp; beliefs</summary><p>Secondary traits: {data.secondary.join(", ")}</p>{Object.entries(data.axes).map(([name,value])=><div key={name} style={{display:"flex",alignItems:"center",gap:8,margin:"6px 0"}}><span style={{flex:1,textTransform:"capitalize"}}>{name}</span><progress style={{width:"35%"}} max={100} value={value}/><span>{value}</span></div>)}<h4>Personal beliefs</h4><p><small>Higher scores indicate stronger support.</small></p>{Object.entries(data.beliefs).map(([name,value])=><div key={name}>{name}: {value}/100</div>)}</details>;
+}
+
 function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
 
   const [showExp, setShowExp] = useState<Boolean>(false);
@@ -37,6 +43,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
       <div>{cat.moons} <Pluralize num={cat.moons}>moon</Pluralize> · {cat.age}</div>
       <div>{cat.gender} · {cat.trait}</div>
       {cat.parenthood && <div style={{marginTop:8,lineHeight:1.5}}><strong>Desire for kits: {cat.parenthood.desire}/100</strong><div>Preferred family: {cat.parenthood.preference}</div><div>Children: {cat.parenthood.children}</div></div>}
+      <Individuality cat={cat}/>
       {cat.lives != null && <div><b>{cat.lives}</b> remaining {cat.lives===1?"life":"lives"}</div>}
     </div>;
   return (
@@ -97,6 +104,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
           </li>
         )}
       </ul>
+      <Individuality cat={cat}/>
     </>
   );
 }

@@ -75,6 +75,7 @@ type Cat = {
   specializedSkills?: {name: string; level: number; aptitude: string; multiplier: number; specialty: boolean}[];
   status: string;
   queenDuty?: boolean;
+  individuality?: {axes:Record<string,number>;secondary:string[];beliefs:Record<string,number>}|null;
   parenthood?: {desire:number; preference:string; career:string|null; training:number; children:number}|null;
   pelt: Pelt;
   age: string;

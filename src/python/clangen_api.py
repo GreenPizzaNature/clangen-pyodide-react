@@ -1048,6 +1048,62 @@ def _development_record(cat):
   records[cat.ID]=rec
   return rec
 
+_INDIVIDUAL_AXES=("ambition","empathy","loyalty","courage","patience","sociability","impulsiveness")
+_INDIVIDUAL_TRAITS={
+ "ambitious":("ambition",1),"compassionate":("empathy",1),"reckless":("impulsiveness",1),"clingy":("sociability",1),"independent":("sociability",-1),"protective":("loyalty",1),"dutiful":("loyalty",1),"patient":("patience",1),"bold":("courage",1),"insecure":("courage",-1),"stubborn":("patience",-1),"reserved":("sociability",-1),"cold":("empathy",-1),"calm":("impulsiveness",-1),"curious":("ambition",1),"gentle":("empathy",1)}
+def _individuality(cat):
+  import hashlib
+  records=clangensim_data.setdefault("individuality_v1",{})
+  if cat.ID not in records:
+    rng=random.Random(int(hashlib.sha256(f"{game.clan.name}:{cat.ID}:individuality".encode()).hexdigest()[:16],16))
+    axes={k:rng.randint(25,75) for k in _INDIVIDUAL_AXES}
+    trait=_survival_trait_label(cat)
+    if trait in _INDIVIDUAL_TRAITS:
+      k,d=_INDIVIDUAL_TRAITS[trait];axes[k]=max(0,min(100,axes[k]+25*d))
+    records[cat.ID]={"axes":axes,"lastMoon":game.clan.age,"beliefs":{k:rng.randint(25,75) for k in ("outsider acceptance","cross-clan mates","medicine cat parenthood","early apprenticeships")}}
+  return records[cat.ID]
+
+def _individual_display(cat):
+  r=_individuality(cat);axes=r["axes"]
+  labels=sorted((label for label in _INDIVIDUAL_TRAITS if label!=_survival_trait_label(cat)),key=lambda label: -(_INDIVIDUAL_TRAITS[label][1]*(axes[_INDIVIDUAL_TRAITS[label][0]]-50)))
+  secondary=[];used=set()
+  for label in labels:
+    axis,d=_INDIVIDUAL_TRAITS[label]
+    if axis in used:continue
+    used.add(axis);secondary.append(label)
+    if len(secondary)==2:break
+  return {"axes":axes,"secondary":secondary,"beliefs":dict(r["beliefs"],**{"warrior code":_justice_beliefs(cat)["tradition"],"fair punishment":_justice_beliefs(cat)["justice"]})}
+
+def _individual_tick(cat,rec,old,dead_now):
+  r=_individuality(cat)
+  if r["lastMoon"]==game.clan.age:return
+  r["lastMoon"]=game.clan.age
+  axes=r["axes"]
+  def change(k,v):axes[k]=max(0,min(100,axes[k]+v))
+  if cat.moons<6:
+    parents=[Cat.all_cats.get(pid) for pid in set(cat.get_parents())|set(cat.adoptive_parents)]
+    for parent in parents:
+      if not _survival_active(parent):continue
+      style=_development_record(parent)["parenting"]
+      if style in ("nurturing","encouraging"):change("empathy",1);change("courage",1)
+      elif style in ("strict","demanding"):change("patience",1);change("impulsiveness",-1)
+      elif style=="neglectful":change("sociability",-1)
+      elif style=="overprotective":change("courage",-1)
+  elif cat.moons<15:
+    mentor=_training_mentor(cat)
+    if mentor and not mentor.not_working():
+      other=_individuality(mentor)["axes"]
+      k=random.choice(_INDIVIDUAL_AXES)
+      direction=1 if other[k]>axes[k] else -1 if other[k]<axes[k] else 0
+      change(k,direction if random.random()<.8 else -direction)
+  elif old:
+    if set(old["mates"]) & dead_now:
+      _dev_emotion(rec,loneliness=8 if axes["sociability"]>=70 else 0,stress=4 if axes["impulsiveness"]>=70 else 0)
+      change("sociability",-2 if axes["sociability"]<45 else 1)
+    if old["rank"]!=cat.status:change("ambition",2)
+    if rec["emotions"]["stress"]>=70 and random.random()<.2:change("patience",-1)
+    if rec["emotions"]["confidence"]>=80 and random.random()<.2:change("courage",1)
+
 def _dev_emotion(rec,**changes):
   for key,value in changes.items():
     rec["emotions"][key]=max(0,min(100,rec["emotions"][key]+value))
@@ -1399,6 +1455,7 @@ def _development_after_moon():
     for fear in list(rec["fears"]):
       rec["fears"][fear]=max(0,rec["fears"][fear]-(2 if rec["emotions"]["stress"]<40 else 1))
       if rec["fears"][fear]==0:del rec["fears"][fear]
+    _individual_tick(cat,rec,old,dead_now)
     _dev_career(cat,rec)
 
 def _development_skill_factor(cat,skill):
@@ -1545,6 +1602,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'dead': cat.dead,
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
+    'individuality': _individual_display(cat) if not preview and depth>0 else None,
     'specializedSkills': _special_skill_display(cat) if depth > 0 and not preview else [],
     'development': _development_display(cat) if depth > 0 and not preview else None,
     'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
@@ -6019,6 +6077,8 @@ def _personality_refuses(c,kind):
   rec=_development_record(c);em=rec["emotions"];energy=_dawn_energy(c)["energy"]
   trait=_survival_trait_label(c)
   threshold=15 if trait in ("reckless","devoted","ambitious") else 40 if trait in ("careful","cautious","reserved","independent") else 25
+  axes=_individuality(c)["axes"]
+  threshold=max(10,min(45,threshold+round((axes["patience"]-axes["courage"])/10)))
   if energy>=threshold or em["stress"]<45:return False
   # Stable decision for this day, so repeatedly clicking cannot reroll.
   import hashlib
@@ -6040,7 +6100,7 @@ def _personal_change_request(c,rec):
 def _personality_event(c,rec,peers):
   trait=_survival_trait_label(c);em=rec["emotions"]
   friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
-  if trait in ("protective","empathetic","gentle","devoted") and peers:
+  if (trait in ("protective","empathetic","gentle","devoted") or _individuality(c)["axes"]["empathy"]>=75) and peers:
     target=max(peers,key=lambda x:_development_record(x)["emotions"]["grief"])
     other=_development_record(target)
     if other["emotions"]["grief"]>=30:
