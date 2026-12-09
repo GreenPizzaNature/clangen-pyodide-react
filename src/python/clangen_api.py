@@ -578,6 +578,7 @@ def _register_medical_expansion():
     definition={"severity":severity,"congenital":"never","moons_until":0,
       "mortality":_medical_mortality(mortality),"risks":_medical_risks(risks),
       "illness_infectiousness":[],"herbs":herbs}
+    if name in _medical_cats.PERMANENT:continue
     _medical_cats.PERMANENT[name]=_medical_copy(definition)
     _MedicalEvents.PERMANENT[name]=_medical_copy(definition)
     _MedicalEvents.CONGENITAL_CONDITION_GOT_STRINGS[name]=[f"m_c is diagnosed with {name}.",f"m_c is diagnosed with {name}."]
@@ -593,7 +594,19 @@ def _medical_herbs(cat, condition, conditions, source):
   return _original_medical_herbs(cat, condition, conditions, source)
 _MedicalEvents.use_herbs = staticmethod(_medical_herbs)
 
+_MEDICAL_ALIASES={"low vision":"failing eyesight","limb difference":"born without a leg","seizure disorder":"seizure prone","chronic migraine":"persistent headaches"}
+def _medical_normalize(cat):
+  for alias,canonical in _MEDICAL_ALIASES.items():
+    if alias not in cat.permanent_condition:continue
+    previous=cat.permanent_condition.pop(alias)
+    cat.permanent_condition.setdefault(canonical,previous)
+    known=clangensim_data.get("kit_disability_notices_v1",{}).get(cat.ID,[])
+    if alias in known:
+      known.remove(alias)
+      if canonical not in known:known.append(canonical)
+
 def _medical_add(cat,name,reason,born=False):
+  name=_MEDICAL_ALIASES.get(name,name)
   if name in cat.injuries or name in cat.permanent_condition or cat.dead:
     return False
   if name in _MEDICAL_INJURIES:
@@ -770,6 +783,7 @@ def _medical_tick():
   checked=set(congenital)
   congenital_options=[("asthma",.003),("weakened immune system",.003),("balance disorder",.002),("heart disease",.001),("chronic digestive problems",.002),("partial hearing loss",.002),("low vision",.002),("limb difference",.001),("joint instability",.001),("seizure disorder",.001),("persistent tremor",.001)]
   for cat in cats:
+    _medical_normalize(cat)
     if cat.moons<=1 and cat.ID not in checked and game.clan.game_mode!="classic":
       checked.add(cat.ID)
       roll=random.random()
@@ -810,7 +824,7 @@ def _medical_tick():
       options.append(("infertility",.003))
     roll=random.random()
     for name,chance in options:
-      if name in cat.permanent_condition or name in cat.injuries:continue
+      if _MEDICAL_ALIASES.get(name,name) in cat.permanent_condition or name in cat.injuries:continue
       if roll<chance:
         if _medical_add(cat,name,_medical_reason(cat,name)):
           count+=1
@@ -2268,7 +2282,11 @@ def get_training():
     rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":[dict(s,required=_DEV_ASSESSMENTS[c.status][s["name"]]) for s in info["requirements"]],"skillsMet":_training_skills_met(c),"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":_training_needed_lessons(c),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
+def _warrior_disqualified(cat):
+  return "paralyzed" in cat.permanent_condition
+
 def _is_patrollable(the_cat):
+  if _warrior_disqualified(the_cat):return False
   return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and _development_record(the_cat).get("restUntil",-1)<=_autonomy_clock() and (_dawn_patrol_available(the_cat) if "dawn" in clangensim_data else not _training_busy(the_cat)) and not _queen_duty(the_cat) and the_cat.status not in [
           'newborn', 'elder', 'kitten', 'mediator', 'mediator apprentice'
       ] and not the_cat.outside and not _recovery_blocks_learning(the_cat)
@@ -4955,6 +4973,18 @@ _STORY_TEMPLATES={
  "ambition":("A personal ambition","{a} wonders what they want to achieve in their lifetime.","{a} feels encouraged to pursue their goals.","{a} doubts whether their goals are within reach.")
 }
 _STORY_TEMPLATES.update({"gifted":["The gifted apprentice","{a} begins to attract attention for their unusual aptitude.","{a} learns to take pride in their progress without comparing themself to others.","{a} feels burdened by everyone's expectations."],"elder_legacy":["The elder's legacy","{a} begins reflecting on the knowledge they could pass on.","{a} finds renewed purpose in sharing their experience.","{a} worries their experience will be forgotten."],"leadership_burden":["The burden of leadership","{a} finds the responsibilities of leadership weighing heavily on them.","{a} finds a better balance between duty and rest.","{a} struggles to find time for themself."],"specialist":["An unexpected talent","{a} begins to recognize a particular strength in their work.","{a} feels encouraged to develop their talent further.","{a} worries they are not using their abilities well."],"healer":["The healer's burden","{a} reflects on the responsibility of caring for sick Clanmates.","{a} accepts that even skilled healers cannot control every outcome.","{a} continues to worry about their patients."],"parent":["The protective parent","{a} finds it difficult to watch their kits grow more independent.","{a} learns to trust their kits to make their own choices.","{a} still worries about their kits facing danger."],"elite":["The reluctant Elite","{a} begins questioning the demands of Elite service.","{a} feels more confident about their place on the team.","{a} remains uncertain about accepting dangerous duties."],"overlooked":["The overlooked warrior","{a} wonders whether their efforts are noticed by the Clan.","{a} finds satisfaction in their contributions.","{a} feels increasingly discouraged."]})
+def _disability_role_tick():
+  for c in list(Cat.all_cats.values()):
+    if not _training_member(c) or not _warrior_disqualified(c):continue
+    if c.status not in ("apprentice","warrior","deputy","leader"):continue
+    old=c.status
+    if old=="leader":
+      game.clan.leader=None
+      game.clan.leader_lives=0
+    elif old=="deputy":game.clan.deputy=None
+    c.status_change("elder",resort=True)
+    game.cur_events_list.append(Single_Event(f"{c.name} retires from warrior duties because paralysis prevents safe field work. They remain a valued Clan member.",["health","misc"],[c.ID]))
+
 def _kit_disability_notices():
   # Persist per-cat diagnoses; do not repeat announcements after reload.
   records=clangensim_data.setdefault("kit_disability_notices_v1",{})
@@ -5087,6 +5117,7 @@ def _native_moonskip():
   _survival_role_events()
   _survival_mate_formation()
   _medical_tick()
+  _disability_role_tick()
   _chronic_tick()
   _special_skill_tick()
   _retraining_tick()
@@ -6198,12 +6229,13 @@ def _career_change_request(c,rec):
     skills=_DEV_ASSESSMENTS[role]
     return sum(points[s] for s in skills)/len(skills)+(25 if rec.get("enjoys") in skills else 0)+(25 if favored.get(trait)==role else 0)
   current=_CAREER_TRACKS[c.status]
-  choices=[role for role in _TRAINING_MENTORS if role!=current and _career_mentors(c,role)]
+  choices=[role for role in _TRAINING_MENTORS if role!=current and (role!="apprentice" or not _warrior_disqualified(c)) and _career_mentors(c,role)]
   if not choices:return None
   target=max(choices,key=score)
   if score(target)<score(current)+12 or random.random()>.35:return None
   return "role change",f"They want to train as a {_TRAINING_PROMOTION[target]} instead of continuing their current duties.",target
 def _begin_role_retraining(c,target):
+  if target=="apprentice" and _warrior_disqualified(c):raise ValueError("This cat cannot safely perform warrior duties")
   if target not in _TRAINING_MENTORS or c.status not in _CAREER_TRACKS or target==_CAREER_TRACKS[c.status] or c.apprentice or _recovery_blocks_learning(c):raise ValueError("Role change is no longer eligible")
   mentors=_career_mentors(c,target)
   if not mentors:raise ValueError("No qualified healthy mentor")
