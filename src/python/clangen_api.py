@@ -1894,6 +1894,7 @@ def get_favorites():
 
 def save_game():
   _repair_admitted_members()
+  _unique_clan_names()
   for cid in clangensim_data.get("pending_recruits",{}):
     c=Cat.all_cats.get(cid)
     if c and not c.dead:game.clan.add_cat(c)
@@ -1914,9 +1915,11 @@ def initialize_starting_cats():
     create_example_cats()
   finally:
     if dawn_state is not None:clangensim_data["dawn"]=dawn_state
-  for _, cat in game.choose_cats.items():
+  for cat in game.choose_cats.values():
     if not cat.name.suffix:cat.name.suffix=_natural_suffix(cat.name.prefix,None)
     cat.name.specsuffix_hidden=False
+  _unique_clan_names(game.choose_cats.values())
+  for cat in game.choose_cats.values():
     cats.append(cat_to_dict(cat, preview=True))
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
@@ -6515,6 +6518,34 @@ def _natural_suffix(prefix,preferred=None,used=()):
   if preferred in allowed and random.random()<.35:return preferred
   favored=_NATURAL_GROUPS.get(group,())
   return random.choices(allowed,weights=[4 if s in favored else 1 for s in allowed])[0]
+
+def _unique_clan_names(candidates=None):
+  if candidates is None:
+    candidates=[c for c in Cat.all_cats.values() if _training_member(c)]
+  candidates=list(candidates)
+  seen=set()
+  reserved={str(c.name).casefold() for c in candidates}
+  prefixes=list(dict.fromkeys(Name.names_dict.get("normal_prefixes",[])))
+  for c in candidates:
+    original=str(c.name).casefold()
+    if original not in seen:
+      seen.add(original)
+      continue
+    prefix,suffix=c.name.prefix,c.name.suffix
+    # Prefer preserving the prefix of a traditional adult.
+    options=[]
+    if c.status in ("warrior","medicine cat","mediator","deputy","elder") and suffix and "dawn" not in clangensim_data:
+      options=[(prefix,x) for x in random.sample(list(_NATURAL_SUFFIXES),len(_NATURAL_SUFFIXES)) if _natural_suffix(prefix,x,()) and x.lower() not in prefix.lower() and prefix.lower() not in x.lower()]
+    options.extend((p,suffix) for p in random.sample(prefixes,len(prefixes)) if p!=prefix)
+    for p,x in options:
+      c.name.prefix,c.name.suffix=p,x
+      candidate=str(c.name).casefold()
+      if candidate not in reserved and candidate not in seen:
+        seen.add(candidate);reserved.add(candidate)
+        break
+    else:
+      c.name.prefix,c.name.suffix=prefix,suffix
+      seen.add(original)
 
 _original_natural_name_init=Name.__init__
 def _natural_name_init(self,prefix=None,suffix=None,biome=None,specsuffix_hidden=False,load_existing_name=False,cat=None):
