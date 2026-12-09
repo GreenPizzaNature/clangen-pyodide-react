@@ -5023,6 +5023,11 @@ def dawn_skip(days):
   batch=[]
   for _ in range(days):
     game.cur_events_list.clear()
+    quota=state.get("patrolQuota",{})
+    eligible=sum(_training_member(c) and c.status in ("warrior","leader","deputy","apprentice") and not _warrior_disqualified(c) and not _queen_duty(c) and not _recovery_blocks_learning(c) for c in Cat.all_cats.values())
+    hunting=min(2,(eligible+1)//2);border=min(2,eligible//2)
+    missing_h=max(0,hunting-(quota.get("hunting",0) if quota.get("day")==state["day"] else 0))
+    missing_b=max(0,border-(quota.get("border",0) if quota.get("day")==state["day"] else 0))
     state["day"]+=1
     current_patrols.clear()
     game.patrolled.clear()
@@ -5033,6 +5038,8 @@ def dawn_skip(days):
       _food_log=list(game.freshkill_event_list)
       _native_moonskip()
       game.freshkill_event_list[:0]=_food_log
+    if missing_h or missing_b:
+      game.cur_events_list.append(Single_Event(f"Daily patrol duties incomplete: {missing_h} hunting and {missing_b} border patrols missed.",["misc"],[]))
     _dawn_daily_events()
     if state['day']%7==0 and state['day']%30!=0:_autonomy_tick()
     if state["day"]%30!=0 and random.random()<.35:_extra_everyday_events()
@@ -6230,12 +6237,18 @@ def _dawn_cost(c,kind):
 def _dawn_patrol_available(c,kind=None):
   if any(c.ID==x.ID for patrol in current_patrols.values() for x in patrol.patrol_cats):return False
   rec=_dawn_energy(c)
+  if any(rec["used"].get(k,0) for k in _DAWN_LIMITS):return False
   kinds=[kind] if kind else (["med"] if c.status.startswith("medicine cat") else ["hunting","border","training"])
   return any(k in _DAWN_LIMITS and rec["used"].get(k,0)<_DAWN_LIMITS[k] and rec["energy"]>=_dawn_cost(c,k) for k in kinds)
 def _spend_patrol(patrol):
   if "dawn" not in clangensim_data:return _training_spend(patrol.patrol_cats)
   kind=getattr(patrol,"kind",getattr(patrol,"survival_skill_type","hunting"))
   if any(not _dawn_patrol_available(c,kind) for c in patrol.patrol_cats):raise ValueError("Daily patrol limit or energy exhausted.")
+  state=clangensim_data["dawn"]
+  daily=state.setdefault("patrolQuota",{"day":state["day"],"hunting":0,"border":0})
+  if daily["day"]!=state["day"]:
+    daily={"day":state["day"],"hunting":0,"border":0};state["patrolQuota"]=daily
+  if kind in ("hunting","border"):daily[kind]+=1
   for c in patrol.patrol_cats:
     rec=_dawn_energy(c);rec["energy"]-= _dawn_cost(c,kind);rec["used"][kind]=rec["used"].get(kind,0)+1
     if rec["energy"]<30:_dev_emotion(_development_record(c),stress=3)
