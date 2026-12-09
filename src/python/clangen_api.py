@@ -5015,12 +5015,49 @@ def _dawn_daily_events():
       if cat.moons>=6 and not cat.not_working():lines+=["practices moving quietly through the undergrowth.","checks familiar paths for signs of prey."]
       game.cur_events_list.append(Single_Event(f"{cat.name} {random.choice(lines)}",["misc"],[cat.ID]))
 
+# Dawn recovery uses days, while native monthly condition processing remains
+# responsible for serious complications and long-term conditions.
+_DAWN_RECOVERY_DAYS={
+ "claw-wound":(4,8),"torn claw":(7,14),"small cut":(3,6),"scrapes":(3,7),
+ "torn pelt":(7,14),"cat bite":(10,21),"bite-wound":(10,21),
+ "sore":(2,5),"bruises":(4,8),"sprain":(10,21),"muscle tear":(21,42),
+ "concussion":(14,28),"broken bone":(35,60),"broken ribs":(30,50),
+ "broken pelvis":(60,100),"running nose":(4,9),"whitecough":(7,15),
+ "greencough":(15,30),"redcough":(30,60),"stomachache":(2,5),
+ "diarrhea":(3,8),"an infected wound":(10,24),"a festering wound":(20,40),
+ "difficult birth":(21,42),"miscarriage":(10,21),"shock":(2,5),
+ "lingering shock":(7,14),"headache":(1,3),"joint pain":(3,8)}
+def _dawn_recovery_tick(advance=False):
+  state=clangensim_data["dawn"]
+  records=state.setdefault("recoveryDays",{})
+  active=set()
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    for kind,conditions in (("injury",c.injuries),("illness",c.illnesses)):
+      for name,d in list(conditions.items()):
+        if name not in _DAWN_RECOVERY_DAYS:continue
+        key=f"{c.ID}:{kind}:{name}";active.add(key)
+        low,high=_DAWN_RECOVERY_DAYS[name]
+        rec=records.setdefault(key,{"remaining":random.randint(low,high),"lastDay":state["day"]})
+        if not advance or rec["lastDay"]>=state["day"]:continue
+        rec["lastDay"]=state["day"]
+        rec["remaining"]-=1
+        if rec["remaining"]<=0:
+          conditions.pop(name,None);records.pop(key,None)
+          game.cur_events_list.append(Single_Event(f"{c.name} has recovered from {name}.",["health"],[c.ID]))
+        else:
+          # Prevent the monthly timer from prematurely clearing a longer injury.
+          d["duration"]=max(2,int((rec["remaining"]+29)//30)+1)
+  for key in list(records):
+    if key not in active:records.pop(key,None)
+
 def dawn_skip(days):
   state=clangensim_data.get("dawn")
   if state is None or days not in (1,7,30): raise ValueError("Invalid Dawn time skip")
   _repair_admitted_members()
   _story_archive()
   batch=[]
+  _dawn_recovery_tick()
   for _ in range(days):
     game.cur_events_list.clear()
     quota=state.get("patrolQuota",{})
@@ -5033,11 +5070,13 @@ def dawn_skip(days):
     game.patrolled.clear()
     game.mediated.clear()
     _dawn_food_day(state["day"])
+    _dawn_recovery_tick(advance=True)
     _dawn_recover_energy()
     if state["day"]%30==0:
       _food_log=list(game.freshkill_event_list)
       _native_moonskip()
       game.freshkill_event_list[:0]=_food_log
+      _dawn_recovery_tick()
     if missing_h or missing_b:
       game.cur_events_list.append(Single_Event(f"Daily patrol duties incomplete: {missing_h} hunting and {missing_b} border patrols missed.",["misc"],[]))
     _dawn_daily_events()
