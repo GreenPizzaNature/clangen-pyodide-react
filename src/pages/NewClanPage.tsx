@@ -53,6 +53,12 @@ function NewClanPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  const starterName = (cat: Cat) => gamemode === "dawn" ? cat.name.prefix : cat.status === "kitten" || cat.status === "newborn" ? cat.name.prefix+"kit" : cat.status === "apprentice" ? cat.name.prefix+"paw" : cat.name.prefix+cat.name.suffix;
+  function chooseMode(mode: string) {
+    setGamemode(mode);
+    setDeputy(""); setMed("");
+  }
+
   function randomizeName(e: any) {
     e.preventDefault();
     clangenRunner.getRandomClanName().then((name) => setClanName(name));
@@ -176,9 +182,9 @@ function NewClanPage() {
           </button>
         </fieldset>
 
-        <fieldset>
+        <fieldset className="game-mode-options">
           <legend>Game Mode</legend>
-          <div className="radio-row"><input type="radio" name="game-mode" id="dawn-radio" checked={gamemode==="dawn"} onChange={()=>setGamemode("dawn")}/><label htmlFor="dawn-radio">Dawn of the Clans</label></div>{gamemode==="dawn"&&<p>Founder background <select value={background} onChange={e=>setBackground(e.target.value)}><option>rogue</option><option>loner</option><option>kittypet</option></select></p>}
+          <div className="radio-row"><input type="radio" name="game-mode" id="dawn-radio" value="dawn" checked={gamemode==="dawn"} onChange={()=>chooseMode("dawn")}/><label htmlFor="dawn-radio">Dawn of the Clans</label></div>{gamemode==="dawn"&&<p>Founder background <select value={background} onChange={e=>setBackground(e.target.value)}><option>rogue</option><option>loner</option><option>kittypet</option></select></p>}
           <div className="radio-row">
             <input
               tabIndex={0}
@@ -186,8 +192,8 @@ function NewClanPage() {
               type="radio"
               name="game-mode"
               value="classic"
-              defaultChecked
-              onChange={(e) => setGamemode(e.target.value)}
+              checked={gamemode==="classic"}
+              onChange={(e) => chooseMode(e.target.value)}
             ></input>
             <label htmlFor="classic-radio">Classic</label>
           </div>
@@ -199,7 +205,8 @@ function NewClanPage() {
               type="radio"
               name="game-mode"
               value="expanded"
-              onChange={(e) => setGamemode(e.target.value)}
+              checked={gamemode==="expanded"}
+              onChange={(e) => chooseMode(e.target.value)}
             ></input>
             <label htmlFor="expanded-radio">Expanded</label>
           </div>
@@ -213,7 +220,7 @@ function NewClanPage() {
             {cats.map((cat) => (
               <div className="clan-cats" key={cat.ID}>
                 <CatDisplay cat={cat} />
-                <div>{cat.name.display}</div>
+                <div>{starterName(cat)}</div>
                 <div>{cat.gender}</div>
                 <div>{cat.age}</div>
                 <div>{cat.trait}</div>
@@ -245,7 +252,7 @@ function NewClanPage() {
                     if (cat.status === "warrior" || cat.status === "elder") {
                       return (
                         <option key={cat.ID} value={cat.ID}>
-                          {cat.name.display}
+                          {starterName(cat)}
                         </option>
                       );
                     }
@@ -276,7 +283,7 @@ function NewClanPage() {
                     if (cat.status === "warrior" || cat.status === "elder") {
                       return (
                         <option key={cat.ID} value={cat.ID}>
-                          {cat.name.display}
+                          {starterName(cat)}
                         </option>
                       );
                     }
@@ -307,7 +314,7 @@ function NewClanPage() {
                     if (cat.status === "warrior" || cat.status === "elder") {
                       return (
                         <option key={cat.ID} value={cat.ID}>
-                          {cat.name.display}
+                          {starterName(cat)}
                         </option>
                       );
                     }
@@ -341,7 +348,7 @@ function NewClanPage() {
                     name="other-cats-checkbox"
                     type="checkbox"
                   ></input>
-                  <label htmlFor={id}>{cat.name.display}</label>
+                  <label htmlFor={id}>{starterName(cat)}</label>
                 </div>
               );
             })}

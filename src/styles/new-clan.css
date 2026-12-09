@@ -36,3 +36,7 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+#new-clan-form .game-mode-options { min-width: 0; }
+#new-clan-form .game-mode-options .radio-row { display: flex; align-items: center; visibility: visible; }
+#new-clan-form .game-mode-options select { min-width: 0; max-width: 100%; }
