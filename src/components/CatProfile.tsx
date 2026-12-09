@@ -36,6 +36,7 @@ function CatProfile({ cat, compact = false }: { cat: Cat; compact?: boolean }) {
       <strong className="cat-identity__rank">{cat.queenDuty ? (cat.parenthood?.career === "training" ? "nursery trainee" : cat.parenthood?.career || "queen") : cat.status}</strong>
       <div>{cat.moons} <Pluralize num={cat.moons}>moon</Pluralize> · {cat.age}</div>
       <div>{cat.gender} · {cat.trait}</div>
+      {cat.parenthood && <div style={{marginTop:8,lineHeight:1.5}}><strong>Desire for kits: {cat.parenthood.desire}/100</strong><div>Preferred family: {cat.parenthood.preference}</div><div>Children: {cat.parenthood.children}</div></div>}
       {cat.lives != null && <div><b>{cat.lives}</b> remaining {cat.lives===1?"life":"lives"}</div>}
     </div>;
   return (
