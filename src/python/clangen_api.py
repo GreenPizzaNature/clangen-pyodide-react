@@ -1974,6 +1974,11 @@ def _dawn_life_ceremony(clan,leader):
     state["lifeCeremony"]={"leader":leader.ID,"text":None,"lives":1}
     return
   clan.leader_lives=count
+  if ids:state["starNamingEstablished"]=True
+  if state.get("starNamingEstablished"):
+    leader.name.specsuffix_hidden=False
+  else:
+    leader.name.specsuffix_hidden=True
   first_nine=count==9 and not state.get("nineLivesEstablished")
   if count==9:state["nineLivesEstablished"]=True
   if ids:
@@ -1981,6 +1986,9 @@ def _dawn_life_ceremony(clan,leader):
     line+=" Former leaders giving lives: "+", ".join(str(Cat.all_cats[cid].name) for cid in ids)+"."
   else:
     line=f"{leader.name} seeks guidance from the ancestors, but no deceased former leader is present to grant a life. They lead with their natural life."
+  if ids and not state.get("starNamingAnnounced"):
+    state["starNamingAnnounced"]=True
+    line+=f" {leader.name} becomes the first leader to bear the star suffix, honoring the gift of the ancestors."
   if first_nine:line+=" For the first time, a leader carries nine lives. A new Clan tradition is born."
   state["lifeCeremony"]={"leader":leader.ID,"text":line,"lives":count}
   game.cur_events_list.append(Single_Event(line,["ceremony"],[leader.ID]+ids))
