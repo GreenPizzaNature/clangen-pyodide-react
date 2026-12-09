@@ -466,7 +466,13 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   if young>=max(5,population*.30):scale*=1.6
   # Family preferences influence frequency, never litter size. Low intent retains a rare accidental chance.
   intents=[_parenthood_intent(p) for p in (first_parent,second_parent) if p is not None]
-  factor*=1.15 if all(intents) else .18 if any(intents) else .055
+  if all(intents):
+    # Desire affects frequency, not biological fertility or litter size.
+    desires=[_parenthood_record(p)["desire"] for p in (first_parent,second_parent) if p is not None]
+    boosts=[.65 if d<35 else 1.15 if d<60 else 1.65 if d<80 else 2.2 if d<95 else 3.0 for d in desires]
+    factor*=sum(boosts)/len(boosts)
+  else:
+    factor*=.18 if any(intents) else .055
   # Cap the per-check chance at 20% to retain variation and cooldowns.
   return max(5.0, chance * scale / factor)
 
