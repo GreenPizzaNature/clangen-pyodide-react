@@ -218,7 +218,7 @@ def decide_recruitment(cat_id, accept):
     cat.status_change(rank, resort=True)
     if "dawn" in clangensim_data:
       cat.name.suffix=""
-      cat.name.specsuffix_hidden=True
+      cat.name.specsuffix_hidden=not (rank in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice") and clangensim_data["dawn"].get("youngNamingEstablished",clangensim_data["dawn"].get("starNamingEstablished",False)))
     if "originalToggles" in pending[cat_id]:
       cat.no_kits, cat.no_mates = pending[cat_id]["originalToggles"]
     cat.create_relationships_new_cat()
@@ -1002,7 +1002,7 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
       source=None
     kit.name.prefix=prefix
     kit.name.suffix="" if "dawn" in clangensim_data else _natural_suffix(prefix,kit.name.suffix)
-    if "dawn" in clangensim_data:kit.name.specsuffix_hidden=True
+    if "dawn" in clangensim_data:kit.name.specsuffix_hidden=not clangensim_data["dawn"].get("youngNamingEstablished",clangensim_data["dawn"].get("starNamingEstablished",False))
     records[kit.ID]={"kind":kind,"prefix":prefix,"text":description,"parentID":parent.ID,"sourceID":source,"moon":clan.age}
     game.cur_events_list.append(Single_Event(f"{kit.name}: {description}","misc",[kit.ID,parent.ID]))
   return kits
@@ -1983,7 +1983,14 @@ def _dawn_life_ceremony(clan,leader):
     state["lifeCeremony"]={"leader":leader.ID,"text":None,"lives":1}
     return
   clan.leader_lives=count
-  if ids:state["starNamingEstablished"]=True
+  if ids:
+    state["starNamingEstablished"]=True
+    if not state.get("youngNamingEstablished"):
+      state["youngNamingEstablished"]=True
+      for c in Cat.all_cats.values():
+        if _training_member(c) and c.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):
+          c.name.specsuffix_hidden=False
+      game.cur_events_list.append(Single_Event("Inspired by the first gifted life, the Clan establishes new names for its young: kits bear the suffix -kit, and apprentices bear -paw.",["ceremony"],[leader.ID]))
   if state.get("starNamingEstablished"):
     leader.name.specsuffix_hidden=False
   else:
@@ -3456,6 +3463,11 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
       return
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
+  if "dawn" in clangensim_data and cat.status==promoted_to:
+    if promoted_to in ("apprentice","medicine cat apprentice","mediator apprentice","kitten","newborn"):
+      cat.name.specsuffix_hidden=not clangensim_data["dawn"].get("youngNamingEstablished",clangensim_data["dawn"].get("starNamingEstablished",False))
+    elif promoted_to in ("warrior","medicine cat","mediator"):
+      cat.name.suffix="";cat.name.specsuffix_hidden=True
   if assessment_result and cat.status==promoted_to:
     rec=_development_record(cat)
     retrain=rec.pop("retraining",None)
