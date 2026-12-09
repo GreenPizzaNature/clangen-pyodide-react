@@ -443,6 +443,7 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     factor = (factor * other_factor) ** .5 if factor > 0 and other_factor > 0 else 0
     if _survival_goal(second_parent) == 'raise a large family' and not _survival_goal_record(second_parent).get('achieved'):
       factor *= 1.20
+  if second_parent:factor*=1-min(.4,_gene_relatedness(first_parent,second_parent)*.6)
   if factor <= 0:
     return 10**12
   # Native denominators are high (80 mated, 130 unmated before modifiers).
@@ -787,7 +788,9 @@ def _medical_tick():
     if cat.moons<=1 and cat.ID not in checked and game.clan.game_mode!="classic":
       checked.add(cat.ID)
       roll=random.random()
+      genome=_genome(cat)
       for name,chance in congenital_options:
+        chance*=1+genome["health"].get(_MEDICAL_ALIASES.get(name,name),0)*.5+genome["inbreeding"]*2
         if roll<chance:
           _medical_add(cat,name,"is born with a chronic condition",born=True)
           break
@@ -876,6 +879,72 @@ _NAME_TRAITS={
   "patient":("Sage","River","Oak"),"ambitious":("Flame","Dawn","Storm"),
   "playful":("Finch","Lark","Sun"),"responsible":("Stone","Sage","Oak")
 }
+# Simplified Mendelian coat loci, with persistent founder carrier inference.
+def _gene_parents(cat):
+  return [Cat.all_cats[p] for p in (cat.parent1,cat.parent2) if p in Cat.all_cats and p!=cat.ID]
+
+def _gene_ancestors(cat,depth=4):
+  result={}
+  def walk(c,d,path):
+    if d>depth or c.ID in path:return
+    result[c.ID]=min(d,result.get(c.ID,d))
+    for p in _gene_parents(c):walk(p,d+1,path|{c.ID})
+  walk(cat,0,set())
+  return result
+
+def _gene_relatedness(a,b):
+  x,y=_gene_ancestors(a),_gene_ancestors(b)
+  return min(.5,sum(.5**(x[k]+y[k]+1) for k in x.keys()&y.keys()))
+
+def _genome(cat,newborn=False):
+  import hashlib
+  store=clangensim_data.setdefault("genomes_v1",{})
+  if cat.ID in store:return store[cat.ID]
+  rng=random.Random(int(hashlib.sha256(f"{game.clan.name}:{cat.ID}:genome".encode()).hexdigest()[:16],16))
+  p=cat.pelt
+  def pair(recessive,frequency=.25):
+    return [0,0] if recessive else [1,0 if rng.random()<frequency else 1]
+  orange=p.colour in Pelt.ginger_colours
+  tortie=p.name in Pelt.torties
+  g={"length":pair(p.length=="long"),"dilution":pair(p.colour in ("GREY","PALEGREY","CREAM","LILAC")),
+     "agouti":pair(p.name in Pelt.plain),"white":pair(not p.white),"orange":[1,0] if tortie else [int(orange)]*(2 if cat.gender=="female" else 1),
+     "eye":[p.eye_colour,rng.choice(Pelt.eye_colours)],"shade":[p.colour,p.colour],
+     "pattern":[p.name if not tortie else "Tabby",p.name if not tortie else "Tabby"],
+     "health":{k:rng.randint(0,2) for k in ("asthma","joint instability","chronic anxiety","seizure prone")},
+     "temperament":{k:rng.randint(25,75) for k in ("ambition","empathy","loyalty","courage","patience","sociability","impulsiveness")},"inbreeding":0}
+  parents=_gene_parents(cat)
+  if newborn and len(parents)==2:
+    a,b=parents;ga,gb=_genome(a),_genome(b)
+    for k in ("length","dilution","agouti","white","eye","shade","pattern"):
+      g[k]=[rng.choice(ga[k]),rng.choice(gb[k])]
+    mother=next((q for q in parents if q.gender=="female"),a)
+    father=b if mother==a else a
+    g["orange"]=[rng.choice(_genome(mother)["orange"])]
+    if cat.gender=="female":g["orange"].append(rng.choice(_genome(father)["orange"]))
+    for k in g["health"]:g["health"][k]=int(rng.random()<ga["health"][k]/2)+int(rng.random()<gb["health"][k]/2)
+    for k in g["temperament"]:g["temperament"][k]=max(0,min(100,round((ga["temperament"][k]+gb["temperament"][k])/2+rng.randint(-18,18))))
+    g["inbreeding"]=_gene_relatedness(a,b)
+    p.length="long" if not any(g["length"]) else "medium" if sum(g["length"])==1 and rng.random()<.35 else "short"
+    red=all(g["orange"]);mixed=len(set(g["orange"]))>1
+    shades=Pelt.ginger_colours if red else Pelt.black_colours+Pelt.brown_colours
+    dilute=not any(g["dilution"])
+    palette=("CREAM","PALEGINGER") if red and dilute else ("GREY","PALEGREY","LILAC") if dilute else tuple(x for x in shades if x not in ("CREAM","PALEGINGER","GREY","PALEGREY","LILAC"))
+    inherited=[x for x in g["shade"] if x in palette]
+    p.colour=rng.choice(inherited or palette)
+    white=any(g["white"])
+    p.name=("Calico" if white else "Tortie") if mixed else ("TwoColour" if white else "SingleColour") if not any(g["agouti"]) else rng.choice([x for x in g["pattern"] if x in Pelt.tabbies+Pelt.spotted+Pelt.exotic] or Pelt.tabbies)
+    p.tortiebase=None;p.pattern=None;p.white_patches=None;p.points=None
+    p.init_white_patches(white,tuple(parents))
+    p.init_sprite();p.init_pattern()
+    if mixed:p.tortiecolour="CREAM" if dilute else "GINGER"
+    p.eye_colour=rng.choice(g["eye"]);p.eye_colour2=None
+    # Retain native heterochromia odds, without replacing the inherited primary eye.
+    eye=p.eye_colour;p.init_eyes(tuple(parents));p.eye_colour=eye
+    if p.eye_colour2==eye:p.eye_colour2=None
+    p.init_tint()
+  store[cat.ID]=g
+  return g
+
 def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=None):
   clan=clan or game.clan
   kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
@@ -887,6 +956,7 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
   records=clangensim_data.setdefault("name_origins_v1",{})
   valid=set(Name.names_dict["normal_prefixes"])
   for kit in kits:
+    _genome(kit,newborn=True)
     if random.random()>=.35:continue
     parents=[Cat.all_cats.get(cid) for cid in set(p for p in (kit.parent1,kit.parent2,*kit.adoptive_parents) if p)]
     parents=[p for p in parents if _survival_active(p) and p.ID in admitted]
@@ -1103,7 +1173,7 @@ def _individuality(cat):
   records=clangensim_data.setdefault("individuality_v1",{})
   if cat.ID not in records:
     rng=random.Random(int(hashlib.sha256(f"{game.clan.name}:{cat.ID}:individuality".encode()).hexdigest()[:16],16))
-    axes={k:rng.randint(25,75) for k in _INDIVIDUAL_AXES}
+    axes=dict(_genome(cat)["temperament"])
     trait=_survival_trait_label(cat)
     if trait in _INDIVIDUAL_TRAITS:
       k,d=_INDIVIDUAL_TRAITS[trait];axes[k]=max(0,min(100,axes[k]+25*d))
@@ -1650,6 +1720,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'inDarkForest': cat.df,
     'trait': _survival_trait_label(cat),
     'individuality': _individual_display(cat) if not preview and depth>0 else None,
+    'genetics': _genome(cat) if not preview and depth>0 else None,
     'specializedSkills': _special_skill_display(cat) if depth > 0 and not preview else [],
     'development': _development_display(cat) if depth > 0 and not preview else None,
     'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
