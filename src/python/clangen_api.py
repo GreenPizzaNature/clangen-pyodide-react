@@ -2328,6 +2328,9 @@ def set_mentor_blacklist(cid,blocked):
   if not _training_member(c):raise ValueError("Not a Clan member")
   r=_mentor_record(c);r["blocked"]=bool(blocked)
   r["history"].append({"moon":game.clan.age,"text":"Mentorship blacklisted" if blocked else "Mentorship reinstated"})
+  if blocked:
+    for apprentice in list(Cat.all_cats.values()):
+      if apprentice.mentor==c.ID:apprentice.update_mentor()
   return str(c.name)+" mentorship restriction updated."
 def assign_training_mentor(cid,mid):
   c=Cat.all_cats[cid];m=Cat.all_cats[mid]
@@ -2337,6 +2340,18 @@ def assign_training_mentor(cid,mid):
     r=_mentor_record(old);r["reassigned"]+=1;r["history"].append({"moon":game.clan.age,"text":str(c.name)+" reassigned by player"})
   c.update_mentor(mid)
   return str(c.name)+" assigned to "+str(m.name)
+# Player approval is required before a permanent mentor is assigned.
+_native_update_mentor=Cat.update_mentor
+def _manual_update_mentor(self,new_mentor=None):
+  if self.dead or self.outside or self.exiled or self.status not in ("apprentice","medicine cat apprentice","mediator apprentice"):
+    return _native_update_mentor(self,new_mentor)
+  if new_mentor:
+    return _native_update_mentor(self,new_mentor)
+  current=Cat.all_cats.get(self.mentor)
+  if current and self.is_valid_mentor(current) and _mentor_allowed(current):return
+  if self.mentor:self._Cat__remove_mentor()
+Cat.update_mentor=_manual_update_mentor
+
 def _training_mentor(cat):
   mentor=Cat.all_cats.get(cat.mentor)
   return mentor if _mentor_allowed(mentor) and mentor.status in _TRAINING_MENTORS.get(cat.status,()) else None
@@ -5273,7 +5288,7 @@ def _disability_role_tick():
         rec["retraining"]={"started":game.clan.age,"healthyMoons":0,"suffix":c.name.suffix,"oldRole":old}
         rec["career"]=None;rec["careerAchieved"]=False;rec["assessment"]=None
         c.status_change(target,resort=True)
-        c.update_mentor(max(mentors,key=lambda m:_justice_bond(c,m)).ID)
+        c.update_mentor()
         label=_TRAINING_PROMOTION[target]
       game.cur_events_list.append(Single_Event(f"{c.name} leaves field duties because of paralysis and begins training as a {label}.",["health","misc"],[c.ID]))
     else:
@@ -6617,7 +6632,7 @@ def _begin_role_retraining(c,target):
   rec["career"]=None;rec["careerAchieved"]=False;rec["assessment"]=None
   _elite_state()["members"].pop(c.ID,None)
   c.status_change(target,resort=True)
-  c.update_mentor(max(mentors,key=lambda m:_justice_bond(c,m)).ID)
+  c.update_mentor()
   _dev_memory(c,f"Begins retraining as a {_TRAINING_PROMOTION[target]}.","neutral")
 def _retraining_tick():
   for c in Cat.all_cats.values():
