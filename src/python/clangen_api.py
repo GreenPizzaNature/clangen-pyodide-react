@@ -854,7 +854,10 @@ def _medical_midpregnancy(cat,clan):
       cat.birth_cooldown=game.config["pregnancy"]["birth_cooldown"]
       _medical_add(cat,"miscarriage","loses the expected litter and needs time to recover")
       return
-  return _original_medical_midpregnancy(cat,clan)
+  result=_original_medical_midpregnancy(cat,clan)
+  if cat.status=="medicine cat" and cat.ID in clan.pregnancy_data and not cat.dead and not cat.outside:
+    _medicine_pregnancy_case(cat)
+  return result
 def _medical_birth(cat,clan):
   pregnant=cat.ID in clan.pregnancy_data
   amount=clan.pregnancy_data.get(cat.ID,{}).get("amount",0)
@@ -6641,7 +6644,19 @@ def _retraining_tick():
     if not r or _recovery_blocks_learning(c):continue
     mentor=_training_mentor(c)
     if mentor and not _recovery_blocks_learning(mentor):r["healthyMoons"]+=1
+def _medicine_pregnancy_case(parent):
+  marker=clangensim_data.setdefault("parenthood_pregnancies_v1",{}).setdefault(parent.ID,{})
+  key=marker.setdefault("justiceCase","medpreg:"+parent.ID+":"+str(game.clan.age))
+  case=_justice_create(parent,None,"medicine cat parenthood",key)
+  case["evidence"]=100
+  marker["secret"]=False
+  if not case["publicApplied"]:
+    _justice_public(case)
+    _justice_event(f"{parent.name}'s announced pregnancy breaks the medicine cat code. The Clan must decide how to respond.",[parent.ID],True)
+  return case
 def _forbidden_birth(parent,kits):
+  marker=clangensim_data.get("parenthood_pregnancies_v1",{}).get(parent.ID,{})
+  if marker.get("justiceCase") and any(c["id"]==marker["justiceCase"] for c in _justice_state()["cases"]):return
   key="medbirth:"+parent.ID+":"+str(game.clan.age)
   case=_justice_create(parent,None,"medicine cat parenthood",key)
   case["evidence"]=90
