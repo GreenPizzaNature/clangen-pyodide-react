@@ -545,6 +545,17 @@ _MEDICAL_CHRONIC = {
   "chronic fatigue": ("minor",0,[("sore",18)],["thyme","ragwort"]),
   "chronic digestive problems": ("minor",0,[("stomachache",15),("diarrhea",25)],["juniper"]),
   "chronic back pain": ("minor",0,[("joint pain",18),("sore",15)],["comfrey","poppy"]),
+  "partial hearing loss": ("minor",0,[],[]),
+  "low vision": ("minor",0,[],[]),
+  "limb difference": ("minor",0,[],[]),
+  "joint instability": ("minor",0,[],[]),
+  "persistent tremor": ("minor",0,[],[]),
+  "seizure disorder": ("minor",0,[],[]),
+  "chronic migraine": ("minor",0,[],[]),
+  "persistent depressive symptoms": ("minor",0,[],[]),
+  "panic disorder": ("minor",0,[],[]),
+  "post-traumatic stress": ("minor",0,[],[]),
+  "compulsive behaviors": ("minor",0,[],[]),
 }
 def _medical_mortality(n):
   return {age: (max(1,int(n*factor)) if n else 0) for age,factor in
@@ -618,6 +629,19 @@ _MEDICAL_DIAGNOSIS_STORIES={
   "kidney disease":("shows persistent changes in thirst and energy, prompting concern about a chronic kidney condition",),
   "infertility":("is found to be unable to have biological kits",)
 }
+_MEDICAL_DIAGNOSIS_STORIES.update({
+ "partial hearing loss":("has difficulty hearing calls from one side and is found to have reduced hearing",),
+ "low vision":("has persistent difficulty seeing clearly, even in familiar surroundings",),
+ "limb difference":("has a lasting difference in limb structure and learns to move in their own way",),
+ "joint instability":("experiences recurring joint instability during ordinary movement",),
+ "persistent tremor":("has recurring involuntary shaking that persists even at rest",),
+ "seizure disorder":("experiences recurrent seizures and is placed under observation",),
+ "chronic migraine":("has recurring episodes of head pain and sensitivity to light",),
+ "persistent depressive symptoms":("has experienced a prolonged loss of interest and low mood, and receives ongoing support",),
+ "panic disorder":("experiences repeated episodes of intense fear even in safe surroundings",),
+ "post-traumatic stress":("continues to experience distressing reminders of a frightening event",),
+ "compulsive behaviors":("struggles with repetitive behaviors that interfere with everyday routines",)
+})
 def _medical_reason(cat,name):
   # Known complications take precedence over a newly generated accident.
   if name=="concussion" and "head damage" in cat.injuries:
@@ -638,7 +662,7 @@ def _medical_reason(cat,name):
 # Persistent progression for acquired illnesses, separate from stable disabilities.
 # Values are fictional game balance, not real-world clinical probabilities.
 _PROGRESSIVE_DISEASES=("dental disease","heart disease","kidney disease")
-_FLARE_CONDITIONS=("asthma","arthritis","balance disorder","chronic anxiety","chronic nerve pain","chronic fatigue","chronic digestive problems","chronic back pain","trauma-related nightmares")
+_FLARE_CONDITIONS=("asthma","arthritis","balance disorder","chronic anxiety","chronic nerve pain","chronic fatigue","chronic digestive problems","chronic back pain","trauma-related nightmares","joint instability","persistent tremor","seizure disorder","chronic migraine","persistent depressive symptoms","panic disorder","post-traumatic stress","compulsive behaviors")
 _original_chronic_work=Cat.not_working
 def _chronic_not_working(cat):
   if _original_chronic_work(cat):return True
@@ -679,6 +703,8 @@ def _chronic_tick():
       herbs=_MEDICAL_CHRONIC[name][3]
       available=[h for h in herbs if game.clan.herbs.get(h,0)>0]
       cared=bool(available and any(h.ID!=cat.ID for h in healers))
+      if name in ("persistent depressive symptoms","panic disorder","post-traumatic stress","compulsive behaviors"):
+        cared=any(h.ID!=cat.ID for h in healers) or any(_survival_active(rel.cat_to) and rel.trust>=65 for rel in cat.relationships.values())
       if cat.ID in (h.ID for h in healers) and available:cared=True
       rec=records.get(name)
       if rec is None:
@@ -742,7 +768,7 @@ def _medical_tick():
   count=0
   congenital=clangensim_data.setdefault("medical_birth_checks",[])
   checked=set(congenital)
-  congenital_options=[("asthma",.003),("weakened immune system",.003),("balance disorder",.002),("heart disease",.001),("chronic digestive problems",.002)]
+  congenital_options=[("asthma",.003),("weakened immune system",.003),("balance disorder",.002),("heart disease",.001),("chronic digestive problems",.002),("partial hearing loss",.002),("low vision",.002),("limb difference",.001),("joint instability",.001),("seizure disorder",.001),("persistent tremor",.001)]
   for cat in cats:
     if cat.moons<=1 and cat.ID not in checked and game.clan.game_mode!="classic":
       checked.add(cat.ID)
@@ -763,22 +789,28 @@ def _medical_tick():
       options.extend([("torn claw",.0025),("muscle tear",.0018),("concussion",.0008),("broken ribs",.0005),("broken pelvis",.0002)])
     if cat.moons>=14:
       options.extend([("chronic anxiety",.0007),("chronic fatigue",.0005),("chronic digestive problems",.0005),("asthma",.0003),("weakened immune system",.0003)])
+    if cat.moons>=6:
+      options.extend([("chronic migraine",.0004),("seizure disorder",.0002),("joint instability",.0003),("persistent tremor",.0002),("compulsive behaviors",.0003)])
+    if cat.moons>=14:
+      options.extend([("persistent depressive symptoms",.0006),("panic disorder",.0004)])
     if cat.moons>=60:
+      options.extend([("partial hearing loss",.001),("low vision",.001)])
       options.extend([("arthritis",.0015),("dental disease",.0014),("chronic back pain",.0010),("heart disease",.0005),("kidney disease",.0005)])
     if cat.moons>=100:
       options.extend([("arthritis",.002),("dental disease",.001),("heart disease",.001),("kidney disease",.001)])
     if "head damage" in cat.injuries:
-      options.extend([("concussion",.06),("balance disorder",.015)])
+      options.extend([("concussion",.06),("balance disorder",.015),("persistent tremor",.003),("seizure disorder",.002)])
     if "damaged eyes" in cat.injuries:
       options.append(("missing eye",.008))
     if "broken back" in cat.injuries:
       options.extend([("chronic back pain",.025),("chronic nerve pain",.015)])
     if "lingering shock" in cat.injuries or "lasting grief" in cat.permanent_condition:
-      options.extend([("trauma-related nightmares",.025),("chronic anxiety",.015)])
+      options.extend([("trauma-related nightmares",.025),("chronic anxiety",.015),("post-traumatic stress",.008)])
     if "recovering from birth" in cat.injuries and "blood loss" in cat.injuries:
       options.append(("infertility",.003))
     roll=random.random()
     for name,chance in options:
+      if name in cat.permanent_condition or name in cat.injuries:continue
       if roll<chance:
         if _medical_add(cat,name,_medical_reason(cat,name)):
           count+=1
