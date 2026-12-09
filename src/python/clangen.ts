@@ -26,6 +26,16 @@ class Clangen {
   private _pyodide?: PyodideInterface;
   private _clangenApi: any;
   private _loaded;
+  private _saveQueue: Promise<void> = Promise.resolve();
+
+  private async _backupDiskSave() {
+    if (!this._pyodide!.FS.analyzePath("/mnt/saves").exists) return;
+    this._pyodide!.runPython(`import shutil\nshutil.make_archive("/autosave_snapshot", "zip", "/mnt/saves")`);
+    const bytes = this._pyodide!.FS.readFile("/autosave_snapshot.zip");
+    const previous = await localforage.getItem("clanAutosaveLatest");
+    if (previous) await localforage.setItem("clanAutosavePrevious", previous);
+    await localforage.setItem("clanAutosaveLatest", { timestamp: Date.now(), bytes });
+  }
 
   constructor() {
     this._loaded = false;
@@ -79,6 +89,9 @@ class Clangen {
       await this._syncFS(true);
     }
 
+    // Preserve the on-disk save before running any updated game code.
+    await this._backupDiskSave();
+
     // install "clangen-lite"
     await this._pyodide.loadPackage("/clangen_lite-0.0.1-py2.py3-none-any.whl");
     await this._pyodide.runPythonAsync(`
@@ -107,8 +120,13 @@ class Clangen {
    * Saves the game.
    */
   public async saveGame(): Promise<void> {
-    this._clangenApi.save_game();
-    await this._syncFS(false);
+    const job = this._saveQueue.catch(() => {}).then(async () => {
+      this._clangenApi.save_game();
+      await this._syncFS(false);
+      await this._backupDiskSave();
+    });
+    this._saveQueue = job;
+    await job;
   }
 
   /**
@@ -533,6 +551,7 @@ class Clangen {
     interaction_type: "search" | "invite" | "drive" | "hunt",
   ) {
     this._clangenApi.schedule_outsider_interaction(cat_id, interaction_type);
+    await this.saveGame();
   }
 
   /**
@@ -546,6 +565,7 @@ class Clangen {
       other_clan_name,
       interaction_type,
     );
+    await this.saveGame();
   }
 
   /**

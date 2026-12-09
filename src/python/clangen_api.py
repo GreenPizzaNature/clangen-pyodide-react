@@ -1893,6 +1893,10 @@ def get_favorites():
   return to_js(list(_org_state()["favorites"]))
 
 def save_game():
+  _repair_admitted_members()
+  for cid in clangensim_data.get("pending_recruits",{}):
+    c=Cat.all_cats.get(cid)
+    if c and not c.dead:game.clan.add_cat(c)
   _story_archive()
   _org_snapshot()
   game.save_cats()
@@ -5941,6 +5945,10 @@ def schedule_other_clan_interaction(other_clan_name, interaction_type):
 
 def refresh_cats():
   if game.clan is not None:
+    _repair_admitted_members()
+    for cid in clangensim_data.get("pending_recruits",{}):
+      c=Cat.all_cats.get(cid)
+      if c and not c.dead:game.clan.add_cat(c)
     key_copy = tuple(Cat.all_cats.keys())
     for x in key_copy:
       if x not in game.clan.clan_cats:
@@ -6337,6 +6345,7 @@ def _dawn_resolve_encounter(patrol):
     _initialize_closed_clan()
     clangensim_data["pending_recruits"][guest.ID]={"moon":game.clan.age,"rank":_recruitment_rank(guest)}
     guest.outside=True
+    game.clan.add_cat(guest)
     Cat.outside_cats[guest.ID]=guest
     clangensim_data["recruitment_members"]=[cid for cid in clangensim_data["recruitment_members"] if cid!=guest.ID]
     ids.append(guest.ID)
