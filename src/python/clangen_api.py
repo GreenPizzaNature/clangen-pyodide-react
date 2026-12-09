@@ -4122,7 +4122,7 @@ def _justice_verdict_reactions(c,emit=False):
   a=Cat.all_cats.get(c["actor"]);weight=_JUSTICE_WEIGHT.get(c["punishment"],0)
   rows=[]
   for peer in _justice_adults():
-    if peer.ID==c["actor"]:continue
+    if peer.ID in (c["actor"],c.get("judgeID")):continue
     expected=_justice_preference(peer,c);gap=expected-weight
     b=_justice_beliefs(peer)
     stance="too lenient" if gap>=1.15 else "too harsh" if gap<=-1.5 else "accepts verdict"
