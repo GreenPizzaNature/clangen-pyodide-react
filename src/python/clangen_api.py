@@ -158,6 +158,9 @@ def _recruitment_rank(cat):
   return "warrior"
 
 def _hold_recruit(cat):
+  if "dawn" in clangensim_data:
+    cat.name.suffix=""
+    cat.name.specsuffix_hidden=True
   # The underlying engine treats guests as outside cats until approval.
   # This avoids assigning them duties, food shares or normal Clan breeding.
   cat.gone()
@@ -213,6 +216,9 @@ def decide_recruitment(cat_id, accept):
     if rank not in ("warrior", "elder", "medicine cat", "mediator", "medicine cat apprentice", "mediator apprentice", "apprentice") or cat.moons < 6 or (rank.endswith("apprentice") and cat.moons >= 25):
       rank = _recruitment_rank(cat)
     cat.status_change(rank, resort=True)
+    if "dawn" in clangensim_data:
+      cat.name.suffix=""
+      cat.name.specsuffix_hidden=True
     if "originalToggles" in pending[cat_id]:
       cat.no_kits, cat.no_mates = pending[cat_id]["originalToggles"]
     cat.create_relationships_new_cat()
@@ -995,7 +1001,8 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
       description=f"{parent.name} chose the name {prefix}, hoping their kit would {hope}."
       source=None
     kit.name.prefix=prefix
-    kit.name.suffix=_natural_suffix(prefix,kit.name.suffix)
+    kit.name.suffix="" if "dawn" in clangensim_data else _natural_suffix(prefix,kit.name.suffix)
+    if "dawn" in clangensim_data:kit.name.specsuffix_hidden=True
     records[kit.ID]={"kind":kind,"prefix":prefix,"text":description,"parentID":parent.ID,"sourceID":source,"moon":clan.age}
     game.cur_events_list.append(Single_Event(f"{kit.name}: {description}","misc",[kit.ID,parent.ID]))
   return kits
@@ -6313,6 +6320,8 @@ def _dawn_resolve_encounter(patrol):
   if success and category=="recruit":
     age=random.randint(12,70) if random.random()<.85 else random.randint(6,11)
     guest=Cat(status="warrior" if age>=12 else "apprentice",moons=age,backstory="clanborn")
+    guest.name.suffix=""
+    guest.name.specsuffix_hidden=True
     _initialize_closed_clan()
     clangensim_data["pending_recruits"][guest.ID]={"moon":game.clan.age,"rank":_recruitment_rank(guest)}
     guest.outside=True
@@ -6478,6 +6487,10 @@ _original_natural_name_init=Name.__init__
 def _natural_name_init(self,prefix=None,suffix=None,biome=None,specsuffix_hidden=False,load_existing_name=False,cat=None):
   _original_natural_name_init(self,prefix,suffix,biome,specsuffix_hidden,load_existing_name,cat)
   if load_existing_name or suffix is not None or not self.prefix:return
+  if "dawn" in clangensim_data:
+    self.suffix=""
+    self.specsuffix_hidden=True
+    return
   if cat is not None and getattr(cat,"status",None) in ("loner","rogue","kittypet"):return
   used={(str(c.name.prefix)+str(c.name.suffix)).lower() for c in Cat.all_cats.values() if c is not cat and not c.dead and not c.outside and getattr(c,"name",None)}
   self.suffix=_natural_suffix(self.prefix,self.suffix,used)
