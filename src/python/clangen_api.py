@@ -1025,6 +1025,7 @@ def _special_skill_tick():
       _kit_play_skill(cat,rec)
       continue
     if cat.not_working(): continue
+    if _warrior_disqualified(cat) and cat.status=="warrior" and not _queen_duty(cat):continue
     focus=_special_skill_focus(cat,rec)
     roles=("kit care",) if _queen_duty(cat) else _SKILL_ROLE.get(cat.status,())
     mentor=Cat.fetch_cat(cat.mentor) if cat.mentor else None
@@ -3247,6 +3248,7 @@ def _survival_role_event(a, b, message, changes):
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   assessment_result=None
+  if promoted_to=="warrior" and _warrior_disqualified(cat):return
   if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<10 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
   if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
     if cat.moons<10 or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
@@ -3311,7 +3313,7 @@ def _survival_choose_deputy(self):
   leader, deputy = game.clan.leader, game.clan.deputy
   if not _survival_active(leader) or (_survival_active(deputy) and deputy.status != "elder") or not game.clan.clan_settings.get("deputy"):
     return _original_survival_deputy(self)
-  eligible = [c for c in Cat.all_cats_list if _survival_active(c) and c.status == "warrior" and (c.apprentice or c.former_apprentices)]
+  eligible = [c for c in Cat.all_cats_list if _survival_active(c) and c.status == "warrior" and not _warrior_disqualified(c) and not _queen_duty(c) and (c.apprentice or c.former_apprentices)]
   if not eligible:
     return _original_survival_deputy(self)
   weights = []
@@ -4973,17 +4975,54 @@ _STORY_TEMPLATES={
  "ambition":("A personal ambition","{a} wonders what they want to achieve in their lifetime.","{a} feels encouraged to pursue their goals.","{a} doubts whether their goals are within reach.")
 }
 _STORY_TEMPLATES.update({"gifted":["The gifted apprentice","{a} begins to attract attention for their unusual aptitude.","{a} learns to take pride in their progress without comparing themself to others.","{a} feels burdened by everyone's expectations."],"elder_legacy":["The elder's legacy","{a} begins reflecting on the knowledge they could pass on.","{a} finds renewed purpose in sharing their experience.","{a} worries their experience will be forgotten."],"leadership_burden":["The burden of leadership","{a} finds the responsibilities of leadership weighing heavily on them.","{a} finds a better balance between duty and rest.","{a} struggles to find time for themself."],"specialist":["An unexpected talent","{a} begins to recognize a particular strength in their work.","{a} feels encouraged to develop their talent further.","{a} worries they are not using their abilities well."],"healer":["The healer's burden","{a} reflects on the responsibility of caring for sick Clanmates.","{a} accepts that even skilled healers cannot control every outcome.","{a} continues to worry about their patients."],"parent":["The protective parent","{a} finds it difficult to watch their kits grow more independent.","{a} learns to trust their kits to make their own choices.","{a} still worries about their kits facing danger."],"elite":["The reluctant Elite","{a} begins questioning the demands of Elite service.","{a} feels more confident about their place on the team.","{a} remains uncertain about accepting dangerous duties."],"overlooked":["The overlooked warrior","{a} wonders whether their efforts are noticed by the Clan.","{a} finds satisfaction in their contributions.","{a} feels increasingly discouraged."]})
+def _accessible_role(cat):
+  rec=_development_record(cat)
+  points=_special_skill_record(cat)["points"]
+  choices=[]
+  for target in ("medicine cat apprentice","mediator apprentice"):
+    mentors=_career_mentors(cat,target)
+    if mentors:
+      skills=_DEV_ASSESSMENTS[target]
+      score=sum(points[k] for k in skills)/len(skills)+(30 if rec["enjoys"] in skills else 0)
+      choices.append((score,target,mentors))
+  if cat.moons>=15 and any(c.moons<6 and _training_member(c) for c in Cat.all_cats.values()):
+    choices.append((points["kit care"]+(30 if rec["enjoys"]=="kit care" else 0),"nursery",[]))
+  return max(choices,key=lambda x:x[0],default=None)
+
 def _disability_role_tick():
   for c in list(Cat.all_cats.values()):
     if not _training_member(c) or not _warrior_disqualified(c):continue
-    if c.status not in ("apprentice","warrior","deputy","leader"):continue
+    if c.status not in ("apprentice","warrior","deputy","leader") and not (c.status=="elder" and _development_record(c).get("accessiblePending") and _accessible_role(c)):continue
+    if c.status=="warrior" and _parenthood_record(c)["career"] in ("training","permanent queen","nursery caretaker"):continue
     old=c.status
+    choice=_accessible_role(c)
     if old=="leader":
       game.clan.leader=None
       game.clan.leader_lives=0
-    elif old=="deputy":game.clan.deputy=None
-    c.status_change("elder",resort=True)
-    game.cur_events_list.append(Single_Event(f"{c.name} retires from warrior duties because paralysis prevents safe field work. They remain a valued Clan member.",["health","misc"],[c.ID]))
+      game.clan.leader_predecessors+=1
+    elif old=="deputy":
+      game.clan.deputy=None
+      game.clan.deputy_predecessors+=1
+    rec=_development_record(c)
+    if choice:
+      rec.pop("accessiblePending",None)
+      _,target,mentors=choice
+      if target=="nursery":
+        c.status_change("warrior",resort=True)
+        parent=_parenthood_record(c)
+        parent["career"]="training";parent["training"]=0
+        label="nursery caretaker"
+      else:
+        rec["retraining"]={"started":game.clan.age,"healthyMoons":0,"suffix":c.name.suffix,"oldRole":old}
+        rec["career"]=None;rec["careerAchieved"]=False;rec["assessment"]=None
+        c.status_change(target,resort=True)
+        c.update_mentor(max(mentors,key=lambda m:_justice_bond(c,m)).ID)
+        label=_TRAINING_PROMOTION[target]
+      game.cur_events_list.append(Single_Event(f"{c.name} leaves field duties because of paralysis and begins training as a {label}.",["health","misc"],[c.ID]))
+    else:
+      c.status_change("elder",resort=True)
+      rec["accessiblePending"]=True
+      game.cur_events_list.append(Single_Event(f"{c.name} rests in camp until a suitable accessible role becomes available.",["health","misc"],[c.ID]))
 
 def _kit_disability_notices():
   # Persist per-cat diagnoses; do not repeat announcements after reload.
@@ -4993,7 +5032,7 @@ def _kit_disability_notices():
     known=records.setdefault(c.ID,[])
     for name,condition in c.permanent_condition.items():
       if name in known:continue
-      if condition.get("moons_until",0)>0:continue
+      if (condition.get("moons_until") or 0)>0:continue
       known.append(name)
       game.cur_events_list.append(Single_Event(f"The medicine cats discover that {c.name} has a permanent condition: {name}. The nursery will help them adapt.",["health","misc"],[c.ID]))
 
@@ -5095,6 +5134,7 @@ def _native_moonskip():
   game.clan.clan_settings['12_moon_graduation'] = False
   game.config['graduation']['min_graduating_age']=10
   before_mates = _survival_mate_pairs()
+  _disability_role_tick()
   _chronic_prepare()
   cough_before=_cough_prepare()
   _learning_recovery_snapshot.clear()
