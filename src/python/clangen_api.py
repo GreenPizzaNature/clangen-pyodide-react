@@ -836,6 +836,7 @@ def _medical_tick():
     roll=random.random()
     for name,chance in options:
       if _MEDICAL_ALIASES.get(name,name) in cat.permanent_condition or name in cat.injuries:continue
+      chance*=_difficulty_factor()
       if roll<chance:
         if _medical_add(cat,name,_medical_reason(cat,name)):
           count+=1
@@ -4255,7 +4256,7 @@ def _justice_review_legacy_duties():
     _justice_event(f"The Clan withdraws the unsupported {c['offense']} allegation against {c['actorName']}; elders are exempt from regular duties.",[a.ID],False)
 
 def _justice_generate():
-  if random.random()>=.12:return
+  if random.random()>=.12*_difficulty_factor():return
   adults=_justice_adults()
   if len(adults)<2:return
   a=random.choices(adults,weights=[max(.1,(110-_justice_beliefs(c)["justice"])*_survival_trait_factor(c,"conflict")) for c in adults])[0]
@@ -5988,7 +5989,13 @@ def refresh_cats():
       if x not in game.clan.clan_cats:
         game.clan.remove_cat(x)
 
+def _difficulty_factor():
+  settings=game.clan.clan_settings
+  return 1.5 if settings.get("difficulty hard") else .5 if settings.get("difficulty easy") else 1.0
+
 def get_settings():
+  game.clan.clan_settings.setdefault("difficulty easy",False)
+  game.clan.clan_settings.setdefault("difficulty hard",False)
   game.clan.clan_settings.setdefault('elite teams', True)
   game.clan.clan_settings.setdefault('cat autonomy', True)
   game.clan.clan_settings.setdefault('dawn prey spoilage', False)
@@ -6068,13 +6075,13 @@ def elite_mission(kind,idsObj):
   if s["lastMission"]==_elite_turn():raise ValueError("Mission already completed this turn")
   name,risk=_ELITE_MISSIONS[kind]
   strength=sum(max(_elite_points(c).get("combat",0),_elite_points(c).get("agility",0),_elite_points(c).get("tracking",0)) for c in cats)/len(cats)
-  success=random.random()<max(.15,min(.95,.55+strength/200+len(cats)*.045-risk*.6))
+  success=random.random()<max(.15,min(.95,.55+strength/200+len(cats)*.045-risk*.6*_difficulty_factor()))
   _training_spend(cats);s["lastMission"]=_elite_turn()
   lines=[name+": "+("successful" if success else "the team retreats")]
   for c in cats:
     skill=s["members"][c.ID]
     _special_skill_gain(c,skill,2*_dawn_action_scale())
-    if random.random()<risk*(.12 if success else .35):
+    if random.random()<min(1,risk*(.12 if success else .35)*_difficulty_factor()):
       c.get_injured("claw-wound")
       lines.append(str(c.name)+" was injured.")
   line=" ".join(lines)
