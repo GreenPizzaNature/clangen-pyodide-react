@@ -1657,7 +1657,7 @@ def cat_to_dict(cat, depth=1, preview=False):
   preview = preview or game.clan is None
   if not cat.inheritance:
     cat.create_inheritance_new_cat()
-  if "leader" in cat.status and not cat.dead and not preview:
+  if "leader" in cat.status and not cat.dead and not preview and "dawn" not in clangensim_data:
     leader_lives = game.clan.leader_lives
   else:
     leader_lives = None
