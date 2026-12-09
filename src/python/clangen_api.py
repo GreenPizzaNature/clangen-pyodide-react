@@ -1657,7 +1657,7 @@ def cat_to_dict(cat, depth=1, preview=False):
   preview = preview or game.clan is None
   if not cat.inheritance:
     cat.create_inheritance_new_cat()
-  if "leader" in cat.status and not cat.dead and not preview and "dawn" not in clangensim_data:
+  if "leader" in cat.status and not cat.dead and not preview:
     leader_lives = game.clan.leader_lives
   else:
     leader_lives = None
@@ -1952,12 +1952,39 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
   current_patrols.clear()
   if dawn:
     game.cur_events_list.append(Single_Event(f"{founder.name}, a {background}, dreams of StarClan asking them to found a new Clan.", "misc", [leader]))
+    _dawn_life_ceremony(game.clan,founder)
+    game.clan.leader_lives=1
+    clangensim_data["dawn"]["lifeCeremony"]["lives"]=1
 
 def get_cat(cat_id):
   cat = Cat.all_cats[cat_id]
   return to_js(cat_to_dict(cat), dict_converter=js.Object.fromEntries)
 
+def _dawn_life_ceremony(clan,leader):
+  state=clangensim_data["dawn"]
+  ids=list(dict.fromkeys(cid for cid in clan.starclan_cats if cid in Cat.all_cats and Cat.all_cats[cid].dead and not Cat.all_cats[cid].df))
+  count=9 if state.get("nineLivesEstablished") else min(9,max(1,len(ids)))
+  if count==9:state["nineLivesEstablished"]=True
+  clan.leader_lives=count
+  names=[str(Cat.all_cats[cid].name) for cid in ids[:count]]
+  line=f"{leader.name} visits StarClan in a dream and receives {count} "+("life" if count==1 else "lives")+"."
+  if names:line+=" Life givers: "+", ".join(names)+"."
+  if count==9:line+=" The nine-lives tradition is now established."
+  state["lifeCeremony"]={"leader":leader.ID,"text":line,"lives":count}
+  game.cur_events_list.append(Single_Event(line,["ceremony"],[leader.ID]+ids[:count]))
+
+_dawn_original_new_leader=Clan.new_leader
+def _dawn_new_leader(self,leader):
+  result=_dawn_original_new_leader(self,leader)
+  if leader and "dawn" in clangensim_data:_dawn_life_ceremony(self,leader)
+  return result
+Clan.new_leader=_dawn_new_leader
+
 def get_leader_ceremony():
+  if "dawn" in clangensim_data:
+    rec=clangensim_data["dawn"].get("lifeCeremony")
+    if rec and game.clan.leader and rec["leader"]==game.clan.leader.ID:return rec["text"]
+    return None
   if game.clan.leader:
     return History.get_lead_ceremony(game.clan.leader)
   return None
@@ -5096,6 +5123,7 @@ def dawn_skip(days):
       _dawn_recovery_tick()
     if missing_h or missing_b:
       game.cur_events_list.append(Single_Event(f"Daily patrol duties incomplete: {missing_h} hunting and {missing_b} border patrols missed.",["misc"],[]))
+    if len(set(game.clan.starclan_cats))>=9:state["nineLivesEstablished"]=True
     _dawn_daily_events()
     if state['day']%7==0 and state['day']%30!=0:_autonomy_tick()
     if state["day"]%30!=0 and random.random()<.35:_extra_everyday_events()
