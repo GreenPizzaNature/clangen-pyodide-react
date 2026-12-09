@@ -2410,10 +2410,10 @@ def _patrol_mentor_score(cat, apprentice):
 def _patrol_substitute(apprentice,excluded=()):
   if apprentice.status not in ("apprentice","medicine cat apprentice"):return None
   mentor=_training_mentor(apprentice)
-  if mentor is None or (_is_patrollable(mentor) and "mentor restriction" not in _justice_restrictions(mentor)):return None
+  if mentor is not None and _is_patrollable(mentor) and "mentor restriction" not in _justice_restrictions(mentor):return None
   candidates=[c for c in Cat.all_cats.values()
     if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
-    and c.ID!=apprentice.ID and c.ID!=mentor.ID and _mentor_allowed(c) and _is_patrollable(c) and "mentor restriction" not in _justice_restrictions(c)]
+    and c.ID!=apprentice.ID and (mentor is None or c.ID!=mentor.ID) and _mentor_allowed(c) and _is_patrollable(c) and "mentor restriction" not in _justice_restrictions(c)]
   return max(candidates,key=lambda c:(not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values()),_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
 
 def get_patrollable_cats():
@@ -2423,7 +2423,7 @@ def get_patrollable_cats():
     if _is_patrollable(the_cat):
       data=cat_to_dict(the_cat)
       mentor=_training_mentor(the_cat)
-      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
+      if the_cat.status in ("apprentice","medicine cat apprentice") and (mentor is None or not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
         data["mentorUnwell"]=True
         candidates=[]
         excluded=set()
@@ -5051,10 +5051,10 @@ def _story_archive():
   journal=_story_journal()
   moon=game.clan.age
   day=clangensim_data.get("dawn",{}).get("day")
-  seen={(e["moon"],e["text"],tuple(e["cats_involved"])) for e in journal["events"] if e["moon"]==moon}
+  seen={(e["moon"],e.get("day"),e["text"],tuple(e["cats_involved"])) for e in journal["events"] if e["moon"]==moon}
   for event in game.cur_events_list:
     ids=list(event.cats_involved or [])
-    key=(moon,event.text,tuple(ids))
+    key=(moon,day,event.text,tuple(ids))
     if key in seen:continue
     seen.add(key)
     journal["events"].append({"moon":moon,"day":day,"text":event.text,"types":list(event.types),"cats_involved":ids})
@@ -5376,7 +5376,7 @@ def start_patrol(patrol_members, patrol_type):
   for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
     if cat.status not in ("apprentice","medicine cat apprentice"):continue
     mentor=_training_mentor(cat)
-    if mentor and (not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
+    if mentor is None or not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor):
       outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
       substitute=_patrol_substitute(cat,outside_selection|reserved)
       if substitute:
@@ -5388,7 +5388,7 @@ def start_patrol(patrol_members, patrol_type):
   if "dawn" in clangensim_data and not game.clan.all_clans and patrol_type in ("hunting","border","training","med"):
     from types import SimpleNamespace
     encounter=_dawn_choose_encounter(patrol_type)
-    current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type,encounter=encounter)
+    current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type,encounter=encounter,survival_temporary_mentors=temporary)
     return to_js({"text":f"{patrol_members_obj[0].name}: "+encounter[0],"canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
   patrol = Patrol()
   patrol.survival_skill_type = patrol_type
@@ -5441,7 +5441,7 @@ def finish_patrol(id, action):
     for cat in patrol.patrol_cats:
       temporary_id=getattr(patrol,"survival_temporary_mentors",{}).get(cat.ID)
       mentor=Cat.all_cats.get(temporary_id) if temporary_id else Cat.fetch_cat(cat.mentor) if cat.mentor else None
-      if mentor and (mentor not in patrol.patrol_cats or "mentor restriction" in _justice_restrictions(mentor)):mentor=None
+      if mentor and (mentor not in patrol.patrol_cats or not _mentor_allowed(mentor)):mentor=None
       for i,skill in enumerate(skills):
         _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5)*_dawn_action_scale(),mentor)
       if temporary_id and _survival_active(cat) and _survival_active(mentor) and not mentor.not_working():
@@ -5996,7 +5996,7 @@ def _dawn_food_day(day):
       pile.remove_freshkill(1);consumed+=1
       clangensim_data["dawn"]["fedToday"].append(c.ID)
     n=pile.nutrition_info.get(c.ID)
-    if n:n.current_score+=n.max_score*(.07 if fed else -.10)
+    if n:n.current_score=max(0,min(n.max_score,n.current_score+n.max_score*(.07 if fed else -.10)))
   pile.needed_prey=len(living)
   line=f"Day {day}: {caught} prey caught, {consumed} consumed, {spoiled} spoiled."
   game.freshkill_event_list.append(line)
@@ -6207,7 +6207,12 @@ def _dawn_resolve_encounter(patrol):
   if not success and risk and random.random()<risk:
     injured=random.choice(cats);injured.get_injured("claw-wound")
     details.append(f"{injured.name} suffers a claw-wound.")
-  for c in cats:_special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale())
+  for c in cats:
+    mid=getattr(patrol,"survival_temporary_mentors",{}).get(c.ID,c.mentor)
+    mentor=Cat.all_cats.get(mid)
+    if mentor not in cats or not _mentor_allowed(mentor):mentor=None
+    _special_skill_gain(c,skill,(2.4 if success else 1.2)*_dawn_action_scale(),mentor)
+    if mentor:_special_skill_gain(mentor,"teaching",.15)
   game.cur_events_list.append(Single_Event(result+" "+" ".join(details),["misc"],ids))
   return to_js([result," ".join(details),None])
 
@@ -6292,7 +6297,7 @@ def _personal_change_request(c,rec):
   em=rec["emotions"]
   mentor=_training_mentor(c)
   if mentor and (_justice_bond(c,mentor)<0 or em["stress"]>=65):
-    candidates=[x for x in Cat.all_cats.values() if x.ID!=mentor.ID and _training_member(x) and c.is_valid_mentor(x) and not x.not_working() and not _queen_duty(x)]
+    candidates=[x for x in Cat.all_cats.values() if x.ID!=mentor.ID and _mentor_allowed(x) and c.is_valid_mentor(x) and not x.not_working() and not _queen_duty(x)]
     best=max(candidates,key=lambda x:_justice_bond(c,x),default=None)
     if best and _justice_bond(c,best)>_justice_bond(c,mentor)+10:return "mentor change",f"They would prefer to train with {best.name}.",best.ID
   if c.status in ("warrior","mediator") and c.moons>=90 and not c.apprentice and (em["stress"]>=55 or c.moons>=120):
