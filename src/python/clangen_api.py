@@ -216,6 +216,8 @@ def decide_recruitment(cat_id, accept):
     if "originalToggles" in pending[cat_id]:
       cat.no_kits, cat.no_mates = pending[cat_id]["originalToggles"]
     cat.create_relationships_new_cat()
+    Cat.outside_cats.pop(cat.ID,None)
+    if not any(c.ID==cat.ID for c in Cat.all_cats_list):Cat.all_cats_list.append(cat)
     members.add(cat.ID)
     clangensim_data["recruitment_members"] = sorted(members)
     message = f"{cat.name} has been accepted as a permanent Clan member."
@@ -2195,6 +2197,8 @@ def kill_cat(cat_id, history, take_nine_lives):
   _end_patrol_containing(cat_id)
 
 def get_cats():
+  _repair_admitted_members()
+  Cat.sort_cats()
   cats = []
   for cat in Cat.all_cats_list:
     cats.append(cat_to_dict(cat))
@@ -6396,6 +6400,7 @@ def _repair_admitted_members():
     c=Cat.all_cats.get(cid)
     if not c or c.dead or c.exiled or c.outside or cid in pending or cid in excluded:continue
     if cid not in game.clan.clan_cats:game.clan.add_cat(c)
+    if not any(x.ID==cid for x in Cat.all_cats_list):Cat.all_cats_list.append(c)
     Cat.outside_cats.pop(cid,None)
 
 def _autonomy_enabled():
