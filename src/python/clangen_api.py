@@ -4257,7 +4257,7 @@ def _justice_review_legacy_duties():
     _justice_event(f"The Clan withdraws the unsupported {c['offense']} allegation against {c['actorName']}; elders are exempt from regular duties.",[a.ID],False)
 
 def _justice_generate():
-  if random.random()>=.12*_difficulty_factor():return
+  if random.random()>=.03*_difficulty_factor():return
   adults=_justice_adults()
   if len(adults)<2:return
   a=random.choices(adults,weights=[max(.1,(110-_justice_beliefs(c)["justice"])*_survival_trait_factor(c,"conflict")) for c in adults])[0]
@@ -6708,7 +6708,7 @@ def _forbidden_relationship_tick():
         case["partnerName"]=name;case["partnerClan"]=rec["clan"]
       continue
     if not game.clan.clan_settings.get("medicine cat relationships",True) and c.status=="medicine cat":continue
-    if not rivals or random.random()>.008*(1+(100-_justice_beliefs(c)["tradition"])/100):continue
+    if not rivals or random.random()>.002*(1+(100-_justice_beliefs(c)["tradition"])/100):continue
     candidates=[(cl,x) for cl,s in rivals.items() for x in s["cats"] if x["state"]=="living" and x["moons"]>=15 and x["rank"] in ("warrior","mediator","medicine cat","deputy","leader") and not x.get("mate")]
     if not game.clan.clan_settings.get("medicine cat relationships",True):candidates=[(cl,x) for cl,x in candidates if x["rank"]!="medicine cat"]
     if not candidates:continue
