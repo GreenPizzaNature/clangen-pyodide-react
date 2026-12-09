@@ -1083,6 +1083,7 @@ def _special_skill_gain(cat,skill,base,mentor=None):
     if _survival_active(mentor) and not mentor.not_working():
       mr=_special_skill_record(mentor)
       gain*=1+min(.30,mr["points"][skill]/250)
+      gain*=.85+mr["points"]["teaching"]/200
       gain*=_survival_trait_factor(mentor,"teaching")
   rec["points"][skill]=round(min(100,before+gain),2)
   return round(rec["points"][skill]-before,2)
@@ -2204,9 +2205,34 @@ def _training_member(c):
   return _survival_active(c) and c.ID in game.clan.clan_cats
 def _training_busy(c):
   return c.ID in game.patrolled or _training_used(c.ID) or any(c.ID==p.ID for patrol in current_patrols.values() for p in patrol.patrol_cats)
+def _mentor_record(c):
+  return clangensim_data.setdefault("mentorship_v1",{}).setdefault(c.ID,{"blocked":False,"sessions":0,"successful":0,"reassigned":0,"history":[]})
+def _mentor_allowed(c):
+  return c is not None and _training_member(c) and not _mentor_record(c)["blocked"] and "mentor restriction" not in _justice_restrictions(c)
+def get_mentorship():
+  mentors=[]
+  for c in Cat.all_cats.values():
+    if not _training_member(c) or not any(c.status in roles for roles in _TRAINING_MENTORS.values()):continue
+    r=_mentor_record(c)
+    mentors.append(dict(r,id=c.ID,name=str(c.name),role=c.status,skill=_special_skill_record(c)["points"]["teaching"],eligible=_mentor_allowed(c),graduates=sum(a.status not in _TRAINING_MENTORS for a in Cat.all_cats.values() if a.ID in c.former_apprentices)))
+  return to_js(mentors,dict_converter=js.Object.fromEntries)
+def set_mentor_blacklist(cid,blocked):
+  c=Cat.all_cats[cid]
+  if not _training_member(c):raise ValueError("Not a Clan member")
+  r=_mentor_record(c);r["blocked"]=bool(blocked)
+  r["history"].append({"moon":game.clan.age,"text":"Mentorship blacklisted" if blocked else "Mentorship reinstated"})
+  return str(c.name)+" mentorship restriction updated."
+def assign_training_mentor(cid,mid):
+  c=Cat.all_cats[cid];m=Cat.all_cats[mid]
+  if not _training_member(c) or not _mentor_allowed(m) or m.status not in _TRAINING_MENTORS.get(c.status,()) or _queen_duty(m):raise ValueError("Ineligible mentor")
+  old=Cat.all_cats.get(c.mentor)
+  if old and old.ID!=mid:
+    r=_mentor_record(old);r["reassigned"]+=1;r["history"].append({"moon":game.clan.age,"text":str(c.name)+" reassigned by player"})
+  c.update_mentor(mid)
+  return str(c.name)+" assigned to "+str(m.name)
 def _training_mentor(cat):
   mentor=Cat.all_cats.get(cat.mentor)
-  return mentor if _training_member(mentor) and mentor.status in _TRAINING_MENTORS.get(cat.status,()) else None
+  return mentor if _mentor_allowed(mentor) and mentor.status in _TRAINING_MENTORS.get(cat.status,()) else None
 def _training_skills_met(cat):
   req=_DEV_ASSESSMENTS.get(cat.status)
   if not req:return False
@@ -2282,6 +2308,7 @@ def _training_run(cat,lesson):
   for i,skill in enumerate(_TRAINING_LESSONS[cat.status][lesson]):
     gain=_special_skill_gain(cat,skill,(5 if i==0 else 3)*factor*_dawn_action_scale(),mentor)
     if gain:gains.append(f"+{gain:g} {skill}")
+  record=_mentor_record(mentor);record["sessions"]+=1;record["successful"]+=int(outcome!="difficult")
   teaching=_special_skill_gain(mentor,"teaching",2*factor*_dawn_action_scale())
   before=cat.experience
   cat.experience+=max(0 if "dawn" in clangensim_data else 1,round(4*factor*_survival_learning(cat)[1]*_dawn_action_scale()))
@@ -2386,7 +2413,7 @@ def _patrol_substitute(apprentice,excluded=()):
   if mentor is None or (_is_patrollable(mentor) and "mentor restriction" not in _justice_restrictions(mentor)):return None
   candidates=[c for c in Cat.all_cats.values()
     if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
-    and c.ID!=apprentice.ID and c.ID!=mentor.ID and _is_patrollable(c) and "mentor restriction" not in _justice_restrictions(c)]
+    and c.ID!=apprentice.ID and c.ID!=mentor.ID and _mentor_allowed(c) and _is_patrollable(c) and "mentor restriction" not in _justice_restrictions(c)]
   return max(candidates,key=lambda c:(not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values()),_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
 
 def get_patrollable_cats():
@@ -2471,7 +2498,7 @@ def get_potential_mentors(apprentice_role):
   potential_mentors = []
 
   for cat in Cat.all_cats_list:
-    if not cat.dead and not cat.outside:
+    if _mentor_allowed(cat):
       if cat.status in ["warrior", "leader", "deputy"] and apprentice_role == "apprentice":
         potential_mentors.append(cat_to_dict(cat))
       elif cat.status == "medicine cat" and apprentice_role == "medicine cat apprentice":
@@ -6328,7 +6355,7 @@ Name.__init__=_natural_name_init
 _JUSTICE_CODE.update({"medicine cat parenthood":3,"forbidden cross-clan relationship":3})
 _CAREER_TRACKS={"apprentice":"apprentice","warrior":"apprentice","medicine cat":"medicine cat apprentice","medicine cat apprentice":"medicine cat apprentice","mediator":"mediator apprentice","mediator apprentice":"mediator apprentice"}
 def _career_mentors(c,target):
-  return [m for m in Cat.all_cats.values() if m.ID!=c.ID and _training_member(m) and m.status in _TRAINING_MENTORS[target] and not _recovery_blocks_learning(m) and not _queen_duty(m)]
+  return [m for m in Cat.all_cats.values() if m.ID!=c.ID and _training_member(m) and m.status in _TRAINING_MENTORS[target] and _mentor_allowed(m) and not _recovery_blocks_learning(m) and not _queen_duty(m)]
 def _career_change_request(c,rec):
   if c.status not in _CAREER_TRACKS or rec.get("retraining") or c.apprentice or _queen_duty(c) or _recovery_blocks_learning(c):return None
   if game.clan.age-rec.get("lastRoleChange",-100)<12:return None

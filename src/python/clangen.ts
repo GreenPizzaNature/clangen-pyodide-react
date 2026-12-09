@@ -252,6 +252,9 @@ class Clangen {
   /**
    * Gets cats who can patrol this moon.
    */
+  public async getMentorship():Promise<{id:string;name:string;role:string;skill:number;eligible:boolean;blocked:boolean;sessions:number;successful:number;reassigned:number;graduates:number;history:{moon:number;text:string}[]}[]>{return this._clangenApi.get_mentorship();}
+  public async assignTrainingMentor(id:string,mentor:string):Promise<string>{const r=this._clangenApi.assign_training_mentor(id,mentor);await this.saveGame();return r;}
+  public async setMentorBlacklist(id:string,blocked:boolean):Promise<string>{const r=this._clangenApi.set_mentor_blacklist(id,blocked);await this.saveGame();return r;}
   public async getTraining(): Promise<{rows:TrainingRow[];history:TrainingHistory[]}> {
     return this._clangenApi.get_training();
   }

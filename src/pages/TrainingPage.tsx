@@ -5,6 +5,8 @@ import {clangenRunner} from "../python/clangenRunner";
 import type {TrainingRow,TrainingHistory} from "../python/trainingTypes";
 const roles=[["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
 export default function TrainingPage(){
+ const [mentors,setMentors]=useState<Awaited<ReturnType<typeof clangenRunner.getMentorship>>>([]);
+ const [mentorChoices,setMentorChoices]=useState<Record<string,string>>({});
  const [rows,setRows]=useState<TrainingRow[]>([]);
  const [history,setHistory]=useState<TrainingHistory[]>([]);
  const [busy,setBusy]=useState(false);
@@ -12,7 +14,7 @@ export default function TrainingPage(){
  const [error,setError]=useState("");
  const [results,setResults]=useState<string[]>([]);
  const [choices,setChoices]=useState<Record<string,string>>({});
- async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);}
+ async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);setMentors(await clangenRunner.getMentorship());}
  useEffect(()=>{document.title="Training | ClanGen Simulator";refresh().catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
  async function run(action:()=>Promise<string|string[]>){if(busy)return;setBusy(true);setError("");try{const out=await action();setResults(typeof out==="string"?[out]:out);await refresh();}catch(e){setError(String(e));try{await refresh();}catch{}}finally{setBusy(false);}}
  const ready=rows.filter(c=>!c.assessmentReason);
@@ -25,6 +27,9 @@ export default function TrainingPage(){
  <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
+ <details className="manage-section" open><summary>Mentorship management</summary>
+ <h3>Assign mentors</h3>{rows.map(c=>{const options=mentors.filter(m=>m.eligible&&(c.role==="apprentice"?["warrior","leader","deputy"].includes(m.role):m.role===c.role.replace(" apprentice","")));const selected=mentorChoices[c.id]||"";return <div key={c.id} style={{margin:"12px 0"}}><b>{c.name}</b> · {c.mentor||"Unassigned"}<div><select value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · Mentoring {Math.round(m.skill)}</option>)}</select> <button disabled={busy||!selected} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button></div></div>;})}
+ <h3>Mentor records</h3>{mentors.map(m=><details key={m.id}><summary>{m.name} · Mentoring {Math.round(m.skill)}/100 {m.blocked?"· Blacklisted":""}</summary><p>{m.sessions} lessons · {m.successful} successful · {m.reassigned} reassignments · {m.graduates} former apprentices graduated</p><button disabled={busy} onClick={()=>run(()=>clangenRunner.setMentorBlacklist(m.id,!m.blocked))}>{m.blocked?"Reinstate":"Blacklist"}</button>{m.history.map((h,i)=><p key={i}>Moon {h.moon}: {h.text}</p>)}</details>)}</details>
  <div className="manage-summary"><div>Need lessons<strong>{needsLessons.length}</strong></div><div>Field experience<strong>{fieldReady.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
  <button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all who need lessons ({available.length})</button>
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
