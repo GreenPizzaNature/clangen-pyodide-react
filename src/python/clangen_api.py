@@ -1657,7 +1657,7 @@ def cat_to_dict(cat, depth=1, preview=False):
   preview = preview or game.clan is None
   if not cat.inheritance:
     cat.create_inheritance_new_cat()
-  if "leader" in cat.status and not cat.dead and not preview:
+  if "leader" in cat.status and not cat.dead and not preview and ("dawn" not in clangensim_data or clangensim_data["dawn"].get("lifeCeremony",{}).get("lives",1)>1):
     leader_lives = game.clan.leader_lives
   else:
     leader_lives = None
@@ -1962,19 +1962,36 @@ def get_cat(cat_id):
 
 def _dawn_life_ceremony(clan,leader):
   state=clangensim_data["dawn"]
-  ids=list(dict.fromkeys(cid for cid in clan.starclan_cats if cid in Cat.all_cats and Cat.all_cats[cid].dead and not Cat.all_cats[cid].df))
-  count=9 if state.get("nineLivesEstablished") else min(9,max(1,len(ids)))
-  if count==9:state["nineLivesEstablished"]=True
+  lineage=state.setdefault("leaderLineage",[])
+  for cid in [state.get("founder"),*list(clan.starclan_cats)]:
+    c=Cat.all_cats.get(cid)
+    if c and (cid==state.get("founder") or c.status=="leader") and cid not in lineage:lineage.append(cid)
+  if leader.ID not in lineage:lineage.append(leader.ID)
+  ids=[cid for cid in lineage if cid!=leader.ID and cid in clan.starclan_cats and cid in Cat.all_cats and Cat.all_cats[cid].dead and not Cat.all_cats[cid].df][:8]
+  count=1+len(ids)
+  if leader.ID==state.get("founder"):
+    clan.leader_lives=1
+    state["lifeCeremony"]={"leader":leader.ID,"text":None,"lives":1}
+    return
   clan.leader_lives=count
-  names=[str(Cat.all_cats[cid].name) for cid in ids[:count]]
-  line=f"{leader.name} visits StarClan in a dream and receives {count} "+("life" if count==1 else "lives")+"."
-  if names:line+=" Life givers: "+", ".join(names)+"."
-  if count==9:line+=" The nine-lives tradition is now established."
+  first_nine=count==9 and not state.get("nineLivesEstablished")
+  if count==9:state["nineLivesEstablished"]=True
+  if ids:
+    line=f"{leader.name} dreams of the ancestors and receives {len(ids)} gifted "+("life" if len(ids)==1 else "lives")+f", bringing their total to {count} lives."
+    line+=" Former leaders giving lives: "+", ".join(str(Cat.all_cats[cid].name) for cid in ids)+"."
+  else:
+    line=f"{leader.name} seeks guidance from the ancestors, but no deceased former leader is present to grant a life. They lead with their natural life."
+  if first_nine:line+=" For the first time, a leader carries nine lives. A new Clan tradition is born."
   state["lifeCeremony"]={"leader":leader.ID,"text":line,"lives":count}
-  game.cur_events_list.append(Single_Event(line,["ceremony"],[leader.ID]+ids[:count]))
+  game.cur_events_list.append(Single_Event(line,["ceremony"],[leader.ID]+ids))
 
 _dawn_original_new_leader=Clan.new_leader
 def _dawn_new_leader(self,leader):
+  if "dawn" in clangensim_data:
+    state=clangensim_data["dawn"]
+    previous=self.leader
+    lineage=state.setdefault("leaderLineage",[])
+    if previous and previous.ID not in lineage:lineage.append(previous.ID)
   result=_dawn_original_new_leader(self,leader)
   if leader and "dawn" in clangensim_data:_dawn_life_ceremony(self,leader)
   return result
