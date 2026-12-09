@@ -1800,6 +1800,23 @@ def _org_conditions(c):
       start=d.get("moon_start")
       duration=d.get("duration")
       result.append({"name":name,"kind":kind,"severity":d.get("severity","unknown"),"moons":max(0,game.clan.age-start) if isinstance(start,(int,float)) else None,"remaining":max(0,duration) if kind!="condition" and isinstance(duration,(int,float)) else None,"infectious":bool(d.get("infectiousness",0))})
+      if "dawn" in clangensim_data:
+        state=clangensim_data["dawn"]
+        row=result[-1];row["unit"]="days"
+        rec=None
+        if kind!="condition" and name in _DAWN_RECOVERY_DAYS:
+          key=f"{c.ID}:{kind}:{name}"
+          records=state.setdefault("recoveryDays",{})
+          if key not in records:
+            low,high=_DAWN_RECOVERY_DAYS[name]
+            records[key]={"remaining":random.randint(low,high),"lastDay":state["day"],"startedDay":state["day"]}
+          rec=records[key]
+          row["remaining"]=rec["remaining"]
+        else:
+          row["remaining"]=None
+        row["moons"]=max(0,state["day"]-rec["startedDay"]) if rec and "startedDay" in rec else None
+        if kind=="condition":row["remaining"]=None
+
   return result
 
 def _family_readiness(living):
@@ -5038,7 +5055,7 @@ def _dawn_recovery_tick(advance=False):
         if name not in _DAWN_RECOVERY_DAYS:continue
         key=f"{c.ID}:{kind}:{name}";active.add(key)
         low,high=_DAWN_RECOVERY_DAYS[name]
-        rec=records.setdefault(key,{"remaining":random.randint(low,high),"lastDay":state["day"]})
+        rec=records.setdefault(key,{"remaining":random.randint(low,high),"lastDay":state["day"],"startedDay":state["day"]})
         if not advance or rec["lastDay"]>=state["day"]:continue
         rec["lastDay"]=state["day"]
         rec["remaining"]-=1
