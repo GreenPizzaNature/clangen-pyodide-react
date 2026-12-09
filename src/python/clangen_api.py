@@ -1908,7 +1908,12 @@ def save_game():
 
 def initialize_starting_cats():
   cats = []
-  create_example_cats()
+  # Starter previews are mode-neutral, even while a Dawn save is loaded.
+  dawn_state=clangensim_data.pop("dawn",None)
+  try:
+    create_example_cats()
+  finally:
+    if dawn_state is not None:clangensim_data["dawn"]=dawn_state
   for _, cat in game.choose_cats.items():
     cats.append(cat_to_dict(cat, preview=True))
   return to_js(cats, dict_converter=js.Object.fromEntries)
@@ -1936,6 +1941,11 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
     starting_members=[] if dawn else list(map(lambda cat_id : Cat.all_cats[cat_id], members)),
     starting_season=season
   )
+  if not dawn:
+    for c in [game.clan.leader,game.clan.deputy,game.clan.medicine_cat,*[Cat.all_cats[cid] for cid in members]]:
+      if c is not None and not c.name.suffix:
+        c.name.suffix=_natural_suffix(c.name.prefix,None)
+        c.name.specsuffix_hidden=False
   game.clan.chosen_symbol = clan_symbol_sprite(game.clan, return_string=True)
   game.clan.create_clan()
   if dawn:
