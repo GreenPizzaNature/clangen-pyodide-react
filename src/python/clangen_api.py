@@ -2203,12 +2203,11 @@ def _patrol_mentor_score(cat, apprentice):
 def _patrol_substitute(apprentice,excluded=()):
   if apprentice.status not in ("apprentice","medicine cat apprentice"):return None
   mentor=_training_mentor(apprentice)
-  if mentor is None or (not mentor.not_working() and not _queen_duty(mentor) and "mentor restriction" not in _justice_restrictions(mentor)):return None
+  if mentor is None or (_is_patrollable(mentor) and "mentor restriction" not in _justice_restrictions(mentor)):return None
   candidates=[c for c in Cat.all_cats.values()
     if c.ID not in excluded and c.status in _TRAINING_MENTORS[apprentice.status]
-    and _is_patrollable(c) and not c.apprentice and "mentor restriction" not in _justice_restrictions(c)
-    and not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values())]
-  return max(candidates,key=lambda c:(_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
+    and c.ID!=apprentice.ID and c.ID!=mentor.ID and _is_patrollable(c) and "mentor restriction" not in _justice_restrictions(c)]
+  return max(candidates,key=lambda c:(not any(a.mentor==c.ID and _training_member(a) and a.status in _TRAINING_MENTORS for a in Cat.all_cats.values()),_patrol_mentor_score(c,apprentice),c.experience,c.moons,c.ID),default=None)
 
 def get_patrollable_cats():
   _repair_admitted_members()
@@ -2217,7 +2216,7 @@ def get_patrollable_cats():
     if _is_patrollable(the_cat):
       data=cat_to_dict(the_cat)
       mentor=_training_mentor(the_cat)
-      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (mentor.not_working() or _queen_duty(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
+      if the_cat.status in ("apprentice","medicine cat apprentice") and mentor and (not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
         data["mentorUnwell"]=True
         candidates=[]
         excluded=set()
@@ -5118,7 +5117,7 @@ def start_patrol(patrol_members, patrol_type):
   for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
     if cat.status not in ("apprentice","medicine cat apprentice"):continue
     mentor=_training_mentor(cat)
-    if mentor and (mentor.not_working() or _queen_duty(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
+    if mentor and (not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor)):
       outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
       substitute=_patrol_substitute(cat,outside_selection|reserved)
       if substitute:
