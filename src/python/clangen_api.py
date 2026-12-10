@@ -130,6 +130,7 @@ def load_clan():
       clangensim_data.pop("survival_illnesses", None)
       _initialize_closed_clan()
       _migrate_grief_severity()
+      _restore_manual_mentors()
 
 # Track admitted members rather than relying on their current backstory:
 # a previously admitted cat may become lost and should be allowed to return.
@@ -1936,6 +1937,7 @@ def get_favorites():
 
 def save_game():
   _repair_admitted_members()
+  _restore_manual_mentors()
   _unique_clan_names()
   for cid in clangensim_data.get("pending_recruits",{}):
     c=Cat.all_cats.get(cid)
@@ -2145,6 +2147,7 @@ def edit_cat(cat_id, editObj):
     cat.name.specsuffix_hidden = edit["hideSpecialSuffix"]
 
   if "mentor" in edit:
+    clangensim_data.setdefault("manual_mentors_v1",{}).pop(cat.ID,None)
     new_mentor = Cat.fetch_cat(edit["mentor"])
     old_mentor = Cat.fetch_cat(cat.mentor)
     if old_mentor:
@@ -2155,6 +2158,7 @@ def edit_cat(cat_id, editObj):
     if new_mentor:
       cat.patrol_with_mentor = 0
       cat.mentor = new_mentor.ID
+      clangensim_data.setdefault("manual_mentors_v1",{})[cat.ID]=new_mentor.ID
       if cat.ID not in new_mentor.apprentice:
         new_mentor.apprentice.append(cat.ID)
       if cat.ID in new_mentor.former_apprentices:
@@ -2379,6 +2383,24 @@ def set_mentor_blacklist(cid,blocked):
     for apprentice in list(Cat.all_cats.values()):
       if apprentice.mentor==c.ID:apprentice.update_mentor()
   return str(c.name)+" mentorship restriction updated."
+def _set_persistent_mentor(c,m):
+  old=Cat.all_cats.get(c.mentor)
+  if old and old.ID!=m.ID:
+    c._Cat__remove_mentor()
+  if c.mentor!=m.ID:
+    c._Cat__add_mentor(m.ID)
+  if c.ID not in m.apprentice:m.apprentice.append(c.ID)
+  clangensim_data.setdefault("manual_mentors_v1",{})[c.ID]=m.ID
+
+def _restore_manual_mentors():
+  records=clangensim_data.get("manual_mentors_v1",{})
+  for cid,mid in list(records.items()):
+    c=Cat.all_cats.get(cid);m=Cat.all_cats.get(mid)
+    if not _training_member(c) or not _mentor_allowed(m) or m.status not in _TRAINING_MENTORS.get(c.status,()):
+      records.pop(cid,None)
+      continue
+    _set_persistent_mentor(c,m)
+
 def assign_training_mentor(cid,mid):
   c=Cat.all_cats[cid];m=Cat.all_cats[mid]
   if not _training_member(c):raise ValueError("The apprentice is not an active Clan member.")
@@ -2388,7 +2410,7 @@ def assign_training_mentor(cid,mid):
   old=Cat.all_cats.get(c.mentor)
   if old and old.ID!=mid:
     r=_mentor_record(old);r["reassigned"]+=1;r["history"].append({"moon":game.clan.age,"text":str(c.name)+" reassigned by player"})
-  c.update_mentor(mid)
+  _set_persistent_mentor(c,m)
   if c.mentor!=mid:raise ValueError("The engine rejected this mentor assignment. Check the cat’s role and availability.")
   return str(c.name)+" assigned to "+str(m.name)
 # Player approval is required before a permanent mentor is assigned.
@@ -2397,7 +2419,10 @@ def _manual_update_mentor(self,new_mentor=None):
   if self.dead or self.outside or self.exiled or self.status not in ("apprentice","medicine cat apprentice","mediator apprentice"):
     return _native_update_mentor(self,new_mentor)
   if new_mentor:
-    return _native_update_mentor(self,new_mentor)
+    m=Cat.all_cats.get(new_mentor)
+    if _mentor_allowed(m) and m.status in _TRAINING_MENTORS.get(self.status,()):
+      _set_persistent_mentor(self,m)
+    return
   current=Cat.all_cats.get(self.mentor)
   if current and self.is_valid_mentor(current) and _mentor_allowed(current):return
   if self.mentor:self._Cat__remove_mentor()
