@@ -216,9 +216,10 @@ function CatEditPage() {
 
   const potentialMentorOptions = [];
   if (potentialMentors) {
-    for (const c of potentialMentors) {
+    const workload = (c: Cat) => (c.apprentices || []).filter(a => a.ID !== cat?.ID);
+    for (const c of [...potentialMentors].sort((a,b) => workload(a).length - workload(b).length || a.name.display.localeCompare(b.name.display))) {
       potentialMentorOptions.push({
-        label: `${c.name.display} - ${c.status}`,
+        label: `${c.name.display} - ${c.status} - ${workload(c).length ? `${workload(c).length} other apprentice(s): ${workload(c).map(a => a.name.display).join(", ")}` : "Free"}`,
         value: c.ID,
       });
     }
