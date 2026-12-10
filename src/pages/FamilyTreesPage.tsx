@@ -29,7 +29,8 @@ function FamilyTreesPage(){
  const {by,parents,adopted,kids,founders}=graph;
  const parentIDs=new Set([...parents.values(),...adopted.values()].flat());
  const ended=(c:Cat)=>c.dead&&(c.generation===1||(c.generation==null&&!(parents.get(c.ID)||[]).length&&!(adopted.get(c.ID)||[]).length))&&!parentIDs.has(c.ID);
- const activeFounders=founders.filter(c=>!ended(c));
+ const activeFounders=founders.filter(c=>!ended(c)&&parentIDs.has(c.ID));
+ const waitingFounders=founders.filter(c=>!c.dead&&!parentIDs.has(c.ID));
  const endedFounders=founders.filter(ended);
  const selected=activeFounders.find(c=>c.ID===root)||activeFounders[0];
  const levels=useMemo(()=>{
@@ -80,7 +81,7 @@ function FamilyTreesPage(){
   </div>
  };
  return <BasePage><div className="family-trees"><h2>{t("Family trees","가계도")}</h2>
- {q.isLoading?<p>{t("Loading family records…","가족 기록 불러오는 중…")}</p>:q.isError?<p>{t("Unable to load family records.","가족 기록을 불러올 수 없습니다.")}</p>:!selected?<p>{t("No recorded founders.","기록된 시조가 없습니다.")}</p>:<>
+ {q.isLoading?<p>{t("Loading family records…","가족 기록 불러오는 중…")}</p>:q.isError?<p>{t("Unable to load family records.","가족 기록을 불러올 수 없습니다.")}</p>:!selected?<p>{t("No established bloodlines yet. Founders appear below until they have children.","아직 이어지는 혈통이 없습니다.")}</p>:<>
  <div className="tree-toolbar"><label>{t("Founding bloodline","시조 혈통")}<select value={selected.ID} onChange={e=>{setRoot(e.target.value);setFocus("");setTrail([]);setExpanded([]);setSearch("");setView("branches")}}><optgroup label={t("Continuing bloodlines","이어지는 혈통")}>{activeFounders.map(c=><option key={c.ID} value={c.ID}>{c.name.display} · {t("Gen","세대")} {c.generation??1}</option>)}</optgroup></select></label>
  <div className="tree-switch">{[["branches",t("Branches","혈통")],["generations",t("Generations","세대")],["relatives",t("Relatives","친족")]].map(([id,label])=><button key={id} aria-pressed={view===id} onClick={()=>{setView(id);setSearch("")}}>{label}</button>)}</div>
  <input aria-label={t("Search cats","고양이 검색")} placeholder={t("Find a cat in this bloodline…","혈통에서 고양이 검색…")} value={search} onChange={e=>setSearch(e.target.value)}/>
@@ -92,6 +93,7 @@ function FamilyTreesPage(){
  {relatives.map(([label,items],i)=>{const cats=uniq(items).map(id=>by.get(id)!).filter(visibleCat);if(!cats.length)return null;return <details key={person.ID+":"+label} className="tree-relative-group" open={i===1||i===3||i===7?true:undefined}><summary>{label} ({cats.length})</summary><div className="tree-row">{cats.map(c=>node(c))}</div></details>})}
  </section>}
  </>}
+ {!q.isLoading&&!q.isError&&waitingFounders.length>0&&<details className="tree-relative-group"><summary>{t("Founders without kits yet","아직 자녀가 없는 시조")} ({waitingFounders.length})</summary><p>{t("These founders move into the main bloodline list when they have recorded children.","자녀가 생기면 주요 혈통 목록으로 이동합니다.")}</p><div className="tree-row">{waitingFounders.map(c=><div key={c.ID} className={"tree-cat "+(c.sex==="male"?"tree-male":"tree-female")}><Link to={`/cats/${c.ID}`}><CatDisplay cat={c} w="56px" h="56px"/><strong>{c.name.display}</strong></Link><small>{c.status} · {c.moons} {t("moons","달")}</small></div>)}</div></details>}
  {!q.isLoading&&!q.isError&&endedFounders.length>0&&<details className="tree-relative-group"><summary>{t("Extinct founding bloodlines","끊긴 시조 혈통")} ({endedFounders.length})</summary><p>{t("Deceased founders without recorded children. These cats do not need separate family trees.","기록된 자녀가 없는 사망한 시조입니다.")}</p><div className="tree-row">{endedFounders.map(c=><div key={c.ID} className={"tree-cat tree-dead "+(c.sex==="male"?"tree-male":"tree-female")}><Link to={`/cats/${c.ID}`}><CatDisplay cat={c} w="56px" h="56px"/><strong>{c.name.display}</strong></Link><small>{t("Deceased","사망")} · {c.moons} {t("moons","달")}</small></div>)}</div></details>}
  </div></BasePage>
 }
