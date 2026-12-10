@@ -484,14 +484,23 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     boosts=[.65 if d<35 else 1.15 if d<60 else 1.65 if d<80 else 2.2 if d<95 else 3.0 for d in desires]
     factor*=sum(boosts)/len(boosts)
     if clangensim_data.get("generations"):
-      factor*=2.0
-      if any(_parenthood_count(p)==0 for p in (first_parent,second_parent) if p is not None):factor*=1.5
+      factor*=1.15
+      if any(_parenthood_count(p)==0 for p in (first_parent,second_parent) if p is not None):factor*=1.35
     if not _feature_enabled('mate formation') and second_parent is None:factor*=1.25
   else:
     factor*=.18 if any(intents) else .055
   # Keep accidental pregnancies at their previous baseline; planned litters can reach 25% per check.
   if not all(intents):
     scale*= (.42 if mated else .72)/(.28 if mated else .30)
+  if clangensim_data.get("generations"):
+    # Count nursery pressure and pregnancies already underway, not just population.
+    nursery=sum(c.moons<6 for c in living)
+    expected=nursery+3*len(clan.pregnancy_data)
+    scale*=1.35
+    if expected>=max(6,population*.25):scale*=2
+    if expected>=max(12,population*.40):scale*=2
+    if expected>=20:scale*=2
+    return max(12.0, chance * scale / factor)
   return max(4.0 if all(intents) else 5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
