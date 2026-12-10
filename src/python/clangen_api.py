@@ -5643,11 +5643,11 @@ def get_events():
 def start_patrol(patrol_members, patrol_type):
   patrol_members = list(patrol_members)
   if not patrol_members or len(set(patrol_members)) != len(patrol_members) or len(patrol_members)>6:
-    raise CatCantWork
+    raise ValueError("Select between one and six distinct cats.")
   patrol_members_obj = list(map(lambda cat_id : Cat.all_cats[cat_id], patrol_members))
   for cat in patrol_members_obj:
     if not _is_patrollable(cat):
-      raise CatCantWork
+      raise ValueError(f"{cat.name} is unavailable for patrol this moon.")
     if cat.status == "medicine cat" or cat.status == "medicine cat apprentice":
       patrol_type = "med"
 
@@ -5661,6 +5661,8 @@ def start_patrol(patrol_members, patrol_type):
   for cat in sorted(patrol_members_obj,key=lambda c:(-c.moons,c.ID)):
     if cat.status not in ("apprentice","medicine cat apprentice"):continue
     mentor=_training_mentor(cat)
+    if mentor is not None and mentor.ID in patrol_members and _is_patrollable(mentor):
+      continue
     if mentor is None or not _is_patrollable(mentor) or "mentor restriction" in _justice_restrictions(mentor):
       outside_selection={c.ID for c in Cat.all_cats.values() if c.ID not in patrol_members}
       substitute=_patrol_substitute(cat,outside_selection|reserved)
