@@ -2368,7 +2368,7 @@ def get_mentorship():
   for c in Cat.all_cats.values():
     if not _training_member(c) or not any(c.status in roles for roles in _TRAINING_MENTORS.values()):continue
     r=_mentor_record(c)
-    mentors.append(dict(r,id=c.ID,name=str(c.name),role=c.status,skill=_special_skill_record(c)["points"]["teaching"],eligible=_mentor_allowed(c),graduates=sum(a.status not in _TRAINING_MENTORS for a in Cat.all_cats.values() if a.ID in c.former_apprentices)))
+    mentors.append(dict(r,id=c.ID,name=str(c.name),role=c.status,skill=_special_skill_record(c)["points"]["teaching"],eligible=_mentor_allowed(c) and not _queen_duty(c),graduates=sum(a.status not in _TRAINING_MENTORS for a in Cat.all_cats.values() if a.ID in c.former_apprentices)))
   return to_js(mentors,dict_converter=js.Object.fromEntries)
 def set_mentor_blacklist(cid,blocked):
   c=Cat.all_cats[cid]
@@ -2381,11 +2381,15 @@ def set_mentor_blacklist(cid,blocked):
   return str(c.name)+" mentorship restriction updated."
 def assign_training_mentor(cid,mid):
   c=Cat.all_cats[cid];m=Cat.all_cats[mid]
-  if not _training_member(c) or not _mentor_allowed(m) or m.status not in _TRAINING_MENTORS.get(c.status,()) or _queen_duty(m):raise ValueError("Ineligible mentor")
+  if not _training_member(c):raise ValueError("The apprentice is not an active Clan member.")
+  if not _mentor_allowed(m):raise ValueError("This mentor is not an active Clan member or has a mentorship restriction.")
+  if m.status not in _TRAINING_MENTORS.get(c.status,()):raise ValueError("The mentor must have the appropriate role for this apprentice.")
+  if _queen_duty(m):raise ValueError("This cat is currently on nursery duty.")
   old=Cat.all_cats.get(c.mentor)
   if old and old.ID!=mid:
     r=_mentor_record(old);r["reassigned"]+=1;r["history"].append({"moon":game.clan.age,"text":str(c.name)+" reassigned by player"})
   c.update_mentor(mid)
+  if c.mentor!=mid:raise ValueError("The engine rejected this mentor assignment. Check the cat’s role and availability.")
   return str(c.name)+" assigned to "+str(m.name)
 # Player approval is required before a permanent mentor is assigned.
 _native_update_mentor=Cat.update_mentor
@@ -2667,7 +2671,7 @@ def get_potential_mentors(apprentice_role):
   potential_mentors = []
 
   for cat in Cat.all_cats_list:
-    if _mentor_allowed(cat):
+    if _mentor_allowed(cat) and not _queen_duty(cat):
       if cat.status in ["warrior", "leader", "deputy"] and apprentice_role == "apprentice":
         potential_mentors.append(cat_to_dict(cat))
       elif cat.status == "medicine cat" and apprentice_role == "medicine cat apprentice":
