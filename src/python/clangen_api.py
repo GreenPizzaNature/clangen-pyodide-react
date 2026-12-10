@@ -413,7 +413,7 @@ def _parenthood_tick():
   for cid in list(pending):
     if cid not in game.clan.pregnancy_data:pending.pop(cid,None)
   for c in living:
-    if c.moons<15:continue
+    if c.moons<12:continue
     rec=_parenthood_record(c)
     if rec["lastMoon"]==game.clan.age:continue
     rec["lastMoon"]=game.clan.age
@@ -481,6 +481,7 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   return max(4.0 if all(intents) else 5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
+  if cat.moons<12 or (other_cat is not None and other_cat.moons<12):return
   if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
     return
   clan=clan if clan is not None else game.clan
@@ -508,7 +509,7 @@ def _family_second_parent(cat,clan):
   chosen,affair=_original_family_second_parent(cat,clan)
   def eligible(other):
     if not _survival_active(other) or other.ID not in clan.clan_cats or other.ID==cat.ID:return False
-    if other.no_kits or other.moons<15 or other.birth_cooldown>0 or "recovering from birth" in other.injuries:return False
+    if other.no_kits or other.moons<12 or other.birth_cooldown>0 or "recovering from birth" in other.injuries:return False
     if cat.is_related(other,clan.clan_settings["first cousin mates"]):return False
     adoption=cat.gender==other.gender and not clan.clan_settings["same sex birth"] and clan.clan_settings["same sex adoption"]
     if adoption:return True
@@ -524,6 +525,7 @@ def _family_second_parent(cat,clan):
 Pregnancy_Events.get_second_parent=staticmethod(_family_second_parent)
 _original_family_check_second=Pregnancy_Events.check_second_parent
 def _family_check_second(cat,other,single,affair,same_birth,same_adoption):
+  if cat.moons<12 or (other is not None and other.moons<12):return False,False
   if other is not None:
     if not _training_member(other) or other.ID==cat.ID or cat.is_related(other,game.clan.clan_settings["first cousin mates"]):return False,False
     pending={pid for cid,d in game.clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
@@ -1735,7 +1737,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'pronouns': pronouns,
     'status': cat.status,
     'queenDuty': not preview and _queen_duty(cat),
-    'parenthood': _parenthood_display(cat) if not preview and depth>0 and cat.moons>=15 else None,
+    'parenthood': _parenthood_display(cat) if not preview and depth>0 and cat.moons>=12 else None,
     'outside': cat.outside,
     'prisonerClan': clangensim_data.get('war_prisoners', {}).get(cat.ID, {}).get('clan') if not preview else None,
     'pendingRecruit': not preview and cat.ID in clangensim_data.get('pending_recruits', {}) and not cat.dead and not cat.exiled,
@@ -1850,7 +1852,7 @@ def _family_readiness(living):
   pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
   def blockers(c):
     reasons=[]
-    if c.moons<15 or c.age in ("newborn","kitten","adolescent"):reasons.append("Too young")
+    if c.moons<12 or c.age in ("newborn","kitten","adolescent"):reasons.append("Too young")
     if c.no_kits:reasons.append("Kits disabled")
     if c.ID in pending:reasons.append("Already expecting a litter")
     if c.birth_cooldown>0:reasons.append(f"Birth cooldown: {c.birth_cooldown} moons")
@@ -1871,7 +1873,7 @@ def _family_readiness(living):
       if c.gender==other.gender and not clan.clan_settings["same sex birth"] and not adoption:reasons.append("Biological pairing unavailable; adoption disabled")
       if c.is_related(other,clan.clan_settings["first cousin mates"]):reasons.append("Related pair")
       pairs.append({"a":_org_ref(c),"b":_org_ref(other),"reasons":reasons,"adoption":adoption})
-  singles=[{"cat":_org_ref(c),"reasons":blockers(c)+([] if clan.clan_settings["single parentage"] else ["Single parentage disabled"])} for c in living if c.moons>=15 and not any(_survival_active(Cat.all_cats.get(tid)) for tid in c.mate)]
+  singles=[{"cat":_org_ref(c),"reasons":blockers(c)+([] if clan.clan_settings["single parentage"] else ["Single parentage disabled"])} for c in living if c.moons>=12 and not any(_survival_active(Cat.all_cats.get(tid)) for tid in c.mate)]
   return {"pairs":pairs,"singles":singles,"singleParentage":bool(clan.clan_settings["single parentage"]),"affairs":bool(clan.clan_settings["affair"])}
 
 def get_organization():
