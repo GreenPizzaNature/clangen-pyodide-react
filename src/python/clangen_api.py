@@ -15,6 +15,18 @@ from scripts.cat.cats import Cat, create_example_cats, BACKSTORIES
 from scripts.cat.names import names
 from scripts.cat.history import History
 from scripts.cat.names import Name
+
+# Filter generated Clan prefixes without renaming existing cats.
+_REMOVED_CLAN_PREFIXES = frozenset(["big","bubbling","chasing","crouch","dog","fidget","flail","flip","fluffy","fumble","fuzzy","garlic","guppy","heavy","jumble","kink","low","mumble","nut","odd","one","pop","roach","short","sleepy","sneeze","stretch","stumpy","wet","whimsy","worm"])
+for _prefix_pool_key in ("normal_prefixes", "clan_prefixes", "colour_prefixes", "biome_prefixes", "eye_prefixes"):
+  _prefix_pool = Name.names_dict.get(_prefix_pool_key)
+  if isinstance(_prefix_pool, list):
+    _prefix_pool[:] = [p for p in _prefix_pool if p.casefold() not in _REMOVED_CLAN_PREFIXES]
+  elif isinstance(_prefix_pool, dict):
+    for _prefix_options in _prefix_pool.values():
+      if isinstance(_prefix_options, list):
+        _prefix_options[:] = [p for p in _prefix_options if p.casefold() not in _REMOVED_CLAN_PREFIXES]
+
 from scripts.patrol.patrol import Patrol
 from scripts.clan import Clan, clan_symbol_sprite
 from scripts.events import events_class
