@@ -5883,7 +5883,10 @@ def schedule_outsider_interaction(cat_id, interaction_type):
       success_chance = success_chance / 1.2
   # searching should be extra hard, after all those kitties are LOST
   if interaction_type == "search":
-      success_chance = success_chance / 2
+      if clangensim_data.get("generations"):
+          success_chance = 0.80
+      else:
+          success_chance = success_chance / 2
   # if we got to zero somehow, reset to give a teeny little chance of success
   if success_chance <= 0:
       success_chance = 0.1
