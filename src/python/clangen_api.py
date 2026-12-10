@@ -16,16 +16,22 @@ from scripts.cat.names import names
 from scripts.cat.history import History
 from scripts.cat.names import Name
 
-# Filter generated Clan prefixes without renaming existing cats.
-_REMOVED_CLAN_PREFIXES = frozenset(["big","bubbling","chasing","crouch","dog","fidget","flail","flip","fluffy","fumble","fuzzy","garlic","guppy","heavy","jumble","kink","low","mumble","nut","odd","one","pop","roach","short","sleepy","sneeze","stretch","stumpy","wet","whimsy","worm"])
-for _prefix_pool_key in ("normal_prefixes", "clan_prefixes", "colour_prefixes", "biome_prefixes", "eye_prefixes"):
-  _prefix_pool = Name.names_dict.get(_prefix_pool_key)
-  if isinstance(_prefix_pool, list):
-    _prefix_pool[:] = [p for p in _prefix_pool if p.casefold() not in _REMOVED_CLAN_PREFIXES]
-  elif isinstance(_prefix_pool, dict):
-    for _prefix_options in _prefix_pool.values():
-      if isinstance(_prefix_options, list):
-        _prefix_options[:] = [p for p in _prefix_options if p.casefold() not in _REMOVED_CLAN_PREFIXES]
+# Book 1 canon naming pool; expand as subsequent books are reviewed.
+_CANON_PREFIXES = ["Ash","Black","Blue","Boulder","Bright","Brindle","Broken","Brown","Claw","Crooked","Dapple","Dark","Dawn","Dust","Fire","Frost","Golden","Gray","Half","Lion","Little","Long","Mouse","Night","Oak","One","Patch","Raven","Red","Rose","Running","Sand","Small","Speckle","Spotted","Stumpy","Tall","Tiger","Wet","White","Willow","Yellow"]
+_CANON_SUFFIXES = ["claw","cloud","ear","eye","face","fang","flower","foot","fur","heart","leaf","nose","pelt","storm","stripe","tail","wind"]
+def _restrict_canon_pool(pool, allowed):
+  if isinstance(pool, list):
+    pool[:] = [v for v in pool if v in allowed] or list(allowed)
+  elif isinstance(pool, dict):
+    for value in pool.values():
+      _restrict_canon_pool(value, allowed)
+Name.names_dict["normal_prefixes"][:] = _CANON_PREFIXES
+Name.names_dict["normal_suffixes"][:] = _CANON_SUFFIXES
+for _key in ("clan_prefixes", "colour_prefixes", "biome_prefixes", "eye_prefixes"):
+  _restrict_canon_pool(Name.names_dict.get(_key), _CANON_PREFIXES)
+for _key in ("pelt_suffixes", "tortie_pelt_suffixes", "biome_suffixes"):
+  _restrict_canon_pool(Name.names_dict.get(_key), _CANON_SUFFIXES)
+
 
 from scripts.patrol.patrol import Patrol
 from scripts.clan import Clan, clan_symbol_sprite
@@ -4552,8 +4558,8 @@ def _survival_ambition_events():
 # Independent lightweight rival Clan simulation. Roster entries are deliberately
 # not registered as local engine cats until captured, preventing local patrol,
 # breeding, food and ceremony code from treating rivals as our own members.
-_RIVAL_PREFIXES = ("Ash", "Birch", "Briar", "Cloud", "Dawn", "Dusk", "Fern", "Finch", "Flame", "Frost", "Hazel", "Holly", "Ivy", "Juniper", "Lake", "Lark", "Leaf", "Maple", "Mist", "Moss", "Night", "Oak", "Owl", "Pine", "Rain", "Reed", "River", "Rose", "Rowan", "Sage", "Shadow", "Sky", "Snow", "Sparrow", "Stone", "Storm", "Thistle", "Willow", "Wind")
-_RIVAL_SUFFIXES = ("breeze", "claw", "cloud", "fall", "feather", "flight", "flower", "fur", "heart", "leaf", "light", "pelt", "pool", "shade", "song", "step", "stream", "tail", "thorn", "whisker", "wing")
+_RIVAL_PREFIXES = tuple(_CANON_PREFIXES)
+_RIVAL_SUFFIXES = tuple(_CANON_SUFFIXES)
 def _rival_name(c):
   return c["prefix"] + {"kitten":"kit", "apprentice":"paw", "leader":"star"}.get(c["rank"], c["suffix"])
 
@@ -6663,7 +6669,7 @@ def _personality_event(c,rec,peers):
   return None,[c.ID]
 
 # Curated natural compounds; preserve loaded and manually supplied names.
-_NATURAL_SUFFIXES=("fur","pelt","tail","whisker","heart","leaf","shade","song","step","flight","wing","claw","strike","foot","nose","ear","eye","mist","frost","storm","cloud","light","shine","fall","breeze","pool","stream","brook","flower","bloom","fern","thorn","petal","dawn","dusk","feather","tuft","stripe","spot","patch","spring","leap","watch","wind","shadow","stone","flame","spark","crest","branch","root","stem","berry","willow","ripple","splash","gaze","bark","seed","drift")
+_NATURAL_SUFFIXES=tuple(_CANON_SUFFIXES)
 _NATURAL_GROUPS={
  "bird":("flight","wing","feather","song","tail","claw","shade","heart","step","sky"),
  "plant":("leaf","shade","flower","bloom","petal","thorn","stem","root","breeze","fall","heart","fur"),
