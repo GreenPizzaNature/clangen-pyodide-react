@@ -17,8 +17,8 @@ from scripts.cat.history import History
 from scripts.cat.names import Name
 
 # Book 1 canon naming pool; expand as subsequent books are reviewed.
-_CANON_PREFIXES = ["Ash","Bark","Beech","Berry","Birch","Bird","Black","Blue","Bone","Boulder","Bracken","Bramble","Bright","Brindle","Broken","Brook","Brown","Cedar","Cinder","Claw","Cloud","Crooked","Crow","Daisy","Dapple","Dark","Dawn","Dead","Dust","Feather","Fern","Fire","Flight","Frost","Golden","Gorse","Gray","Half","Hawk","Hazel","Heavy","Holly","Honey","Ivy","Jagged","Larch","Leaf","Leopard","Lion","Little","Long","Loud","Midnight","Minnow","Mist","Misty","Mole","Morning","Moss","Moth","Mouse","Mud","Night","Oak","Oat","One","Owl","Patch","Poppy","Primrose","Rain","Raven","Red","Reed","Ripple","Robin","Rose","Rowan","Running","Rush","Russet","Sand","Shade","Shrew","Silver","Small","Smoke","Snow","Soot","Sorrel","Speckle","Spider","Splash","Spotted","Squirrel","Stone","Storm","Stumpy","Swallow","Swift","Tall","Talon","Tangle","Tawny","Thorn","Tiger","Torn","Tumble","Vole","Weasel","Web","Wet","White","Willow","Wing","Yellow"]
-_CANON_SUFFIXES = ["belly","brook","burr","claw","cloud","dapple","ear","eye","face","fang","feather","flight","flower","foot","frost","fur","heart","leaf","leg","nose","pelt","pool","poppy","step","storm","stream","stripe","tail","throat","tooth","whisker","wind","wing","wish"]
+_CANON_PREFIXES = ["Ash","Bark","Beech","Beetle","Berry","Birch","Bird","Black","Blossom","Blue","Bone","Boulder","Bracken","Bramble","Breeze","Briar","Bright","Brindle","Broken","Brook","Brown","Bumble","Cedar","Cinder","Claw","Cloud","Copper","Crooked","Crow","Daisy","Dapple","Dark","Dawn","Dead","Dove","Dusk","Dust","Fawn","Feather","Fern","Fire","Fish","Flame","Flight","Fox","Frost","Golden","Gorse","Grass","Gray","Half","Hare","Hawk","Hazel","Heather","Heavy","Holly","Honey","Ice","Ivy","Jagged","Jay","Kestrel","Larch","Leaf","Leap","Leopard","Lightning","Lion","Little","Long","Loud","Mallow","Midnight","Minnow","Mint","Mist","Misty","Mole","Moon","Morning","Moss","Moth","Mouse","Mud","Nettle","Night","Oak","Oat","One","Otter","Owl","Patch","Pebble","Petal","Pine","Poppy","Pounce","Prickle","Primrose","Rain","Raven","Red","Reed","Ripple","River","Robin","Rose","Rowan","Running","Rush","Russet","Sand","Sedge","Shade","Shadow","Shrew","Shy","Silver","Small","Smoke","Snow","Song","Soot","Sorrel","Speckle","Spider","Splash","Spotted","Squirrel","Stone","Storm","Stumpy","Sun","Swallow","Swift","Tall","Talon","Tangle","Tawny","Thistle","Thorn","Tiger","Toad","Torn","Tumble","Vole","Weasel","Web","Wet","White","Willow","Wing","Yellow"]
+_CANON_SUFFIXES = ["belly","bird","blaze","brook","burr","claw","cloud","dapple","ear","eye","face","fall","fang","feather","fern","flight","flower","foot","frost","fur","heart","leaf","leg","mist","nose","pelt","pool","poppy","shine","step","storm","stream","stripe","tail","throat","tooth","whisker","wind","wing","wish"]
 def _restrict_canon_pool(pool, allowed):
   if isinstance(pool, list):
     pool[:] = [v for v in pool if v in allowed] or list(allowed)
@@ -27,6 +27,15 @@ def _restrict_canon_pool(pool, allowed):
       _restrict_canon_pool(value, allowed)
 Name.names_dict["normal_prefixes"][:] = _CANON_PREFIXES
 Name.names_dict["normal_suffixes"][:] = _CANON_SUFFIXES
+# Approved outsider names remain separate from automatic Clan prefixes.
+_CANON_OUTSIDER_ADDITIONS = ["Sol","Jingo","Hussar","Fritz","Pod","Jet","Merry","Chirp","Speckle","Smoky","Floss","Purdy"]
+_outsider_pool = Name.names_dict.get("loner_names")
+if isinstance(_outsider_pool, list):
+  _outsider_pool.extend(n for n in _CANON_OUTSIDER_ADDITIONS if n not in _outsider_pool)
+elif isinstance(_outsider_pool, dict):
+  _loner_pool = _outsider_pool.get("loner")
+  if isinstance(_loner_pool, list):
+    _loner_pool.extend(n for n in _CANON_OUTSIDER_ADDITIONS if n not in _loner_pool)
 for _key in ("clan_prefixes", "colour_prefixes", "biome_prefixes", "eye_prefixes"):
   _restrict_canon_pool(Name.names_dict.get(_key), _CANON_PREFIXES)
 for _key in ("pelt_suffixes", "tortie_pelt_suffixes", "biome_suffixes"):
