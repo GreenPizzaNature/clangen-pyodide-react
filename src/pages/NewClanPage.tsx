@@ -210,6 +210,8 @@ function NewClanPage() {
             ></input>
             <label htmlFor="expanded-radio">Expanded</label>
           </div>
+          <div className="radio-row"><input type="radio" name="game-mode" id="generations-radio" value="generations" checked={gamemode==="generations"} onChange={()=>chooseMode("generations")}/><label htmlFor="generations-radio">Generations</label></div>
+          {gamemode==="generations"&&<p>Grow family trees with more frequent planned litters, reduced random mortality and less Clan drama.</p>}
         </fieldset>
 
         <fieldset>

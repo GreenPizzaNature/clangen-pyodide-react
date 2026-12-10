@@ -472,6 +472,9 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     desires=[_parenthood_record(p)["desire"] for p in (first_parent,second_parent) if p is not None]
     boosts=[.65 if d<35 else 1.15 if d<60 else 1.65 if d<80 else 2.2 if d<95 else 3.0 for d in desires]
     factor*=sum(boosts)/len(boosts)
+    if clangensim_data.get("generations"):
+      factor*=2.0
+      if any(_parenthood_count(p)==0 for p in (first_parent,second_parent) if p is not None):factor*=1.5
     if not _feature_enabled('mate formation') and second_parent is None:factor*=1.25
   else:
     factor*=.18 if any(intents) else .055
@@ -1943,6 +1946,8 @@ def initialize_starting_cats():
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
 def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, members, season):
+  generations = game_mode=="generations"
+  if generations:game_mode="expanded"
   dawn = game_mode.startswith("dawn:")
   background = game_mode.split(":",1)[1] if dawn else None
   if dawn: game_mode = "expanded"
@@ -1990,6 +1995,10 @@ def create_clan(clan_name, leader, deputy, med_cat, biome, camp, game_mode, memb
     "fading": False,
     "same sex adoption": False,
   })
+  if generations:
+    clangensim_data["generations"]=True
+    game.clan.clan_settings.update({key:False for key in ("justice system","clan politics","mate formation","story arcs","social drama","career events","medical expansion","rival simulation","war captures","cross clan relationships","elite teams","cat autonomy")})
+    game.clan.clan_settings.update({"single parentage":True,"medicine cat relationships":True,"difficulty easy":True,"difficulty hard":False})
   _initialize_closed_clan()
   #game.clan.starclan_cats.clear()
   game.cur_events_list.clear()
@@ -5061,6 +5070,7 @@ def _century_loss_count(n):
   if n<=40:return min(n-8,round(n*random.uniform(.15,.25)))
   return min(n-10,round(n*random.uniform(.22,.35)))
 def _century_disaster():
+  if clangensim_data.get("generations"):return
   moon=game.clan.age
   if moon<=0:return
   if clangensim_data.get("last_disaster_roll")==moon:return
@@ -5445,11 +5455,21 @@ def _native_moonskip():
   cough_before=_cough_prepare()
   _learning_recovery_snapshot.clear()
   _learning_recovery_snapshot.update(c.ID for c in Cat.all_cats.values() if _survival_active(c) and _recovery_blocks_learning(c))
+  # Temporarily reduce native random death and illness/injury incidence for this save only.
+  adjusted=[]
+  if clangensim_data.get("generations"):
+    for section,keys,mult in (("death_related",("leader_death_chance","classic_death_chance","expanded_death_chance","cruel season_death_chance"),5),("condition_related",("expanded_illness_chance","expanded_injury_chance"),3)):
+      config=game.config[section]
+      for key in keys:
+        if key in config:
+          adjusted.append((config,key,config[key]));config[key]*=mult
   try:
     events_class.one_moon()
   except Exception:
     _learning_recovery_snapshot.clear()
     raise
+  finally:
+    for config,key,value in adjusted:config[key]=value
   _cough_tick(cough_before)
   _survival_record_native_mates(before_mates)
   arrivals = _review_newcomers()
@@ -5743,7 +5763,7 @@ def get_clan_info():
   clan_info = {
     "name": game.clan.name + "Clan",
     "age": game.clan.age,
-    "gameMode": "dawn" if "dawn" in clangensim_data else game.clan.game_mode,
+    "gameMode": "generations" if clangensim_data.get("generations") else "dawn" if "dawn" in clangensim_data else game.clan.game_mode,
     "dawnDay": clangensim_data.get("dawn",{}).get("day",0),
     "season": game.clan.current_season,
     "campBg": game.clan.camp_bg,
