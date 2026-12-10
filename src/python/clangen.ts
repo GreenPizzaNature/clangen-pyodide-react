@@ -387,7 +387,8 @@ class Clangen {
         throw Error("A selected cat doesn't seem to exist!");
       }
       console.error(exception);
-      throw Error("Unknown");
+      const detail = String(exception?.message || exception).trim();
+      throw Error(detail.split("\n").filter(Boolean).pop() || "Patrol setup failed.");
     }
   }
 
