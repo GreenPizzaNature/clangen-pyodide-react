@@ -6,6 +6,7 @@ import type {TrainingRow,TrainingHistory} from "../python/trainingTypes";
 const roles=[["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
 export default function TrainingPage(){
  const [mentors,setMentors]=useState<Awaited<ReturnType<typeof clangenRunner.getMentorship>>>([]);
+ const [freeOnly,setFreeOnly]=useState(false);
  const [mentorChoices,setMentorChoices]=useState<Record<string,string>>({});
  const [rows,setRows]=useState<TrainingRow[]>([]);
  const [history,setHistory]=useState<TrainingHistory[]>([]);
@@ -27,9 +28,26 @@ export default function TrainingPage(){
  <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
- <details className="manage-section"><summary>Mentorship management</summary>
- <h3>Assign mentors</h3>{rows.map(c=>{const options=mentors.filter(m=>m.eligible&&(c.role==="apprentice"?["warrior","leader","deputy"].includes(m.role):m.role===c.role.replace(" apprentice","")));const selected=mentorChoices[c.id]||"";return <div key={c.id} style={{margin:"12px 0"}}><b>{c.name}</b> · {c.mentor||"Unassigned"}<div><select value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · Mentoring {Math.round(m.skill)}</option>)}</select> <button disabled={busy||!selected} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button></div></div>;})}
- <h3>Mentor records</h3>{mentors.map(m=><details key={m.id}><summary>{m.name} · Mentoring {Math.round(m.skill)}/100 {m.blocked?"· Blacklisted":""}</summary><p>{m.sessions} lessons · {m.successful} successful · {m.reassigned} reassignments · {m.graduates} former apprentices graduated</p><button disabled={busy} onClick={()=>run(()=>clangenRunner.setMentorBlacklist(m.id,!m.blocked))}>{m.blocked?"Reinstate":"Blacklist"}</button>{m.history.map((h,i)=><p key={i}>Moon {h.moon}: {h.text}</p>)}</details>)}</details>
+ <details className="manage-section" open><summary>Mentorship management</summary>
+ <h3>Assign mentors</h3>
+ <p>Unassigned apprentices appear first. Mentors without apprentices are listed first, then by mentoring skill.</p>
+ <label><input type="checkbox" checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/> Show only mentors without other apprentices</label>
+ <p>{rows.filter(c=>!c.mentorID).length} unassigned · {rows.filter(c=>!!c.mentorID).length} assigned</p>
+ {[...rows].sort((a,b)=>Number(!!a.mentorID)-Number(!!b.mentorID)||a.name.localeCompare(b.name)).map(c=>{
+ const load=(id:string)=>rows.filter(a=>a.mentorID===id&&a.id!==c.id);
+ const options=mentors.filter(m=>m.eligible&&(c.role==="apprentice"?["warrior","leader","deputy"].includes(m.role):m.role===c.role.replace(" apprentice",""))&&(!freeOnly||load(m.id).length===0)).sort((a,b)=>load(a.id).length-load(b.id).length||b.skill-a.skill||a.name.localeCompare(b.name));
+ const selected=options.find(m=>m.id===mentorChoices[c.id])?.id||"";
+ const recommended=options.find(m=>m.id!==c.mentorID);
+ return <div key={c.id} style={{margin:"12px 0",padding:"10px",border:"1px solid currentColor",borderRadius:8}}>
+ <b><Link to={`/cats/${c.id}`}>{c.name}</Link></b> · {c.age} moons · {c.role}
+ <p>Current mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:<strong>Unassigned</strong>}</p>
+ <div style={{display:"flex",flexWrap:"wrap",gap:8}}><select style={{maxWidth:"100%",minWidth:0}} aria-label={`Mentor for ${c.name}`} value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · {load(m.id).length?load(m.id).length+" other apprentice(s)":"Free"} · Skill {Math.round(m.skill)}{m.id===c.mentorID?" · Current":""}</option>)}</select>
+ <button disabled={busy||!selected||selected===c.mentorID} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button>
+ {!c.mentorID&&recommended&&<button disabled={busy} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,recommended.id))}>Assign recommended: {recommended.name}</button>}</div>
+ {selected&&load(selected).length>0&&<p>Already mentoring: {load(selected).map(a=>a.name).join(", ")}</p>}
+ {!options.length&&<p>No eligible mentors match this filter.</p>}
+ </div>;})}
+ <h3>Mentor records</h3>{mentors.map(m=><details key={m.id}><summary>{m.name} · Mentoring {Math.round(m.skill)}/100 {m.blocked?"· Blacklisted":""}</summary><p>Current apprentices: {rows.filter(c=>c.mentorID===m.id).map(c=>c.name).join(", ")||"None"}</p><p>{m.sessions} lessons · {m.successful} successful · {m.reassigned} reassignments · {m.graduates} former apprentices graduated</p><button disabled={busy} onClick={()=>run(()=>clangenRunner.setMentorBlacklist(m.id,!m.blocked))}>{m.blocked?"Reinstate":"Blacklist"}</button>{m.history.map((h,i)=><p key={i}>Moon {h.moon}: {h.text}</p>)}</details>)}</details>
  <div className="manage-summary"><div>Need lessons<strong>{needsLessons.length}</strong></div><div>Field experience<strong>{fieldReady.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
  <button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all who need lessons ({available.length})</button>
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
