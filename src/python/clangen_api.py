@@ -17,8 +17,8 @@ from scripts.cat.history import History
 from scripts.cat.names import Name
 
 # Book 1 canon naming pool; expand as subsequent books are reviewed.
-_CANON_PREFIXES = ["Ash","Black","Blue","Boulder","Bright","Brindle","Broken","Brown","Claw","Crooked","Dapple","Dark","Dawn","Dust","Fire","Frost","Golden","Gray","Half","Lion","Little","Long","Mouse","Night","Oak","One","Patch","Raven","Red","Rose","Running","Sand","Small","Speckle","Spotted","Stumpy","Tall","Tiger","Wet","White","Willow","Yellow"]
-_CANON_SUFFIXES = ["claw","cloud","ear","eye","face","fang","flower","foot","fur","heart","leaf","nose","pelt","storm","stripe","tail","wind"]
+_CANON_PREFIXES = ["Ash","Bark","Black","Blue","Bone","Boulder","Bracken","Bramble","Bright","Brindle","Broken","Brown","Cedar","Cinder","Claw","Cloud","Crooked","Dapple","Dark","Dawn","Dead","Dust","Feather","Fern","Fire","Frost","Golden","Gorse","Gray","Half","Heavy","Jagged","Leopard","Lion","Little","Long","Loud","Misty","Morning","Moss","Mouse","Mud","Night","Oak","One","Patch","Primrose","Rain","Raven","Red","Reed","Rose","Rowan","Running","Russet","Sand","Shade","Silver","Small","Snow","Soot","Sorrel","Speckle","Spotted","Stone","Storm","Stumpy","Swift","Tall","Tangle","Tawny","Thorn","Tiger","Torn","Vole","Web","Wet","White","Willow","Yellow"]
+_CANON_SUFFIXES = ["belly","brook","burr","claw","cloud","dapple","ear","eye","face","fang","flower","foot","fur","heart","leaf","nose","pelt","pool","poppy","step","storm","stream","stripe","tail","throat","tooth","whisker","wind","wish"]
 def _restrict_canon_pool(pool, allowed):
   if isinstance(pool, list):
     pool[:] = [v for v in pool if v in allowed] or list(allowed)
