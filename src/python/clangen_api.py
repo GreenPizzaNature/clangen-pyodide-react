@@ -3571,19 +3571,27 @@ type(events_class).ceremony = _survival_ceremony
 
 _original_survival_perform_ceremonies = type(events_class).perform_ceremonies
 def _survival_perform_ceremonies(self, cat):
-  leader = game.clan.leader
-  if _survival_active(cat) and _survival_active(leader) and cat.status == "kitten" and cat.moons == 5:
-    trait = _survival_trait_label(leader)
-    chance = {"cruel": 0.40, "bloodthirsty": 0.25, "reckless": 0.15}.get(trait, 0)
-    if chance and random.random() < chance:
-      mentors = [c for c in Cat.all_cats.values() if _survival_active(c) and c.status in ("warrior", "deputy", "leader") and not c.not_working()]
-      if mentors:
-        old_name = str(cat.name)
-        self.ceremony(cat, "apprentice")
-        _survival_rep_add(leader, "harsh")
-        game.cur_events_list.append(Single_Event(f"{leader.name} orders {old_name} to begin training a moon early, despite concerns from the nursery.", "ceremony", [leader.ID, cat.ID]))
-        _survival_role_event(cat, leader, f"{cat.name} feels pressured by {leader.name}.", {"trust": -3, "comfortable": -3})
-  return _original_survival_perform_ceremonies(self, cat)
+  leader=game.clan.leader
+  if _survival_active(leader) and not clangensim_data.get("generations"):
+    policy=clangensim_data.get("apprenticeship_law_v1")
+    if not policy or policy.get("leader")!=leader.ID:
+      previous=policy.get("age",6) if policy else 6
+      trait=_survival_trait_label(leader)
+      weights={"cruel":[2,4,8,16,30,40],"bloodthirsty":[1,3,6,15,25,50],"reckless":[0,0,0,5,20,75],"strict":[0,0,0,0,15,85]}.get(trait,[0,0,0,0,0,100])
+      age=random.choices([1,2,3,4,5,6],weights=weights)[0]
+      policy={"leader":leader.ID,"age":age}
+      clangensim_data["apprenticeship_law_v1"]=policy
+      if age!=previous:
+        game.cur_events_list.append(Single_Event(f"{leader.name} establishes a Clan-wide law: all kits must begin apprenticeship at {age} moon{'s' if age!=1 else ''}.",["ceremony"],[leader.ID]))
+        if age<6:_survival_rep_add(leader,"harsh")
+    age=policy["age"]
+    if _training_member(cat) and cat.status=="kitten" and age<=cat.moons<6:
+      old_name=str(cat.name)
+      self.ceremony(cat,"apprentice")
+      if cat.status=="apprentice":
+        game.cur_events_list.append(Single_Event(f"{old_name} begins training under the Clan's new apprenticeship law.",["ceremony"],[leader.ID,cat.ID]))
+        _survival_role_event(cat,leader,f"{cat.name} feels pressured by the early apprenticeship law.",{"trust":-3,"comfortable":-3})
+  return _original_survival_perform_ceremonies(self,cat)
 
 type(events_class).perform_ceremonies = _survival_perform_ceremonies
 
