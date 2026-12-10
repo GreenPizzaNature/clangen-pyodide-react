@@ -88,6 +88,17 @@ _configure_survival_mortality()
 current_patrols = {}
 clangensim_data = {}
 
+# Generations disables native murder before victim selection or death.
+# Read the current save on every call, so switching clans is safe.
+_original_native_murder = type(events_class).handle_murder
+
+def _survival_native_murder(self, cat):
+  if clangensim_data.get("generations"):
+    return None
+  return _original_native_murder(self, cat)
+
+type(events_class).handle_murder = _survival_native_murder
+
 with open("resources/clansettings.json", "r", encoding="utf-8") as f:
     settings_dict = json.load(f)
 
