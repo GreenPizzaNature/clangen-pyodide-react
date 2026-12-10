@@ -460,7 +460,8 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   population=len(living)
   young=sum(c.moons<12 for c in living)
   mated=second_parent is not None and second_parent.ID in first_parent.mate and first_parent.ID in second_parent.mate and not affair
-  scale=.42 if mated else .72
+  # Increase planned litters, especially for unmated generation challenges.
+  scale=.28 if mated else .30
   if population<=12 and young<3:scale*=.60
   elif population<=25 and young<3:scale*=.80
   if young>=max(5,population*.30):scale*=1.6
@@ -471,10 +472,13 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     desires=[_parenthood_record(p)["desire"] for p in (first_parent,second_parent) if p is not None]
     boosts=[.65 if d<35 else 1.15 if d<60 else 1.65 if d<80 else 2.2 if d<95 else 3.0 for d in desires]
     factor*=sum(boosts)/len(boosts)
+    if not _feature_enabled('mate formation') and second_parent is None:factor*=1.25
   else:
     factor*=.18 if any(intents) else .055
-  # Cap the per-check chance at 20% to retain variation and cooldowns.
-  return max(5.0, chance * scale / factor)
+  # Keep accidental pregnancies at their previous baseline; planned litters can reach 25% per check.
+  if not all(intents):
+    scale*= (.42 if mated else .72)/(.28 if mated else .30)
+  return max(4.0 if all(intents) else 5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
