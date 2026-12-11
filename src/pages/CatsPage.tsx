@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { clangenRunner } from "../python/clangenRunner";
 import { Link, useSearchParams } from "react-router";
 import CatDisplay from "../components/CatDisplay";
@@ -87,7 +88,7 @@ function CatsPage() {
   return (
     <BasePage crumbs={crumbs}>
       <h2>Cats</h2>
-      <p><Link to="/skills">Compare Clan skills and natural talents</Link> · <Link to="/allegiances">Allegiances</Link></p>
+      <p><Link to="/skills">{tr("Compare Clan skills and natural talents")}</Link> · <Link to="/allegiances">Allegiances</Link></p>
       <div className="cats-list__nav">
         <div className="button-row" style={{ marginLeft: "0.25em" }}>
           {showLiving && (
@@ -184,13 +185,13 @@ function CatsPage() {
 
       {error && <p role="alert">{error}</p>}
       {screenState === "pending_recruits" && <p>These visitors are awaiting your approval. They are not active Clan members until accepted. {pendingCount === 0 && "No pending recruits."}</p>}
-      <div className="manage-filters"><label>Find cat<input type="text" value={nameSearch} onChange={e=>setNameSearch(e.target.value)} placeholder="Name"/></label><label>Role<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">All roles</option>{Array.from(new Set(cats.map(displayRole))).sort().map(role=><option key={role} value={role}>{role}</option>)}</select></label><label>Sort<select value={sort} onChange={e=>setSort(e.target.value)}><option value="default">Clan order</option><option value="name">Name A–Z</option><option value="young">Youngest first</option><option value="old">Oldest first</option></select></label></div>
+      <div className="manage-filters"><label>{tr("Find cat")}<input type="text" value={nameSearch} onChange={e=>setNameSearch(e.target.value)} placeholder="Name"/></label><label>{tr("Role")}<select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">{tr("All roles")}</option>{Array.from(new Set(cats.map(displayRole))).sort().map(role=><option key={role} value={role}>{role}</option>)}</select></label><label>{tr("Sort")}<select value={sort} onChange={e=>setSort(e.target.value)}><option value="default">{tr("Clan order")}</option><option value="name">{tr("Name A–Z")}</option><option value="young">{tr("Youngest first")}</option><option value="old">{tr("Oldest first")}</option></select></label></div>
       <div className="cats-list__container">
         <div className="cats-list">
           {[...cats].filter(c=>c.name.display.toLowerCase().includes(nameSearch.trim().toLowerCase())&&(roleFilter==="all"||displayRole(c)===roleFilter)).sort((a,b)=>sort==="name"?a.name.display.localeCompare(b.name.display):sort==="young"?a.moons-b.moons:sort==="old"?b.moons-a.moons:0).map((cat) => {
             if (screenState === "pending_recruits") {
               if (!cat.pendingRecruit || cat.dead) return null;
-              return <div key={cat.ID} className="cat"><Link to={`/cats/${cat.ID}`}><CatDisplay cat={cat} w="75px" h="75px" /><div>{cat.name.display}</div></Link><div>{cat.moons} moons · {cat.trait}</div><div style={{display:"flex",flexWrap:"wrap",gap:".3em"}}><button disabled={busy} onClick={() => decide(cat.ID, true)}>Accept</button><button disabled={busy} onClick={() => decide(cat.ID, false)}>Decline</button></div></div>;
+              return <div key={cat.ID} className="cat"><Link to={`/cats/${cat.ID}`}><CatDisplay cat={cat} w="75px" h="75px" /><div>{cat.name.display}</div></Link><div>{cat.moons} moons · {cat.trait}</div><div style={{display:"flex",flexWrap:"wrap",gap:".3em"}}><button disabled={busy} onClick={() => decide(cat.ID, true)}>{tr("Accept")}</button><button disabled={busy} onClick={() => decide(cat.ID, false)}>{tr("Decline")}</button></div></div>;
             }
             if (
               screenState === "dark_forest" &&
@@ -223,7 +224,7 @@ function CatsPage() {
                 <div className="cat">
                   <CatDisplay cat={cat} w="75px" h="75px" />
                   <div>{cat.name.display}</div>
-                  {cat.queenDuty && <small>Queen</small>}
+                  {cat.queenDuty && <small>{tr("Queen")}</small>}
                 </div>
               </Link>
             );
