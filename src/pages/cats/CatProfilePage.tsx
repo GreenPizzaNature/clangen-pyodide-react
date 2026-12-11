@@ -1,3 +1,4 @@
+import {tr} from "../../language";
 import { Cat, Relationship, Condition, Family } from "../../python/types";
 import { clangenRunner } from "../../python/clangenRunner";
 import { useEffect, useState } from "react";
@@ -194,7 +195,7 @@ function CatProfilePage() {
 <details className="profile-group"><summary>Social & family</summary><div className="profile-group-content">
           <div>
             <details className="manage-section">
-              <summary>Relationships</summary>
+              <summary>{tr("Relationships")}</summary>
               <div className="details-content">
                 <RelationshipsDisplay key={catID} relationships={relationships} cat={cat} />
               </div>
@@ -221,7 +222,7 @@ function CatProfilePage() {
               <h4>Work preferences &amp; career</h4>
               <p>Enjoys: {cat.development.enjoys} · Dislikes: {cat.development.dislikes}</p>
               <p>Career ambition: {cat.development.career??"not yet chosen"}{cat.development.career&&(" · "+(cat.development.careerAchieved?"achieved":cat.development.careerProgress+"/85"))}</p>
-              <h4>Parenting</h4><p>Parenting style: {cat.development.parenting}</p>
+              <h4>{tr("Parenting")}</h4><p>Parenting style: {cat.development.parenting}</p>
               <p>Upbringing: {cat.development.upbringing.support} supportive, {cat.development.upbringing.pressure} pressured, {cat.development.upbringing.neglect} neglected parent-moons</p>
               <h4>Fears</h4>{Object.keys(cat.development.fears).length?Object.entries(cat.development.fears).map(([k,v])=><p key={k}>{k}: {v}/100</p>):<p>No recorded fears.</p>}
             </div></details></div>}
