@@ -129,6 +129,20 @@ type(events_class).handle_murder = _survival_native_murder
 with open("resources/clansettings.json", "r", encoding="utf-8") as f:
     settings_dict = json.load(f)
 
+def _repair_missing_ranks():
+  if not game.clan:return
+  for c in Cat.all_cats.values():
+    if c.dead or c.outside or c.exiled or c.status is not None:continue
+    if game.clan.leader is c:rank="leader"
+    elif game.clan.deputy is c:rank="deputy"
+    elif c.moons==0:rank="newborn"
+    elif c.moons<6:rank="kitten"
+    elif c.moons<12:rank="apprentice"
+    else:rank="warrior"
+    c.status=rank
+    c.name.status=rank
+    print(f"Recovered missing rank for {c.ID}: {rank}")
+
 def load_clan():
   global clangensim_data
   clangensim_data = {}
@@ -157,6 +171,7 @@ def load_clan():
       saved_settings=clangensim_data.get("clan_settings_v1",{})
       if isinstance(saved_settings,dict):game.clan.clan_settings.update(saved_settings)
       clangensim_data.pop("survival_illnesses", None)
+      _repair_missing_ranks()
       _initialize_closed_clan()
       _migrate_grief_severity()
       _restore_manual_mentors()
@@ -2151,7 +2166,10 @@ def get_random_cat_name(cat_id):
 def edit_cat(cat_id, editObj):
   edit = editObj.to_py()
   cat = Cat.all_cats[cat_id]
-  requested_role=edit["status"]
+  requested_role=edit.get("status") or cat.status
+  if requested_role not in ("newborn","kitten","apprentice","warrior","medicine cat apprentice","medicine cat","mediator apprentice","mediator","elder","leader","deputy","queen","loner","rogue","kittypet","former Clancat"):
+    raise ValueError("Invalid cat rank; select a valid role.")
+  edit["status"]=requested_role
   if requested_role=="queen":
     if not _training_member(cat) or cat.moons<12 or cat.status not in ("warrior","elder","mediator"):
       raise ValueError("Only eligible adult Clan members can become nursery caretakers.")
@@ -5553,6 +5571,7 @@ def _story_tick():
     emit(arc,_STORY_TEMPLATES[kind][1]);break
 
 def _native_moonskip():
+  _repair_missing_ranks()
   _repair_admitted_members()
   _story_archive()
   _initialize_closed_clan()
@@ -5884,6 +5903,7 @@ def get_random_clan_name():
 def get_clan_info():
   if not game.clan:
     return None
+  _repair_missing_ranks()
   clan_info = {
     "name": game.clan.name + "Clan",
     "age": game.clan.age,
