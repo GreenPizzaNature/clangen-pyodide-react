@@ -368,6 +368,37 @@ Object.assign(korean, {
   "New Patrol": "새 순찰",
   "No cats in the Clan can currently patrol. Cats without major injuries or illnesses can patrol once every moon.": "현재 순찰 가능한 클랜원이 없습니다. 심각한 부상이나 질병이 없는 고양이는 한 달에 한 번 순찰할 수 있습니다."
 });
+Object.assign(korean, {
+  "Season:": "계절:",
+  "Game Mode:": "게임 모드:",
+  "Leaf-bare": "잎 없는 철 (겨울)",
+  "Leaf-fall": "낙엽철 (가을)",
+  "Newleaf": "새잎철 (봄)",
+  "Greenleaf": "푸른잎철 (여름)",
+  "generations": "세대",
+  "classic": "클래식",
+  "expanded": "확장",
+  "dawn": "클랜의 여명",
+  "weeks": "주",
+  "days": "일",
+  "Moon": "달",
+  "New Clan": "새 클랜",
+  "Import Save": "저장 파일 불러오기",
+  "Export Save": "저장 파일 내보내기",
+  "Credits": "제작진",
+  "Source Code": "소스 코드",
+  "Bugs & Feedback": "오류 및 의견",
+  "Changelog": "업데이트 기록",
+  "FAQ": "자주 묻는 질문",
+  "Welcome to": "환영합니다:",
+  "Welcome to ClanGen Simulator, an unofficial project that aims to simulate Clan Generator in your browser. This site is a work in progress, so some features may be missing and there may be bugs.": "ClanGen Simulator에 오신 것을 환영합니다! 이 프로젝트는 브라우저에서 Clan Generator를 실행할 수 있도록 만든 비공식 프로젝트입니다. 아직 개발 중이므로 일부 기능이 없거나 오류가 발생할 수 있습니다.",
+  "Your browser does not support opening this site in multiple tabs.": "현재 브라우저에서는 이 사이트를 여러 탭에서 열 수 없습니다.",
+  "If you try, data may be lost.": "여러 탭에서 열면 데이터가 손실될 수 있습니다.",
+  "Important notice for iOS users:": "iOS 사용자 중요 안내:",
+  "Browsers on iOS phones (and Safari on computers) will automatically delete all stored data on a website after seven days without use. Please back up your save data if it is important to you.": "iOS 휴대전화의 브라우저와 컴퓨터의 Safari에서는 사이트를 7일 동안 사용하지 않으면 저장된 데이터가 자동으로 삭제될 수 있습니다. 중요한 저장 데이터는 백업해 주세요.",
+  "Current Clangen version:": "현재 ClanGen 버전:",
+  "Importing a save or starting a new Clan will delete your existing Clan. Be careful.": "저장 파일을 불러오거나 새 클랜을 시작하면 기존 클랜이 삭제됩니다. 주의하세요."
+});
 export function language(){return localStorage.getItem("clangen-language")==="ko"?"ko":"en";}
 export function tr(value:string){return language()==="ko"?(korean[value]??value):value;}
 export function setLanguage(value:string){localStorage.setItem("clangen-language",value==="ko"?"ko":"en");document.documentElement.lang=language();}
