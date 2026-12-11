@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import Checkbox from "./generic/Checkbox";
 import { Cat } from "../python/types";
 import CatDisplay from "./CatDisplay";
@@ -166,18 +167,18 @@ function CatSearch({
       <div className="cat-search-filters">
         <input
           type="text"
-          placeholder="Search by name..."
+          placeholder={tr("Search by name...")}
           value={searchName}
           onChange={(e) => setSearchName(e.target.value)}
         />
         <details>
-          <summary>Status Filters</summary>
+          <summary>{tr("Status Filters")}</summary>
           <ul>
             {Object.keys(filters["status"]).map((name) => {
               return (
                 <Checkbox
                   key={name}
-                  label={name}
+                  label={tr(name)}
                   checked={filters["status"][name]}
                   onChange={() => toggleFilter("status", name)}
                 />
@@ -188,25 +189,21 @@ function CatSearch({
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("status", true)}
-            >
-              Select All
-            </button>
+            >{tr("Select All")}</button>
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("status", false)}
-            >
-              Deselect All
-            </button>
+            >{tr("Deselect All")}</button>
           </div>
         </details>
         <details>
-          <summary>Experience Filters</summary>
+          <summary>{tr("Experience Filters")}</summary>
           <ul>
             {Object.keys(filters["experience"]).map((name) => {
               return (
                 <Checkbox
                   key={name}
-                  label={name}
+                  label={tr(name)}
                   checked={filters["experience"][name]}
                   onChange={() => toggleFilter("experience", name)}
                 />
@@ -217,32 +214,28 @@ function CatSearch({
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("experience", true)}
-            >
-              Select All
-            </button>
+            >{tr("Select All")}</button>
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("experience", false)}
-            >
-              Deselect All
-            </button>
+            >{tr("Deselect All")}</button>
           </div>
         </details>
         <details>
-          <summary>Affiliation Filters</summary>
+          <summary>{tr("Affiliation Filters")}</summary>
           <ul>
             <Checkbox
-              label="Mentors of selected cats"
+              label={tr("Mentors of selected cats")}
               checked={filters["affiliation"]["apprentice"]}
               onChange={() => toggleFilter("affiliation", "apprentice")}
             />
             <Checkbox
-              label="Apprentices of selected cats"
+              label={tr("Apprentices of selected cats")}
               checked={filters["affiliation"]["mentor"]}
               onChange={() => toggleFilter("affiliation", "mentor")}
             />
             <Checkbox
-              label="Mates of selected cats"
+              label={tr("Mates of selected cats")}
               checked={filters["affiliation"]["mates"]}
               onChange={() => toggleFilter("affiliation", "mates")}
             />
@@ -251,15 +244,11 @@ function CatSearch({
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("affiliation", true)}
-            >
-              Select All
-            </button>
+            >{tr("Select All")}</button>
             <button
               tabIndex={0}
               onClick={() => toggleAllFilters("affiliation", false)}
-            >
-              Deselect All
-            </button>
+            >{tr("Deselect All")}</button>
           </div>
         </details>
       </div>
@@ -280,7 +269,7 @@ function CatSearch({
                       <CatDisplay cat={cat} w="75px" h="75px" />
                       <div>{cat.name.display}</div>
                       <div className="cat-search-select-status">
-                        {cat.status}
+                        {tr(cat.status)}
                       </div>
                     </div>
                   }
@@ -299,7 +288,7 @@ function CatSearch({
             <TbCaretLeftFilled />
           </button>
           <div>
-            {currentPage + 1} of {numPages}
+            {currentPage + 1} {tr("of")} {numPages}
           </div>
           <button
             tabIndex={0}
@@ -316,19 +305,13 @@ function CatSearch({
             tabIndex={0}
             onClick={() => appendRandom()}
             disabled={selectedCats.length == maxSelection}
-          >
-            Add Random
-          </button>
-          <button tabIndex={0} onClick={() => appendRandom(maxSelection, true)}>
-            Select Random Group
-          </button>
+          >{tr("Add Random")}</button>
+          <button tabIndex={0} onClick={() => appendRandom(maxSelection, true)}>{tr("Select Random Group")}</button>
           <button
             tabIndex={0}
             onClick={() => setSelectedCats([])}
             disabled={selectedCats.length == 0}
-          >
-            Deselect All
-          </button>
+          >{tr("Deselect All")}</button>
         </div>
       </div>
     </div>
