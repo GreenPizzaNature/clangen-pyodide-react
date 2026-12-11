@@ -1,4 +1,5 @@
 import {tr,language,setLanguage} from "../language";
+import {setCustomCss} from "../utils";
 import { useEffect, useState } from "react";
 import Checkbox from "../components/generic/Checkbox";
 import { clangenRunner } from "../python/clangenRunner";
@@ -64,7 +65,7 @@ function SettingsPage() {
   const [showExpValue, setShowExpValue] = useState(false);
   const [shading, setShading] = useState(false);
   const [saveAsZip, setSaveAsZip] = useState(false);
-  const [siteTheme, setSiteTheme] = useState("");
+  const [siteTheme, setSiteTheme] = useState(()=>localStorage.getItem("site-theme")||"auto");
   const navigator = useNavigate();
 
   const siteThemes: SelectOption[] = [
@@ -219,7 +220,13 @@ function SettingsPage() {
       />
       <Select
         label={tr("Site theme")}
-        onChange={(value: string) => setSiteTheme(value)}
+        onChange={(value: string) => {
+          setSiteTheme(value);
+          localStorage.setItem("site-theme",value);
+          setCustomCss();
+          const customCssElement=document.getElementById("custom-css");
+          if(customCssElement)customCssElement.textContent="";
+        }}
         options={siteThemes}
         value={siteTheme}
         noEmpty={true}
