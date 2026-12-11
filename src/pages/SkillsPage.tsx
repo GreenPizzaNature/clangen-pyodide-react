@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import BasePage from "../layout/BasePage";
@@ -54,24 +55,24 @@ export default function SkillsPage(){
   }).filter(x=>(role==="all"||x.cat.status===role)&&(!specialists||x.specialist)&&x.cat.name.display.toLowerCase().includes(search.trim().toLowerCase())&&(mode!=="mentor"||eligible.includes(x.cat.ID)&&x.cat.canWork));
   rows.sort((a,b)=>b.score-a.score||b.level-a.level||a.cat.name.display.localeCompare(b.cat.name.display));
   return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/skills",label:"Skills"}]}>
-    <h2>Clan skills</h2>
-    {error&&<p role="alert">{error} <button onClick={refresh}>Retry</button></p>}
-    {loading?<p>Loading skills…</p>:<>
+    <h2>{tr("Clan skills")}</h2>
+    {error&&<p role="alert">{error} <button onClick={refresh}>{tr("Retry")}</button></p>}
+    {loading?<p>{tr("Loading skills…")}</p>:<>
       <div style={{display:"flex",flexWrap:"wrap",gap:6,margin:"12px 0"}}>{["Overview","Specialists","Rankings"].map(v=><button key={v} className={view===v?"btn-primary":"btn-secondary"} onClick={()=>{setView(v);setSpecialists(v==="Specialists");setSkill("overall");setMode("learned");}}>{v}</button>)}</div>
-      {view==="Overview"?<><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>{[["Cats",cats.length],["Skills",groups.reduce((n,g)=>n+g.skills.length,0)],["Specialists",cats.filter(c=>c.specializedSkills?.some(s=>s.level>=80)).length],["Mastered skills",cats.reduce((n,c)=>n+(c.specializedSkills||[]).filter(s=>s.level>=95).length,0)]] .map(([label,value])=><div key={label} style={{border:"1px solid currentColor",borderRadius:8,padding:10}}><small>{label}</small><h3 style={{margin:4}}>{value}</h3></div>)}</div><h3>Clan strengths</h3>{groups.map(g=>{const values=cats.flatMap(c=>(c.specializedSkills||[]).filter(s=>g.skills.includes(s.name)).map(s=>s.level));const avg=values.length?values.reduce((a,b)=>a+b,0)/values.length:0;return <details key={g.label} style={{padding:"8px 0",borderBottom:"1px solid currentColor"}}><summary>{g.label} · {format(avg)}/100</summary><progress max={100} value={avg} style={{width:"100%"}}/>{g.skills.map(k=>{const best=[...cats].sort((a,b)=>(b.specializedSkills?.find(s=>s.name===k)?.level||0)-(a.specializedSkills?.find(s=>s.name===k)?.level||0))[0];return <p key={k}>{capital(k)}: {best?<Link to={"/cats/"+best.ID}>{best.name.display} · {format(best.specializedSkills?.find(s=>s.name===k)?.level||0)}</Link>:"—"}</p>})}</details>})}</>:<>
+      {view==="Overview"?<><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>{[["Cats",cats.length],["Skills",groups.reduce((n,g)=>n+g.skills.length,0)],["Specialists",cats.filter(c=>c.specializedSkills?.some(s=>s.level>=80)).length],["Mastered skills",cats.reduce((n,c)=>n+(c.specializedSkills||[]).filter(s=>s.level>=95).length,0)]] .map(([label,value])=><div key={label} style={{border:"1px solid currentColor",borderRadius:8,padding:10}}><small>{label}</small><h3 style={{margin:4}}>{value}</h3></div>)}</div><h3>{tr("Clan strengths")}</h3>{groups.map(g=>{const values=cats.flatMap(c=>(c.specializedSkills||[]).filter(s=>g.skills.includes(s.name)).map(s=>s.level));const avg=values.length?values.reduce((a,b)=>a+b,0)/values.length:0;return <details key={g.label} style={{padding:"8px 0",borderBottom:"1px solid currentColor"}}><summary>{g.label} · {format(avg)}/100</summary><progress max={100} value={avg} style={{width:"100%"}}/>{g.skills.map(k=>{const best=[...cats].sort((a,b)=>(b.specializedSkills?.find(s=>s.name===k)?.level||0)-(a.specializedSkills?.find(s=>s.name===k)?.level||0))[0];return <p key={k}>{capital(k)}: {best?<Link to={"/cats/"+best.ID}>{best.name.display} · {format(best.specializedSkills?.find(s=>s.name===k)?.level||0)}</Link>:"—"}</p>})}</details>})}</>:<>
       <div style={{display:"grid",gap:10,margin:"12px 0"}}>
         <label style={{display:"grid",gap:4}}>Skill category
           <select value={skill} onChange={e=>setSkill(e.target.value)} style={{width:"100%",minHeight:36}}>
-            <option value="overall">Overall skills</option>
+            <option value="overall">{tr("Overall skills")}</option>
             {groups.map(g=><optgroup key={g.label} label={g.label}>{g.skills.map(k=><option key={k} value={k}>{capital(k)}</option>)}</optgroup>)}
           </select>
         </label>
-        <details><summary>More filters</summary>
+        <details><summary>{tr("More filters")}</summary>
           <div style={{display:"grid",gap:10,padding:"8px 0"}}>
-            <label>Rank by <select value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="learned">Learned skill</option><option value="mentor">Potential mentors</option></select></label>
-            <label>Role <select value={role} onChange={e=>setRole(e.target.value)}>{roles.map(r=><option key={r} value={r}>{capital(r)}</option>)}</select></label>
-            {mode==="mentor"&&<label>Apprentice role <select value={mentorRole} onChange={e=>setMentorRole(e.target.value)}>{["apprentice","medicine cat apprentice","mediator apprentice"].map(r=><option key={r} value={r}>{capital(r)}</option>)}</select></label>}
-            <label>Find cat <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name"/></label>
+            <label>{tr("Rank by")}<select value={mode} onChange={e=>setMode(e.target.value as Mode)}><option value="learned">{tr("Learned skill")}</option><option value="mentor">{tr("Potential mentors")}</option></select></label>
+            <label>{tr("Role")}<select value={role} onChange={e=>setRole(e.target.value)}>{roles.map(r=><option key={r} value={r}>{capital(r)}</option>)}</select></label>
+            {mode==="mentor"&&<label>{tr("Apprentice role")}<select value={mentorRole} onChange={e=>setMentorRole(e.target.value)}>{["apprentice","medicine cat apprentice","mediator apprentice"].map(r=><option key={r} value={r}>{capital(r)}</option>)}</select></label>}
+            <label>{tr("Find cat")}<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name"/></label>
             <label><input type="checkbox" checked={specialists} onChange={e=>setSpecialists(e.target.checked)}/> Specialists only (80+)</label>
           </div>
         </details>
@@ -79,9 +80,9 @@ export default function SkillsPage(){
       <h3>{mode==="mentor"?"Top mentors":skill==="overall"?"Top cats overall":"Top "+skill+" cats"}</h3>
       <p style={{fontSize:".85em",margin:"4px 0 12px"}}>{mode==="mentor"?"Mentor score: 65% selected ability, 35% teaching.":skill==="overall"?"Average of all learned skills.":"Learned skill out of 100."} Specialists have at least 80 in the relevant skill.</p>
       {mentorError&&mode==="mentor"&&<p role="alert">{mentorError}</p>}
-      {mode==="mentor"&&mentorLoading?<p>Loading mentors…</p>:<>
+      {mode==="mentor"&&mentorLoading?<p>{tr("Loading mentors…")}</p>:<>
         <div style={{fontSize:".85em",opacity:.8}}>Showing {Math.min(rows.length,limit)} of {rows.length} cats</div>
-        {!rows.length&&<p>No matching cats.</p>}
+        {!rows.length&&<p>{tr("No matching cats.")}</p>}
         {rows.slice(0,limit).map((x,i)=><div key={x.cat.ID} style={{display:"flex",alignItems:"center",gap:8,padding:"10px 0",borderBottom:"1px solid currentColor"}}>
           <b style={{minWidth:"2ch",fontSize:".9em"}}>#{i+1}</b>
           <Link to={`/cats/${x.cat.ID}`}><CatDisplay cat={x.cat} w="48px" h="48px"/></Link>
@@ -97,7 +98,7 @@ export default function SkillsPage(){
             {mode==="mentor"&&<small>Skill {format(x.level)} · Teaching {format(x.teaching)}</small>}
           </div>
         </div>)}
-        {rows.length>limit&&<button style={{marginTop:12}} onClick={()=>setLimit(n=>n+10)}>Show next 10</button>}
+        {rows.length>limit&&<button style={{marginTop:12}} onClick={()=>setLimit(n=>n+10)}>{tr("Show next 10")}</button>}
       </>}
       </>}
     </>}
