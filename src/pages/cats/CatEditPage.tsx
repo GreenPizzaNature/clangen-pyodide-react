@@ -43,6 +43,10 @@ const selectRegularCatOptions = [
     label: "Warrior",
   },
   {
+    value: "queen",
+    label: "Queen / nursery caretaker",
+  },
+  {
     value: "mediator",
     label: "Mediator",
   },
@@ -378,7 +382,7 @@ function CatEditPage() {
       }
       setPrefix(c.name.prefix);
       setSuffix(c.name.suffix);
-      setStatus(c.status);
+      setStatus(c.status==="warrior" && ["permanent queen","nursery caretaker"].includes(c.parenthood?.career||"") ? "queen" : c.status);
       setMates(c.mates.map((mate) => mate.ID));
       setPreventRetire(c.toggles.preventRetire);
       setPreventKits(c.toggles.preventKits);
