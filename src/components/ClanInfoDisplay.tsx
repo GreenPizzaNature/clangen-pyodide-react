@@ -1,3 +1,4 @@
+import {tr,language} from "../language";
 import useClanInfo from "../hooks/useClanInfo";
 import Pluralize from "./generic/Pluralize";
 
@@ -15,10 +16,10 @@ function ClanInfoDisplay() {
       <>
         <div className="clan-name">{clanInfo?.name}</div>
         <div className="clan-moons">
-          {clanInfo?.age} <Pluralize num={clanInfo?.age}>moon</Pluralize>
+          {clanInfo?.age} {language()==="ko"?"달":<Pluralize num={clanInfo?.age}>moon</Pluralize>}
         </div>
-        <div className="clan-season">Season: {clanInfo?.season}</div>
-        <div className="clan-gamemode">Game Mode: {clanInfo?.gameMode}</div>
+        <div className="clan-season">{tr("Season:")} {tr(clanInfo?.season??"")}</div>
+        <div className="clan-gamemode">{tr("Game Mode:")} {tr(clanInfo?.gameMode??"")}</div>
       </>
     </div>
   );
