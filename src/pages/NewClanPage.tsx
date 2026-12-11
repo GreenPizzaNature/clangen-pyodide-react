@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Cat } from "../python/types";
@@ -159,7 +160,7 @@ function NewClanPage() {
     <>
       <form onSubmit={handleSubmit} id="new-clan-form">
         <fieldset>
-          <legend>Clan Name*</legend>
+          <legend>{tr("Clan Name*")}</legend>
           <input
             tabIndex={0}
             type="text"
@@ -183,8 +184,8 @@ function NewClanPage() {
         </fieldset>
 
         <fieldset className="game-mode-options">
-          <legend>Game Mode</legend>
-          <div className="radio-row"><input type="radio" name="game-mode" id="dawn-radio" value="dawn" checked={gamemode==="dawn"} onChange={()=>chooseMode("dawn")}/><label htmlFor="dawn-radio">Dawn of the Clans</label></div>{gamemode==="dawn"&&<p>Founder background <select value={background} onChange={e=>setBackground(e.target.value)}><option>rogue</option><option>loner</option><option>kittypet</option></select></p>}
+          <legend>{tr("Game Mode")}</legend>
+          <div className="radio-row"><input type="radio" name="game-mode" id="dawn-radio" value="dawn" checked={gamemode==="dawn"} onChange={()=>chooseMode("dawn")}/><label htmlFor="dawn-radio">{tr("Dawn of the Clans")}</label></div>{gamemode==="dawn"&&<p>{tr("Founder background")}<select value={background} onChange={e=>setBackground(e.target.value)}><option>{tr("rogue")}</option><option>{tr("loner")}</option><option>{tr("kittypet")}</option></select></p>}
           <div className="radio-row">
             <input
               tabIndex={0}
@@ -195,7 +196,7 @@ function NewClanPage() {
               checked={gamemode==="classic"}
               onChange={(e) => chooseMode(e.target.value)}
             ></input>
-            <label htmlFor="classic-radio">Classic</label>
+            <label htmlFor="classic-radio">{tr("Classic")}</label>
           </div>
 
           <div className="radio-row">
@@ -208,16 +209,16 @@ function NewClanPage() {
               checked={gamemode==="expanded"}
               onChange={(e) => chooseMode(e.target.value)}
             ></input>
-            <label htmlFor="expanded-radio">Expanded</label>
+            <label htmlFor="expanded-radio">{tr("Expanded")}</label>
           </div>
-          <div className="radio-row"><input type="radio" name="game-mode" id="generations-radio" value="generations" checked={gamemode==="generations"} onChange={()=>chooseMode("generations")}/><label htmlFor="generations-radio">Generations</label></div>
-          {gamemode==="generations"&&<p>Grow family trees with more frequent planned litters, reduced random mortality and less Clan drama.</p>}
+          <div className="radio-row"><input type="radio" name="game-mode" id="generations-radio" value="generations" checked={gamemode==="generations"} onChange={()=>chooseMode("generations")}/><label htmlFor="generations-radio">{tr("Generations")}</label></div>
+          {gamemode==="generations"&&<p>{tr("Grow family trees with more frequent planned litters, reduced random mortality and less Clan drama.")}</p>}
         </fieldset>
 
         <fieldset>
           <legend>Cats</legend>
-          {starterLoading && <p role="status">Generating starter cats...</p>}
-          {starterError && <div role="alert"><p>{starterError}</p><button type="button" onClick={loadStarterCats}>Try again</button></div>}
+          {starterLoading && <p role="status">{tr("Generating starter cats...")}</p>}
+          {starterError && <div role="alert"><p>{starterError}</p><button type="button" onClick={loadStarterCats}>{tr("Try again")}</button></div>}
           <div className="select-clan-cats">
             {cats.map((cat) => (
               <div className="clan-cats" key={cat.ID}>
@@ -232,7 +233,7 @@ function NewClanPage() {
           </div>
 
           <fieldset>
-            <legend>{gamemode==="dawn"?"Founder":"Roles*"}</legend><button type="button" onClick={()=>{const adults=cats.filter(c=>c.status==="warrior"||c.status==="elder");if(adults.length)setLeader(adults[Math.floor(Math.random()*adults.length)].ID)}}>Randomize founder</button>
+            <legend>{gamemode==="dawn"?"Founder":"Roles*"}</legend><button type="button" onClick={()=>{const adults=cats.filter(c=>c.status==="warrior"||c.status==="elder");if(adults.length)setLeader(adults[Math.floor(Math.random()*adults.length)].ID)}}>{tr("Randomize founder")}</button>
             <div>
               {gamemode==="dawn"?"Founder":"Leader"}
               <div className="dropdown">
@@ -329,7 +330,7 @@ function NewClanPage() {
           </fieldset>
 
           {gamemode!=="dawn"&&<fieldset>
-            <legend>Other Cats</legend>
+            <legend>{tr("Other Cats")}</legend>
             {cats.map((cat) => {
               const id = `${cat.ID}-cat-checkbox`;
               if (cat.ID === leader) {
@@ -358,10 +359,10 @@ function NewClanPage() {
         </fieldset>
 
         <fieldset>
-          <legend>Camp</legend>
+          <legend>{tr("Camp")}</legend>
 
           <fieldset>
-            <legend>Starting Season</legend>
+            <legend>{tr("Starting Season")}</legend>
             <div className="radio-row">
               <input
                 tabIndex={0}
@@ -371,7 +372,7 @@ function NewClanPage() {
                 name="season"
                 onChange={(e) => setSeason(e.target.value)}
               ></input>
-              <label htmlFor="fall-radio">Leaf-fall (Fall)</label>
+              <label htmlFor="fall-radio">{tr("Leaf-fall (Fall)")}</label>
             </div>
 
             <div className="radio-row">
@@ -383,7 +384,7 @@ function NewClanPage() {
                 name="season"
                 onChange={(e) => setSeason(e.target.value)}
               ></input>
-              <label htmlFor="winter-radio">Leaf-bare (Winter)</label>
+              <label htmlFor="winter-radio">{tr("Leaf-bare (Winter)")}</label>
             </div>
 
             <div className="radio-row">
@@ -396,7 +397,7 @@ function NewClanPage() {
                 defaultChecked
                 onChange={(e) => setSeason(e.target.value)}
               ></input>
-              <label htmlFor="spring-radio">Newleaf (Spring)</label>
+              <label htmlFor="spring-radio">{tr("Newleaf (Spring)")}</label>
             </div>
 
             <div className="radio-row">
@@ -408,11 +409,11 @@ function NewClanPage() {
                 name="season"
                 onChange={(e) => setSeason(e.target.value)}
               ></input>
-              <label htmlFor="summer-radio">Greenleaf (Summer)</label>
+              <label htmlFor="summer-radio">{tr("Greenleaf (Summer)")}</label>
             </div>
           </fieldset>
           <fieldset>
-            <legend>Biome</legend>
+            <legend>{tr("Biome")}</legend>
 
             <div className="radio-row">
               <input
@@ -426,7 +427,7 @@ function NewClanPage() {
                   setCampNum("camp1");
                 }}
               ></input>
-              <label htmlFor="mountain-radio">Mountainous</label>
+              <label htmlFor="mountain-radio">{tr("Mountainous")}</label>
             </div>
 
             <div className="radio-row">
@@ -442,7 +443,7 @@ function NewClanPage() {
                   setCampNum("camp1");
                 }}
               ></input>
-              <label htmlFor="plains-radio">Plains</label>
+              <label htmlFor="plains-radio">{tr("Plains")}</label>
             </div>
 
             <div className="radio-row">
@@ -457,7 +458,7 @@ function NewClanPage() {
                   setCampNum("camp1");
                 }}
               ></input>
-              <label htmlFor="forest-radio">Forest</label>
+              <label htmlFor="forest-radio">{tr("Forest")}</label>
             </div>
 
             <div className="radio-row">
@@ -472,12 +473,12 @@ function NewClanPage() {
                   setCampNum("camp1");
                 }}
               ></input>
-              <label htmlFor="beach-radio">Beach</label>
+              <label htmlFor="beach-radio">{tr("Beach")}</label>
             </div>
           </fieldset>
 
           <fieldset>
-            <legend>Biome Variant</legend>
+            <legend>{tr("Biome Variant")}</legend>
             <div className="dropdown">
               {biomeVariants[biome].map((campInfo, index) => {
                 return (
@@ -503,7 +504,7 @@ function NewClanPage() {
           </fieldset>
 
           <fieldset>
-            <legend>Preview</legend>
+            <legend>{tr("Preview")}</legend>
             <img src={getCampBGPath(biome, season, campNum)} width={400}></img>
           </fieldset>
         </fieldset>
