@@ -524,11 +524,14 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     # Count nursery pressure and pregnancies already underway, not just population.
     nursery=sum(c.moons<6 for c in living)
     expected=nursery+3*len(clan.pregnancy_data)
-    scale*=1.35
-    if expected>=max(6,population*.25):scale*=2
+    # Generations favors establishing bloodlines without flooding a full nursery.
+    first_litter=any(_parenthood_count(p)==0 and _parenthood_intent(p) for p in (first_parent,second_parent) if p is not None)
+    scale*=.65 if all(intents) else 1.0
+    if first_litter and all(intents):scale*=.65
+    if expected>=max(6,population*.25):scale*=1.6
     if expected>=max(12,population*.40):scale*=2
     if expected>=20:scale*=2
-    return max(12.0, chance * scale / factor)
+    return max(7.0 if all(intents) else 12.0, chance * scale / factor)
   return max(4.0 if all(intents) else 5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
