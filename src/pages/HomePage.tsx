@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { Link } from "react-router";
 import FileUploadButton from "../components/generic/FileUploadButton";
 import { clangenRunner } from "../python/clangenRunner";
@@ -42,47 +43,34 @@ function HomePage() {
   return (
     <BasePage>
       <ClanInfoDisplay />
-      {clanInfo?.gameMode==="dawn"&&<p>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} weeks · {((clanInfo.dawnDay||0)%30)%7} days · Moon {clanInfo.age}</p>}
+      {clanInfo?.gameMode==="dawn"&&<p>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} {tr("weeks")} · {((clanInfo.dawnDay||0)%30)%7} {tr("days")} · {tr("Moon")} {clanInfo.age}</p>}
       <img
         style={{ maxWidth: "100%", maxHeight: "400px" }}
         src={getCampBGPathByClan(clanInfo)}
       ></img>
 
       <p>
-        Welcome to <b>ClanGen Simulator</b>, an unofficial project that aims to
-        simulate Clan Generator in your browser. This site is a work in
-        progress, so some features may be missing and there may be bugs.
+        {tr("Welcome to ClanGen Simulator, an unofficial project that aims to simulate Clan Generator in your browser. This site is a work in progress, so some features may be missing and there may be bugs.")}
       </p>
 
       {!("SharedWorker" in window) && (
         <p>
-          <b>
-            Your browser does not support opening this site in multiple tabs.
-          </b>{" "}
-          If you try, data may be lost.
+          <b>{tr("Your browser does not support opening this site in multiple tabs.")}</b>{" "}
+          {tr("If you try, data may be lost.")}
         </p>
       )}
 
       <p>
-        <b>Important notice for iOS users: </b>
-        Browsers on iOS phones (and Safari on computers) will automatically
-        delete all stored data on a website after seven days without use. Please
-        back up your save data if it is important to you.
-      </p>
+        <b>{tr("Important notice for iOS users:")}</b>{tr("{tr("Browsers on iOS phones (and Safari on computers) will automatically delete all stored data on a website after seven days without use. Please back up your save data if it is important to you.")}")}</p>
 
       <p>
-        Current Clangen version: <b>v0.12.2</b>
+        {tr("Current Clangen version:")} <b>v0.12.2</b>
       </p>
 
-      <p>
-        Importing a save or starting a new Clan will delete your existing Clan.
-        Be careful.
-      </p>
+      <p>{tr("Importing a save or starting a new Clan will delete your existing Clan. Be careful.")}</p>
 
       <div style={{ marginBottom: "1em" }}>
-        <Link className="btn" tabIndex={0} to="/new-clan">
-          New Clan
-        </Link>
+        <Link className="btn" tabIndex={0} to="/new-clan">{tr("New Clan")}</Link>
       </div>
 
       <div className="button-row">
@@ -90,12 +78,8 @@ function HomePage() {
           accept=".sav,.zip,application/zip,application/octet-stream"
           tabIndex={0}
           onChange={handleImportClan}
-        >
-          Import Save
-        </FileUploadButton>
-        <button tabIndex={0} onClick={handleExportClan}>
-          Export Save
-        </button>
+        >{tr("Import Save")}</FileUploadButton>
+        <button tabIndex={0} onClick={handleExportClan}>{tr("Export Save")}</button>
       </div>
 
       <p>
@@ -104,40 +88,30 @@ function HomePage() {
           tabIndex={0}
           rel="noopener noreferrer"
           href="/credits"
-        >
-          Credits
-        </a>{" "}
+        >{tr("Credits")}</a>{" "}
         |{" "}
         <a
           target="_blank"
           tabIndex={0}
           rel="noopener noreferrer"
           href="https://github.com/clangensim/clangen-pyodide-react"
-        >
-          Source Code
-        </a>{" "}
+        >{tr("Source Code")}</a>{" "}
         |{" "}
         <a
           target="_blank"
           tabIndex={0}
           rel="noopener noreferrer"
           href="https://forms.gle/zX1zwgiEDGTrZ7X16"
-        >
-          Bugs & Feedback
-        </a>{" "}
+        >{tr("Bugs & Feedback")}</a>{" "}
         |{" "}
         <a
           target="_blank"
           tabIndex={0}
           rel="noopener noreferrer"
           href="/changelog"
-        >
-          Changelog
-        </a>{" "}
+        >{tr("Changelog")}</a>{" "}
         |{" "}
-        <a target="_blank" tabIndex={0} rel="noopener noreferrer" href="/faq">
-          FAQ
-        </a>
+        <a target="_blank" tabIndex={0} rel="noopener noreferrer" href="/faq">{tr("FAQ")}</a>
       </p>
     </BasePage>
   );
