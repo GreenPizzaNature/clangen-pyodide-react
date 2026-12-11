@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { useEffect, useState } from "react";
 import BasePage from "../layout/BasePage";
 import { Cat } from "../python/types";
@@ -60,7 +61,7 @@ function AllegiancesPage() {
 
             {leader.length > 0 && (
               <>
-                <div className="allegiances__rank">Leader</div>
+                <div className="allegiances__rank">{tr("Leader")}</div>
                 <div className="allegiances__cats">
                   {leader.map((c) => (
                     <>
@@ -86,7 +87,7 @@ function AllegiancesPage() {
 
             {deputy.length > 0 && (
               <>
-                <div className="allegiances__rank">Deputy</div>
+                <div className="allegiances__rank">{tr("Deputy")}</div>
                 <div className="allegiances__cats">
                   {deputy.map((c) => (
                     <>
@@ -113,7 +114,7 @@ function AllegiancesPage() {
             {medCats.length > 0 && (
               <>
                 <div className="allegiances__rank">
-                  <Pluralize num={medCats.length}>Medicine Cat</Pluralize>
+                  <Pluralize num={medCats.length}>{tr("Medicine Cat")}</Pluralize>
                 </div>
                 <div className="allegiances__cats">
                   {medCats.map((c) => (
@@ -141,7 +142,7 @@ function AllegiancesPage() {
             {mediators.length > 0 && (
               <>
                 <div className="allegiances__rank">
-                  <Pluralize num={mediators.length}>Mediator</Pluralize>
+                  <Pluralize num={mediators.length}>{tr("Mediator")}</Pluralize>
                 </div>
                 <div className="allegiances__cats">
                   {mediators.map((c) => (
@@ -169,7 +170,7 @@ function AllegiancesPage() {
             {warriors.length > 0 && (
               <>
                 <div className="allegiances__rank">
-                  <Pluralize num={warriors.length}>Warrior</Pluralize>
+                  <Pluralize num={warriors.length}>{tr("Warrior")}</Pluralize>
                 </div>
                 <div className="allegiances__cats">
                   {warriors.map((c) => (
@@ -203,7 +204,7 @@ function AllegiancesPage() {
             {elders.length > 0 && (
               <>
                 <div className="allegiances__rank">
-                  <Pluralize num={elders.length}>Elder</Pluralize>
+                  <Pluralize num={elders.length}>{tr("Elder")}</Pluralize>
                 </div>
                 <div className="allegiances__cats">
                   {elders.map((c) => (
@@ -230,7 +231,7 @@ function AllegiancesPage() {
             {kits.length > 0 && (
               <>
                 <div className="allegiances__rank">
-                  <Pluralize num={kits.length}>Kit</Pluralize>
+                  <Pluralize num={kits.length}>{tr("Kit")}</Pluralize>
                 </div>
                 <div className="allegiances__cats">
                   {kits.map((c) => (
