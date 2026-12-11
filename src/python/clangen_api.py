@@ -2145,6 +2145,17 @@ def get_random_cat_name(cat_id):
 def edit_cat(cat_id, editObj):
   edit = editObj.to_py()
   cat = Cat.all_cats[cat_id]
+  requested_role=edit["status"]
+  if requested_role=="queen":
+    if not _training_member(cat) or cat.moons<12 or cat.status not in ("warrior","elder","mediator"):
+      raise ValueError("Only eligible adult Clan members can become nursery caretakers.")
+    edit["status"]="warrior"
+    parent=_parenthood_record(cat)
+    parent["career"]="permanent queen" if cat.gender=="female" else "nursery caretaker"
+    parent["training"]=0
+  elif _parenthood_record(cat)["career"] in ("training","permanent queen","nursery caretaker"):
+    _parenthood_record(cat)["career"]=None
+    _parenthood_record(cat)["training"]=0
   if cat.status != edit["status"]:
     if edit["status"] == "leader":
       # if they're deputy, remove them from deputy
@@ -5390,7 +5401,20 @@ def _accessible_role(cat):
 
 def _disability_role_tick():
   for c in list(Cat.all_cats.values()):
-    if not _training_member(c) or not _warrior_disqualified(c):continue
+    if not _training_member(c):continue
+    mandatory=_warrior_disqualified(c)
+    if not mandatory and not any(isinstance(record,dict) and record.get("severity")=="severe" for record in c.permanent_condition.values()):continue
+    if not mandatory:
+      if c.status not in ("apprentice","warrior") or _queen_duty(c):continue
+      leader=game.clan.leader
+      trait=_survival_trait_label(leader) if leader else ""
+      biased=_feature_enabled("clan politics") and trait in ("cruel","bloodthirsty","cold","strict")
+      record=_development_record(c)
+      if record.get("disabilityRoleReviewed"):continue
+      record["disabilityRoleReviewed"]=True
+      if not biased and random.random()<.15:continue
+      if biased:
+        game.cur_events_list.append(Single_Event(f"{leader.name} refuses to give {c.name} a fair chance at warrior duties because of their disability.",["misc"],[leader.ID,c.ID]))
     if c.status not in ("apprentice","warrior","deputy","leader") and not (c.status=="elder" and _development_record(c).get("accessiblePending") and _accessible_role(c)):continue
     if c.status=="warrior" and _parenthood_record(c)["career"] in ("training","permanent queen","nursery caretaker"):continue
     old=c.status
@@ -5417,7 +5441,7 @@ def _disability_role_tick():
         c.status_change(target,resort=True)
         c.update_mentor()
         label=_TRAINING_PROMOTION[target]
-      game.cur_events_list.append(Single_Event(f"{c.name} leaves field duties because of paralysis and begins training as a {label}.",["health","misc"],[c.ID]))
+      game.cur_events_list.append(Single_Event(f"{c.name} leaves field duties because of a limiting disability and begins training as a {label}.",["health","misc"],[c.ID]))
     else:
       c.status_change("elder",resort=True)
       rec["accessiblePending"]=True
@@ -5665,7 +5689,15 @@ def _exact_group_interaction(cat,interact_cats):
 _EventGroup.start_interaction=staticmethod(_exact_group_interaction)
 
 def get_events():
-  return to_js([vars(event) for event in game.cur_events_list], dict_converter=js.Object.fromEntries)
+  def visible(event):
+    data=vars(event)
+    types=data.get("types",[])
+    ids=data.get("involved_cats",[]) or []
+    if isinstance(ids,str):ids=[ids]
+    if "birth_death" not in types and "death" not in types:return True
+    if not ids:return True
+    return any(cid in game.clan.clan_cats for cid in ids)
+  return to_js([vars(event) for event in game.cur_events_list if visible(event)], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type):
   patrol_members = list(patrol_members)
