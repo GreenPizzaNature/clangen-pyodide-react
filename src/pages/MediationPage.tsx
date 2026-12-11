@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { useEffect, useState } from "react";
 import { Cat, MediationConflict } from "../python/types";
 import { clangenRunner } from "../python/clangenRunner";
@@ -131,22 +132,22 @@ function MediationPage() {
   if (isFirstLoad) {
     return (
       <BasePage crumbs={crumbs}>
-        <p style={{ height: "500px" }}>Loading...</p>
+        <p style={{ height: "500px" }}>{tr("Loading...")}</p>
       </BasePage>
     );
   }
 
   return (
     <BasePage crumbs={crumbs}>
-      <h2>Mediation</h2><details className="manage-section"><summary>How mediation works</summary><p>Healthy mediators and mediator apprentices can mediate once per moon instead of patrolling. Each pair can be mediated once per moon.</p></details>
+      <h2>{tr("Mediation")}</h2><details className="manage-section"><summary>{tr("How mediation works")}</summary><p>Healthy mediators and mediator apprentices can mediate once per moon instead of patrolling. Each pair can be mediated once per moon.</p></details>
       {possibleMediators.length===0&&<p>No mediator is available this moon. You can still inspect conflicts.</p>}
       <details className="manage-section" open><summary>Find conflicts ({conflicts.filter(c=>!c.done).length} unresolved)</summary>
-        <h2>Conflicts needing mediation</h2>
+        <h2>{tr("Conflicts needing mediation")}</h2>
         <p>Ranks existing relationships by dislike, jealousy, distrust and discomfort. Both directions are shown separately.</p>
-        {conflictError&&<p role="alert">{conflictError} <button onClick={reset}>Retry</button></p>}
+        {conflictError&&<p role="alert">{conflictError} <button onClick={reset}>{tr("Retry")}</button></p>}
         <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
-          <label>Sort by <select value={sort} onChange={e=>{setSort(e.target.value);setLimit(15);}}><option value="priority">Conflict priority</option><option value="dislike">Highest dislike</option><option value="mutual">Mutual dislike</option><option value="jealousy">Highest jealousy</option><option value="trust">Lowest trust</option></select></label>
-          <label>Find cat <input value={search} onChange={e=>{setSearch(e.target.value);setLimit(15);}} placeholder="Name"/></label>
+          <label>{tr("Sort by")}<select value={sort} onChange={e=>{setSort(e.target.value);setLimit(15);}}><option value="priority">{tr("Conflict priority")}</option><option value="dislike">{tr("Highest dislike")}</option><option value="mutual">{tr("Mutual dislike")}</option><option value="jealousy">{tr("Highest jealousy")}</option><option value="trust">{tr("Lowest trust")}</option></select></label>
+          <label>{tr("Find cat")}<input value={search} onChange={e=>{setSearch(e.target.value);setLimit(15);}} placeholder="Name"/></label>
           <label><input type="checkbox" checked={showDone} onChange={e=>setShowDone(e.target.checked)}/> Include already mediated</label>
         </div>
         {conflictLoading?<p>Loading conflicts…</p>:(()=>{
@@ -164,23 +165,23 @@ function MediationPage() {
           const most=[...counts.entries()].sort((a,b)=>b[1].total-a[1].total).slice(0,5);
           const disliked=[...counts.entries()].sort((a,b)=>b[1].received-a[1].received).filter(x=>x[1].received>0).slice(0,5);
           return <>
-            <details><summary>Cats with the most conflict</summary>{most.length?most.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.count} unresolved pairs · combined priority {x.total.toFixed(1)}</p>):<p>No unresolved conflicts.</p>}</details>
-            <details><summary>Most disliked cats</summary>{disliked.length?disliked.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.received} total incoming dislike points across unresolved pairs</p>):<p>No recorded dislike in unresolved conflicts.</p>}</details>
+            <details><summary>{tr("Cats with the most conflict")}</summary>{most.length?most.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.count} unresolved pairs · combined priority {x.total.toFixed(1)}</p>):<p>{tr("No unresolved conflicts.")}</p>}</details>
+            <details><summary>{tr("Most disliked cats")}</summary>{disliked.length?disliked.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.received} total incoming dislike points across unresolved pairs</p>):<p>No recorded dislike in unresolved conflicts.</p>}</details>
             <p>{rows.length} matching conflicts</p>
-            {!rows.length&&<p>No matching disputes.</p>}
+            {!rows.length&&<p>{tr("No matching disputes.")}</p>}
             {rows.slice(0,limit).map(f=><div key={f.a+":"+f.b} style={{padding:"12px 0",borderBottom:"1px solid currentColor"}}>
               <b><Link to={`/cats/${f.a}`}>{names.get(f.a)}</Link> &amp; <Link to={`/cats/${f.b}`}>{names.get(f.b)}</Link></b>
               <div>{f.score>=65?"Severe":f.score>=40?"High":f.score>=20?"Moderate":"Mild"} priority · {f.score}/100{f.done?" · Already mediated":""}</div>
               {([[f.a,f.b,f.ab],[f.b,f.a,f.ba]] as [string,string,MediationConflict["ab"]][]).map(([a,b,s])=><div key={a} style={{marginTop:6}}><small>{names.get(a)} → {names.get(b)}: {s?`Dislike ${s.dislike}/100 · Jealousy ${s.jealousy}/100 · Trust ${s.trust}/100 · Comfort ${s.comfort}/100`:"No recorded relationship"}</small>{s&&<progress aria-label="Dislike" value={s.dislike} max={100} style={{width:"100%"}}/>}</div>)}
-              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);requestAnimationFrame(()=>document.getElementById("mediation-form")?.scrollIntoView({behavior:"smooth",block:"start"}));}}>Select pair for mediation</button>
+              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);requestAnimationFrame(()=>document.getElementById("mediation-form")?.scrollIntoView({behavior:"smooth",block:"start"}));}}>{tr("Select pair for mediation")}</button>
             </div>)}
-            {rows.length>limit&&<button onClick={()=>setLimit(x=>x+15)}>Show more conflicts</button>}
+            {rows.length>limit&&<button onClick={()=>setLimit(x=>x+15)}>{tr("Show more conflicts")}</button>}
           </>;
         })()}
       </details>
 
       <fieldset id="mediation-form">
-        <legend>Mediator</legend>
+        <legend>{tr("Mediator")}</legend>
         <div>
           <Select
             value={selectedCat1}
@@ -195,7 +196,7 @@ function MediationPage() {
       </fieldset>
 
       <fieldset>
-        <legend>Mediated</legend>
+        <legend>{tr("Mediated")}</legend>
         <div>
           <Select
             value={selectedCat2}
@@ -221,7 +222,7 @@ function MediationPage() {
       </fieldset>
 
       <fieldset>
-        <legend>Options</legend>
+        <legend>{tr("Options")}</legend>
         <Checkbox
           label="Allow effects on romantic like, if possible"
           checked={allowRomantic}
@@ -233,7 +234,7 @@ function MediationPage() {
         <p>This pair of cats has already been mediated together this moon.</p>
       )}
 
-      {mediationText&&<section style={{border:"1px solid currentColor",borderRadius:8,padding:12,margin:"12px 0"}}><h3>Mediation results</h3>{mediationText.split("\n").map((line,i)=><p key={i} style={{overflowWrap:"anywhere"}}>{line}</p>)}</section>}
+      {mediationText&&<section style={{border:"1px solid currentColor",borderRadius:8,padding:12,margin:"12px 0"}}><h3>{tr("Mediation results")}</h3>{mediationText.split("\n").map((line,i)=><p key={i} style={{overflowWrap:"anywhere"}}>{line}</p>)}</section>}
 
       {screenState === "start" && (
         <div className="button-row">
@@ -254,7 +255,7 @@ function MediationPage() {
         </div>
       )}
 
-      {screenState === "in-progress" && <p>Processing mediation…</p>}
+      {screenState === "in-progress" && <p>{tr("Processing mediation…")}</p>}
       {screenState === "complete" && (
         <>
           <button tabIndex={0} onClick={reset}>
