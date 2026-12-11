@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import {useEffect,useState} from "react";
 import {Link} from "react-router";
 import BasePage from "../layout/BasePage";
@@ -28,7 +29,7 @@ export default function TrainingPage(){
  <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
- <details className="manage-section" open={rows.some(c=>!c.mentorID||c.age===6)}><summary>Mentorship management</summary>
+ <details className="manage-section" open={rows.some(c=>!c.mentorID||c.age===6)}><summary>{tr("Mentorship management")}</summary>
  <h3>Assign mentors</h3>
  <p>Unassigned apprentices appear first. Mentors without apprentices are listed first, then by mentoring skill.</p>
  <label><input type="checkbox" checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/> Show only mentors without other apprentices</label>
@@ -40,7 +41,7 @@ export default function TrainingPage(){
  const recommended=options.find(m=>m.id!==c.mentorID);
  return <div key={c.id} style={{margin:"12px 0",padding:"10px",border:"1px solid currentColor",borderRadius:8}}>
  <b><Link to={`/cats/${c.id}`}>{c.name}</Link></b> · {c.age} moons · {c.role}
- <p>Current mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:<strong>Unassigned</strong>}</p>
+ <p>Current mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:<strong>{tr("Unassigned")}</strong>}</p>
  <div style={{display:"flex",flexWrap:"wrap",gap:8}}><select style={{maxWidth:"100%",minWidth:0}} aria-label={`Mentor for ${c.name}`} value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · {load(m.id).length?load(m.id).length+" other apprentice(s)":"Free"} · Skill {Math.round(m.skill)}{m.id===c.mentorID?" · Current":""}</option>)}</select>
  <button disabled={busy||!selected||selected===c.mentorID} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button>
  {!c.mentorID&&recommended&&<button disabled={busy} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,recommended.id))}>Assign recommended: {recommended.name}</button>}</div>
@@ -63,7 +64,7 @@ export default function TrainingPage(){
  {c.trainingReason&&<p><small>{c.trainingReason}</small></p>}
  <p><b>{c.passed?"Awaiting ceremony":c.review?"Extended apprenticeship review":c.assessmentReason||"Eligible for promotion assessment"}</b></p>
  </div>)}</details>;})}
- <details className="manage-section"><summary>Field experience / waiting for assessment ({fieldReady.length})</summary>{fieldReady.map(c=><p key={c.id}><Link to={`/cats/${c.id}`}>{c.name}</Link> · {c.age} moons · {c.assessmentReason}{c.role!=="mediator apprentice"&&<> · <Link to="/patrols">Patrols</Link></>}</p>)}{!fieldReady.length&&<p>No apprentices waiting.</p>}</details>
+ <details className="manage-section"><summary>Field experience / waiting for assessment ({fieldReady.length})</summary>{fieldReady.map(c=><p key={c.id}><Link to={`/cats/${c.id}`}>{c.name}</Link> · {c.age} moons · {c.assessmentReason}{c.role!=="mediator apprentice"&&<> · <Link to="/patrols">{tr("Patrols")}</Link></>}</p>)}{!fieldReady.length&&<p>No apprentices waiting.</p>}</details>
  <details className="manage-section"><summary>Awaiting graduation ({waiting.length})</summary>{waiting.map(c=><p key={c.id}>{c.name} · passed assessment; ceremony may occur next moon.</p>)}</details>
  <details className="manage-section"><summary>Assessment history ({history.length})</summary>{history.map((h,i)=><p key={i}>Moon {h.moon} · <Link to={`/cats/${h.catID}`}>{h.catName}</Link> ({h.age} moons): {h.result} · Assessor: {h.assessor}</p>)}</details>
  </>}
