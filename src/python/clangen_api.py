@@ -154,6 +154,8 @@ def load_clan():
           clangensim_data = json.load(f)
       except (FileNotFoundError, AttributeError):
         print("No clangensim-exclusive data found.")
+      saved_settings=clangensim_data.get("clan_settings_v1",{})
+      if isinstance(saved_settings,dict):game.clan.clan_settings.update(saved_settings)
       clangensim_data.pop("survival_illnesses", None)
       _initialize_closed_clan()
       _migrate_grief_severity()
@@ -1847,6 +1849,7 @@ def cat_to_dict(cat, depth=1, preview=False):
   }
 
 def save_clangensim_data():
+  clangensim_data["clan_settings_v1"]=dict(game.clan.clan_settings)
   path = f"{get_save_dir()}/{game.clan.name}/.clangensim.json"
   with open(path, "w", encoding="utf8") as f:
     json.dump(clangensim_data, f)
@@ -6193,6 +6196,7 @@ def set_settings(settingsObj):
   settings = settingsObj.to_py()
   for name, setting in settings.items():
     game.clan.clan_settings[name] = setting
+  save_clangensim_data()
 
 # Optional elite roster, persisted with the Clan.
 _ELITE_MISSIONS={"tracks":("Investigate predator tracks",.12),"rescue":("Rescue a missing Clanmate",.28),"fox":("Drive away a fox",.45),"badger":("Drive away a badger",.55),"dog":("Drive away a dog",.65),"twolegs":("Rescue cats from Twolegs",.70)}
