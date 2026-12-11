@@ -69,23 +69,23 @@ function SettingsPage() {
 
   const siteThemes: SelectOption[] = [
     {
-      label: "Sync with System",
+      label: tr("Sync with System"),
       value: "auto",
     },
     {
-      label: "Light",
+      label: tr("Light"),
       value: "theme-light",
     },
     {
-      label: "Dark",
+      label: tr("Dark"),
       value: "theme-dark",
     },
     {
-      label: "ClanGen Dark (Partially Complete)",
+      label: tr("ClanGen Dark (Partially Complete)"),
       value: "theme-clangen-dark",
     },
     {
-      label: "Unrelated RPG",
+      label: tr("Unrelated RPG"),
       value: "theme-unrelated-rpg",
     },
   ];
@@ -180,8 +180,8 @@ function SettingsPage() {
       <select aria-label="Language / 언어" value={language()} onChange={e=>{setLanguage(e.target.value);window.location.reload();}}><option value="en">English</option><option value="ko">한국어 (Korean)</option></select>
       <p>{language()==="ko"?"한국어 번역은 일부 메뉴, 설정 및 이벤트에 적용됩니다. 번역되지 않은 이벤트와 고양이 이름은 원문으로 표시됩니다.":"Korean translation covers navigation, settings and some events. Untranslated events and cat names remain in English."}</p>
       <h2>{tr("Game Settings")}</h2>
-      <label>Difficulty <select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-      <p>Adjusts custom medical incidents, generated code-breaking cases and Dawn patrol risks. Normal preserves the original balance.</p>
+      <label>{tr("Difficulty")}<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">{tr("Easy")}</option><option value="normal">{tr("Normal")}</option><option value="hard">{tr("Hard")}</option></select></label>
+      <p>{tr("Adjusts custom medical incidents, generated code-breaking cases and Dawn patrol risks. Normal preserves the original balance.")}</p>
       {Object.keys(settings).length !== 0
         ? Object.entries(settings).map(([settingName, value]) => (
             <Checkbox
