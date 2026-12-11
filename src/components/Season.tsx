@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { TbLeaf, TbLeaf2, TbSeedingFilled, TbSnowflake } from "react-icons/tb";
 
 function Season({ seasonName }: { seasonName: string | undefined }) {
@@ -8,29 +9,29 @@ function Season({ seasonName }: { seasonName: string | undefined }) {
   if (season === "leaffall") {
     return (
       <>
-        <TbLeaf2 className="season_fall" /> {seasonName}
+        <TbLeaf2 className="season_fall" /> {tr(seasonName)}
       </>
     );
   } else if (season === "leafbare") {
     return (
       <>
-        <TbSnowflake className="season_winter" /> {seasonName}
+        <TbSnowflake className="season_winter" /> {tr(seasonName)}
       </>
     );
   } else if (season === "newleaf") {
     return (
       <>
-        <TbSeedingFilled className="season_spring" /> {seasonName}
+        <TbSeedingFilled className="season_spring" /> {tr(seasonName)}
       </>
     );
   } else if (season === "greenleaf") {
     return (
       <>
-        <TbLeaf className="season_summer" /> {seasonName}
+        <TbLeaf className="season_summer" /> {tr(seasonName)}
       </>
     );
   }
-  return <>{seasonName}</>;
+  return <>{tr(seasonName)}</>;
 }
 
 export default Season;
