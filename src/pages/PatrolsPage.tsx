@@ -153,10 +153,7 @@ function PatrolsPage() {
         {patrolError&&<p role="alert">{patrolError} <button onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>{tr("Retry")}</button></p>}
         <img style={{ imageRendering: "pixelated" }} src={confusedCat}></img>
 
-        <p>
-          No cats in the Clan can currently patrol. Cats without major injuries
-          or illnesses can patrol once every moon.
-        </p>
+        <p>{tr("No cats in the Clan can currently patrol. Cats without major injuries or illnesses can patrol once every moon.")}</p>
       </BasePage>
     );
   }
@@ -164,25 +161,25 @@ function PatrolsPage() {
   return (
     <BasePage crumbs={crumbs}>
       <h2>{tr("Patrols")}</h2><p><Link to="/deputy">{tr("Deputy assignments & presets")}</Link></p>
-      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>{tr("Current food")}<strong>{clanInfo.freshkill}</strong></div><div>{clanInfo.gameMode==="dawn"?"Daily food required":"Required food"}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>{tr("Weekly requirement")}<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>{tr("Moon requirement")}<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
+      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>{tr("Current food")}<strong>{clanInfo.freshkill}</strong></div><div>{tr(clanInfo.gameMode==="dawn"?"Daily food required":"Required food")}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>{tr("Weekly requirement")}<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>{tr("Moon requirement")}<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
       {screenState==="start" && <>
-      <details className="manage-section"><summary>{tr("Patrol information")}</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">{tr("Skill rankings")}</Link> · <Link to="/training">{tr("Apprentice training")}</Link></p></details>
-      <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({allPairs.length})</summary>
+      <details className="manage-section"><summary>{tr("Patrol information")}</summary><p>{tr("Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.")}</p><p><Link to="/skills">{tr("Skill rankings")}</Link> · <Link to="/training">{tr("Apprentice training")}</Link></p></details>
+      <details className="manage-section"><summary>{tr("Mentor & apprentice pairs")} ({allPairs.length})</summary>
       <fieldset disabled={disabled}>
         <legend>{tr("Mentor & apprentice pairs")}</legend>
         {allPairs.map(({cat:c,mentor:m,temporary})=>{
           const both=selectedCats.includes(c.ID)&&selectedCats.includes(m.ID);
           const next=Array.from(new Set([...selectedCats,c.ID,m.ID]));
           return <div key={c.ID} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"6px 0"}}>
-            <span>{m.name.display} &amp; {c.name.display}{temporary&&<><br/><small>Substitute mentor · {c.mentor?.name.display} unwell</small></>}</span>
-            <button disabled={!both&&next.length>6} onClick={()=>setSelectedCats(both?selectedCats.filter(id=>id!==c.ID&&id!==m.ID):next)}>{both?"Remove pair":"Add pair"}</button>
+            <span>{m.name.display} &amp; {c.name.display}{temporary&&<><br/><small>{tr("Substitute mentor")} · {c.mentor?.name.display} {tr("unwell")}</small></>}</span>
+            <button disabled={!both&&next.length>6} onClick={()=>setSelectedCats(both?selectedCats.filter(id=>id!==c.ID&&id!==m.ID):next)}>{tr(both?"Remove pair":"Add pair")}</button>
           </div>;
         })}
-        {!allPairs.length&&<p>No available pairs. See Training for unavailable apprentices.</p>}
-        {possibleCats.filter(c=>c.mentorUnwell&&!substitutes.some(p=>p.cat.ID===c.ID)).map(c=><p key={c.ID}><small>{c.name.display}: mentor unwell; no free substitute available.</small></p>)}
+        {!allPairs.length&&<p>{tr("No available pairs. See Training for unavailable apprentices.")}</p>}
+        {possibleCats.filter(c=>c.mentorUnwell&&!substitutes.some(p=>p.cat.ID===c.ID)).map(c=><p key={c.ID}><small>{c.name.display}: {tr("mentor unwell; no free substitute available.")}</small></p>)}
       </fieldset></details>
-      <details className="manage-section" open><summary>Choose cats ({selectedCats.length}/6)</summary><fieldset disabled={disabled}>
-        <legend>Cats</legend>
+      <details className="manage-section" open><summary>{tr("Choose cats")} ({selectedCats.length}/6)</summary><fieldset disabled={disabled}>
+        <legend>{tr("Cats")}</legend>
         <CatSearch
           catsToSearch={possibleCats}
           catsPerPage={16}
@@ -203,8 +200,8 @@ function PatrolsPage() {
                 return (
                   <div className="cat" key={index}>
                     <CatDisplay cat={cat} w="50px" h="50px" />
-                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> Energy {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small><div><small>{Object.entries({hunting:2,border:2,training:1,med:2}).filter(([k])=>cat.status.startsWith("medicine cat")?k==="med":k!=="med").map(([k,n])=>k+": "+(n-((cat as typeof cat & {dawnPatrols?:Record<string,number>}).dawnPatrols?.[k]||0))+"/"+n).join(" · ")}</small></div></div>}
-                    <div className="cat-search-select-status">{cat.status}</div>
+                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> {tr("Energy")} {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small><div><small>{Object.entries({hunting:2,border:2,training:1,med:2}).filter(([k])=>cat.status.startsWith("medicine cat")?k==="med":k!=="med").map(([k,n])=>tr(k)+": "+(n-((cat as typeof cat & {dawnPatrols?:Record<string,number>}).dawnPatrols?.[k]||0))+"/"+n).join(" · ")}</small></div></div>}
+                    <div className="cat-search-select-status">{tr(cat.status)}</div>
                   </div>
                 );
               })}
@@ -250,12 +247,12 @@ function PatrolsPage() {
             checked={patrolType === "training"}
             onChange={() => setPatrolType("training")}
           />
-          <label htmlFor="train-radio">Training</label>
+          <label htmlFor="train-radio">{tr("Training")}</label>
         </div>
       </fieldset>
 
       </>}
-      {screenState!=="start"&&<p><b>Patrol group:</b> {possibleCats.filter(c=>selectedCats.includes(c.ID)).map(c=>c.name.display).join(", ")}</p>}
+      {screenState!=="start"&&<p><b>{tr("Patrol group:")}</b> {possibleCats.filter(c=>selectedCats.includes(c.ID)).map(c=>c.name.display).join(", ")}</p>}
 
       {patrolArtUrl && (
         <img
@@ -277,24 +274,16 @@ function PatrolsPage() {
             tabIndex={0}
             disabled={busy || selectedCats.length == 0}
             onClick={startPatrol}
-          >
-            Start Patrol
-          </button>
+          >{tr("Start Patrol")}</button>
         </div>
       )}
 
       {screenState === "in-progress" && !patrolError && (
         <div className="button-row">
-          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("proceed")}>
-            Proceed
-          </button>
-          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("decline")}>
-            Decline
-          </button>
+          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("proceed")}>{tr("Proceed")}</button>
+          <button tabIndex={0} disabled={busy} onClick={() => endPatrol("decline")}>{tr("Decline")}</button>
           {canAntagonize && (
-            <button tabIndex={0} disabled={busy} onClick={() => endPatrol("antag")}>
-              Antagonize
-            </button>
+            <button tabIndex={0} disabled={busy} onClick={() => endPatrol("antag")}>{tr("Antagonize")}</button>
           )}
         </div>
       )}
@@ -302,7 +291,7 @@ function PatrolsPage() {
       {screenState === "wrap-up" && (
         <>
           <button tabIndex={0} onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>
-            {declined?"Return to patrol selection":"New Patrol"}
+            {tr(declined?"Return to patrol selection":"New Patrol")}
           </button>
         </>
       )}
