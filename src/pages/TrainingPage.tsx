@@ -28,7 +28,7 @@ export default function TrainingPage(){
  <h2>Training</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
- <details className="manage-section" open><summary>Mentorship management</summary>
+ <details className="manage-section" open={rows.some(c=>!c.mentorID||c.age===6)}><summary>Mentorship management</summary>
  <h3>Assign mentors</h3>
  <p>Unassigned apprentices appear first. Mentors without apprentices are listed first, then by mentoring skill.</p>
  <label><input type="checkbox" checked={freeOnly} onChange={e=>setFreeOnly(e.target.checked)}/> Show only mentors without other apprentices</label>
