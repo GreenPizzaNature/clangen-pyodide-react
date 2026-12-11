@@ -1,3 +1,4 @@
+import {tr} from "../language";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Cat, PatrolAction, PatrolType, ClanInfo } from "../python/types";
@@ -141,7 +142,7 @@ function PatrolsPage() {
   if (isFirstLoad) {
     return (
       <BasePage crumbs={crumbs}>
-        <p style={{ height: "500px" }}>Loading...</p>
+        <p style={{ height: "500px" }}>{tr("Loading...")}</p>
       </BasePage>
     );
   }
@@ -149,7 +150,7 @@ function PatrolsPage() {
   if (possibleCats.length <= 0 && screenState==="start") {
     return (
       <BasePage crumbs={crumbs}>
-        {patrolError&&<p role="alert">{patrolError} <button onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>Retry</button></p>}
+        {patrolError&&<p role="alert">{patrolError} <button onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>{tr("Retry")}</button></p>}
         <img style={{ imageRendering: "pixelated" }} src={confusedCat}></img>
 
         <p>
@@ -162,13 +163,13 @@ function PatrolsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <h2>Patrols</h2><p><Link to="/deputy">Deputy assignments & presets</Link></p>
-      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>Current food<strong>{clanInfo.freshkill}</strong></div><div>{clanInfo.gameMode==="dawn"?"Daily food required":"Required food"}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>Weekly requirement<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>Moon requirement<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
+      <h2>{tr("Patrols")}</h2><p><Link to="/deputy">{tr("Deputy assignments & presets")}</Link></p>
+      {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>{tr("Current food")}<strong>{clanInfo.freshkill}</strong></div><div>{clanInfo.gameMode==="dawn"?"Daily food required":"Required food"}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>{tr("Weekly requirement")}<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>{tr("Moon requirement")}<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
       {screenState==="start" && <>
-      <details className="manage-section"><summary>Patrol information</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">Skill rankings</Link> · <Link to="/training">Apprentice training</Link></p></details>
+      <details className="manage-section"><summary>{tr("Patrol information")}</summary><p>Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.</p><p><Link to="/skills">{tr("Skill rankings")}</Link> · <Link to="/training">{tr("Apprentice training")}</Link></p></details>
       <details className="manage-section"><summary>Mentor &amp; apprentice pairs ({allPairs.length})</summary>
       <fieldset disabled={disabled}>
-        <legend>Mentor & apprentice pairs</legend>
+        <legend>{tr("Mentor & apprentice pairs")}</legend>
         {allPairs.map(({cat:c,mentor:m,temporary})=>{
           const both=selectedCats.includes(c.ID)&&selectedCats.includes(m.ID);
           const next=Array.from(new Set([...selectedCats,c.ID,m.ID]));
@@ -192,8 +193,8 @@ function PatrolsPage() {
       </fieldset></details>
 
       <fieldset>
-        <legend>Patrol Group</legend>
-        {selectedCats.length === 0 && <>This patrol group is empty.</>}
+        <legend>{tr("Patrol Group")}</legend>
+        {selectedCats.length === 0 && <>{tr("This patrol group is empty.")}</>}
         {selectedCats.length !== 0 && (
           <div className="selected-cats-list">
             {possibleCats
@@ -212,7 +213,7 @@ function PatrolsPage() {
       </fieldset>
 
       <fieldset>
-        <legend>Patrol Type</legend>
+        <legend>{tr("Patrol Type")}</legend>
         <div className="radio-row">
           <input
             tabIndex={0}
@@ -223,7 +224,7 @@ function PatrolsPage() {
             checked={patrolType === "hunting"}
             onChange={() => setPatrolType("hunting")}
           />
-          <label htmlFor="hunt-radio">Hunting</label>
+          <label htmlFor="hunt-radio">{tr("Hunting")}</label>
         </div>
 
         <div className="radio-row">
@@ -236,7 +237,7 @@ function PatrolsPage() {
             checked={patrolType === "border"}
             onChange={() => setPatrolType("border")}
           />
-          <label htmlFor="bord-radio">Border</label>
+          <label htmlFor="bord-radio">{tr("Border")}</label>
         </div>
 
         <div className="radio-row">
@@ -264,8 +265,8 @@ function PatrolsPage() {
         ></img>
       )}
 
-      {patrolError&&<p role="alert">{patrolError} <button disabled={busy} onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>Return to patrol selection</button></p>}
-      {declined&&<h3>Patrol declined</h3>}
+      {patrolError&&<p role="alert">{patrolError} <button disabled={busy} onClick={()=>reset().catch(e=>setPatrolError(String(e)))}>{tr("Return to patrol selection")}</button></p>}
+      {declined&&<h3>{tr("Patrol declined")}</h3>}
       <p>{formatText(patrolText)}</p>
 
       <p>{formatText(resultText)}</p>
