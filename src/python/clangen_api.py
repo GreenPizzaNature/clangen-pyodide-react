@@ -1059,6 +1059,10 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
   clan=clan or game.clan
   kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
   if clan is None:return kits
+  admitted_ids=set(clangensim_data.get("recruitment_members",[]))
+  kit_ids={k.ID for k in kits}
+  existing=[c for c in Cat.all_cats.values() if not c.dead and c.ID not in kit_ids and (c.ID in admitted_ids or (c.ID in clan.clan_cats and not c.outside))]
+  _unique_clan_names(existing+list(kits))
   for parent in (cat,other_cat):
     if parent and parent.status=="medicine cat" and any(parent.ID in (k.parent1,k.parent2) for k in kits):
       _forbidden_birth(parent,kits)
@@ -1073,12 +1077,12 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
     if not parents:continue
     parent=random.choice(parents)
     # Avoid duplicate names in the litter or shared prefixes with living members.
-    used={c.name.prefix for c in Cat.all_cats.values() if c.ID!=kit.ID and not c.dead and (c.ID in clan.clan_cats or c in kits)}
+    used={c.name.prefix.casefold() for c in Cat.all_cats.values() if c.ID!=kit.ID and not c.dead and (c.ID in admitted or c.ID in clan.clan_cats or c in kits)}
     memorial=[]
     for tid,rel in parent.relationships.items():
       target=Cat.all_cats.get(tid)
-      if target is None or target.ID not in admitted or not (target.dead or target.outside) or target.exiled:continue
-      if target.name.prefix in used or target.name.prefix not in valid:continue
+      if target is None or target.ID not in admitted or not target.dead or target.exiled:continue
+      if target.name.prefix.casefold() in used or target.name.prefix not in valid:continue
       if rel.dislike>=40 or max(rel.platonic_like,rel.romantic_love)<65:continue
       memorial.append((target,max(rel.platonic_like,rel.romantic_love)+rel.trust*.4))
     # Direct family, former mentors and close friends may inspire a remembrance name.
@@ -1095,7 +1099,7 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
       description=f"{parent.name} chose the name {prefix} in memory of {target.name}, their {'late' if target.dead else 'absent'} {relation}."
       source=target.ID
     else:
-      hopes=[(p,h) for p,h in _NAME_HOPES if p in valid and p not in used]
+      hopes=[(p,h) for p,h in _NAME_HOPES if p in valid and p.casefold() not in used]
       if not hopes:continue
       preferred=_NAME_TRAITS.get(_survival_trait_label(parent),())
       prefix,hope=random.choices(hopes,weights=[4 if p in preferred else 1 for p,h in hopes])[0]
@@ -6802,33 +6806,27 @@ def _natural_suffix(prefix,preferred=None,used=()):
 
 def _unique_clan_names(candidates=None):
   if candidates is None:
-    candidates=[c for c in Cat.all_cats.values() if not c.dead and not c.exiled and (c.ID in clangensim_data.get("recruitment_members",[]) or _training_member(c))]
+    admitted=set(clangensim_data.get("recruitment_members",[]))
+    candidates=[c for c in Cat.all_cats.values() if not c.dead and (c.ID in admitted or _training_member(c))]
   candidates=sorted(candidates,key=lambda c:(-c.moons,str(c.ID)))
+  reserved={str(c.name.prefix).casefold() for c in candidates}
+  available=[p for p in dict.fromkeys(Name.names_dict.get("normal_prefixes",[])) if p.casefold() not in reserved]
+  random.shuffle(available)
   seen=set()
-  reserved={str(c.name).casefold() for c in candidates}
-  prefixes=list(dict.fromkeys(Name.names_dict.get("normal_prefixes",[])))
   for c in candidates:
-    original=str(c.name).casefold()
-    if original not in seen:
-      seen.add(original)
+    key=str(c.name.prefix).casefold()
+    if key not in seen:
+      seen.add(key)
       continue
-    prefix,suffix=c.name.prefix,c.name.suffix
-    # Prefer preserving the prefix of a traditional adult.
-    options=[]
-    if c.status in ("warrior","medicine cat","mediator","deputy","elder") and suffix and "dawn" not in clangensim_data:
-      options=[(prefix,x) for x in random.sample(list(_NATURAL_SUFFIXES),len(_NATURAL_SUFFIXES)) if _natural_suffix(prefix,x,()) and x.lower() not in prefix.lower() and prefix.lower() not in x.lower()]
-    options.extend((p,suffix) for p in random.sample(prefixes,len(prefixes)) if p!=prefix)
-    if suffix and "dawn" not in clangensim_data:
-      options.extend((p,x) for p in prefixes for x in _NATURAL_SUFFIXES if _natural_suffix(p,x,())==x)
-    for p,x in options:
-      c.name.prefix,c.name.suffix=p,x
-      candidate=str(c.name).casefold()
-      if candidate not in reserved and candidate not in seen:
-        seen.add(candidate);reserved.add(candidate)
-        break
-    else:
-      c.name.prefix,c.name.suffix=prefix,suffix
-      seen.add(original)
+    if not available:continue
+    prefix=available.pop()
+    c.name.prefix=prefix
+    if c.name.suffix and "dawn" not in clangensim_data:
+      c.name.suffix=_natural_suffix(prefix,c.name.suffix)
+    seen.add(prefix.casefold())
+    origin=clangensim_data.get("name_origins_v1",{}).get(c.ID)
+    if origin and origin.get("prefix")!=prefix:
+      clangensim_data["name_origins_v1"].pop(c.ID,None)
 
 # Fictional gameplay distribution; preserve established relationships.
 def _romantic_orientation(c):
