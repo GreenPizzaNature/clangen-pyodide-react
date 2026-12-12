@@ -1866,8 +1866,9 @@ def cat_to_dict(cat, depth=1, preview=False):
 def save_clangensim_data():
   clangensim_data["clan_settings_v1"]=dict(game.clan.clan_settings)
   path = f"{get_save_dir()}/{game.clan.name}/.clangensim.json"
-  with open(path, "w", encoding="utf8") as f:
+  with open(path+".tmp", "w", encoding="utf8") as f:
     json.dump(clangensim_data, f)
+  os.replace(path+".tmp",path)
 
 
 # Organization dashboards: read native state, archive observed history only.
@@ -2515,7 +2516,9 @@ def _training_available(cat):
   if _queen_duty(mentor):return "Mentor is on nursery duty"
   if _recovery_blocks_learning(cat) or _recovery_blocks_learning(mentor):return "Apprentice or mentor is unwell"
   if "mentor restriction" in _justice_restrictions(mentor):return "Mentor temporarily restricted"
-  if _training_busy(cat) or _training_busy(mentor):return "Apprentice or mentor has used their lesson allowance"
+  if _training_busy(cat):return "Apprentice has used their lesson allowance"
+  taught=_training_turn().get("teaching_pairs",{}).get(mentor.ID,[])
+  if _training_busy(mentor) and (not taught or cat.ID in taught or cat.mentor!=mentor.ID or any(mentor.ID==p.ID for patrol in current_patrols.values() for p in patrol.patrol_cats)):return "Mentor has used their duty allowance"
   if "dawn" in clangensim_data and any(_dawn_energy(c)["energy"]<20 for c in (cat,mentor)):return "Not enough energy for a lesson"
   return ""
 def _training_history(cat):
@@ -2574,6 +2577,7 @@ def _training_run(cat,lesson):
   cat.experience+=max(0 if "dawn" in clangensim_data else 1,round(4*factor*_survival_learning(cat)[1]*_dawn_action_scale()))
   gained=cat.experience-before
   _training_spend([cat,mentor])
+  _training_turn().setdefault("teaching_pairs",{}).setdefault(mentor.ID,[]).append(cat.ID)
   _dev_emotion(rec,confidence=4 if outcome!="difficult" else -2,stress=-2 if outcome!="difficult" else 3)
   details=", ".join(gains+[f"+{gained:g} experience",f"mentor +{teaching:g} teaching"])
   msg=f"{cat.name} completes {lesson.lower()} with {mentor.name}: {outcome} session ({details})."
@@ -5570,6 +5574,19 @@ def _story_tick():
     j["arcs"].append(arc);j["cooldowns"][key]=moon
     emit(arc,_STORY_TEMPLATES[kind][1]);break
 
+def _vacant_role_volunteers():
+  # A vacancy can motivate an apprentice to study independently until a mentor exists.
+  for role,probability in (("medicine cat",.65),("mediator",.40)):
+    target=role+" apprentice"
+    living=[c for c in Cat.all_cats.values() if _training_member(c)]
+    if any(c.status in (role,target) for c in living):continue
+    candidates=[c for c in living if c.status=="apprentice" and c.moons>=6 and not _recovery_blocks_learning(c)]
+    if not candidates or random.random()>=probability:continue
+    c=max(candidates,key=lambda a:sum(_special_skill_record(a)["points"][k] for k in _DEV_ASSESSMENTS[target])+random.random()*20)
+    c.status_change(target,resort=True)
+    c.update_mentor()
+    game.cur_events_list.append(Single_Event(f"{c.name} volunteers to train as a {role} because the Clan has none.",["ceremony"],[c.ID]))
+
 def _native_moonskip():
   _repair_missing_ranks()
   _repair_admitted_members()
@@ -5614,6 +5631,7 @@ def _native_moonskip():
   _survival_story_events()
   _survival_social_events()
   _survival_role_events()
+  _vacant_role_volunteers()
   _survival_mate_formation()
   _medical_tick()
   _disability_role_tick()
@@ -5713,16 +5731,16 @@ def _exact_group_interaction(cat,interact_cats):
   return result
 _EventGroup.start_interaction=staticmethod(_exact_group_interaction)
 
+def _clan_event_visible(event):
+  ids=event.cats_involved or []
+  if isinstance(ids,str):ids=[ids]
+  if not ids:return True
+  members=set(game.clan.clan_cats)
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  return any(cid in members and (cid in admitted or (Cat.all_cats.get(cid) is not None and not Cat.all_cats[cid].outside and not Cat.all_cats[cid].exiled)) for cid in ids)
+
 def get_events():
-  def visible(event):
-    data=vars(event)
-    types=data.get("types",[])
-    ids=data.get("involved_cats",[]) or []
-    if isinstance(ids,str):ids=[ids]
-    if "birth_death" not in types and "death" not in types:return True
-    if not ids:return True
-    return any(cid in game.clan.clan_cats for cid in ids)
-  return to_js([vars(event) for event in game.cur_events_list if visible(event)], dict_converter=js.Object.fromEntries)
+  return to_js([vars(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type):
   patrol_members = list(patrol_members)
