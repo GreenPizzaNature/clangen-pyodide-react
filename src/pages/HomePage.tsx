@@ -61,7 +61,7 @@ function HomePage() {
       )}
 
       <p>
-        <b>{tr("Important notice for iOS users:")}</b>{tr("{tr("Browsers on iOS phones (and Safari on computers) will automatically delete all stored data on a website after seven days without use. Please back up your save data if it is important to you.")}")}</p>
+        <b>{tr("Important notice for iOS users:")}</b>{" "}{tr("Browsers on iOS phones (and Safari on computers) will automatically delete all stored data on a website after seven days without use. Please back up your save data if it is important to you.")}</p>
 
       <p>
         {tr("Current Clangen version:")} <b>v0.12.2</b>
