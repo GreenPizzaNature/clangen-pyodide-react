@@ -549,6 +549,17 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     if expected>=max(12,population*.40):scale*=2
     if expected>=20:scale*=2
     return max(7.0 if all(intents) else 12.0, chance * scale / factor)
+  if clan.game_mode=="expanded" and "dawn" not in clangensim_data:
+    # Boost conception, not litter size; taper as the nursery fills.
+    expected=sum(c.moons<6 for c in living)+3*len(clan.pregnancy_data)
+    if expected<max(4,population*.18):
+      scale*=.40 if all(intents) else .65 if any(intents) else .85
+      if all(intents) and any(_parenthood_count(p)==0 for p in (first_parent,second_parent) if p is not None):
+        scale*=.75
+    elif expected<max(8,population*.30):
+      scale*=.75 if all(intents) else .90
+    else:
+      scale*=1.5
   return max(4.0 if all(intents) else 5.0, chance * scale / factor)
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
