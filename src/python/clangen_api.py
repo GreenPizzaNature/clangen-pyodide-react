@@ -2539,6 +2539,19 @@ def _training_pass(cat):
   return any(a.get("role")==cat.status and a.get("passed") and a.get("moon",-1)>=_development_record(cat).get("retraining",{}).get("started",-1) for a in _training_history(cat))
 def _training_review(cat):
   return cat.moons>=16 and not _development_record(cat).get("retraining")
+def _training_assessor(cat):
+  mentor=_training_mentor(cat)
+  if mentor and not mentor.not_working():return mentor
+  candidates=[c for c in Cat.all_cats.values() if c.ID!=cat.ID and _training_member(c) and not c.not_working()]
+  if _training_review(cat) or cat.status=="mediator apprentice":
+    specialist=next((c for c in candidates if c.status in _TRAINING_MENTORS[cat.status]),None)
+    if specialist:return specialist
+  if cat.status=="mediator apprentice" and not any(c.status=="mediator" for c in candidates):
+    for role in ("leader","deputy","warrior"):
+      eligible=[c for c in candidates if c.status==role and c.moons>=12 and (role!="warrior" or c.moons>=24)]
+      if eligible:return max(eligible,key=lambda c:_special_skill_record(c)["points"]["teaching"])
+  return None
+
 def _training_assessment_reason(cat):
   if not _training_member(cat) or cat.status not in _TRAINING_LESSONS:return "Not an eligible apprentice"
   retrain=_development_record(cat).get("retraining")
@@ -2554,11 +2567,7 @@ def _training_assessment_reason(cat):
   if _training_pass(cat):return "Passed; awaiting ceremony"
   if any(a["moon"]==game.clan.age for a in _training_history(cat)):return "Assessment already attempted this moon"
   if cat.not_working():return "Apprentice is unwell"
-  mentor=_training_mentor(cat)
-  if not mentor or mentor.not_working():
-    # Prolonged apprenticeships may use an independent senior assessor.
-    if not _training_review(cat) or not any(_training_member(c) and c.status in _TRAINING_MENTORS[cat.status] and not c.not_working() for c in Cat.all_cats.values()):
-      return "No healthy assessor available"
+  if not _training_assessor(cat):return "No healthy assessor available"
   if not _training_review(cat):
     if cat.experience_level in ("untrained","trainee") and cat.moons<15:return "Needs more experience"
     if not _dev_assessment(cat)["ready"]:return "Skill requirements not met"
@@ -2612,9 +2621,8 @@ def assess_apprentice(cid):
   reason=_training_assessment_reason(cat)
   if reason:raise ValueError(reason)
   rec=_development_record(cat)
-  mentor=_training_mentor(cat)
-  if not mentor or mentor.not_working():
-    mentor=next(c for c in Cat.all_cats.values() if _training_member(c) and c.status in _TRAINING_MENTORS[cat.status] and not c.not_working())
+  mentor=_training_assessor(cat)
+  if mentor is None:raise ValueError("No healthy assessor available")
   review=_training_review(cat)
   points=_special_skill_record(cat)["points"]
   req=_DEV_ASSESSMENTS[cat.status]
