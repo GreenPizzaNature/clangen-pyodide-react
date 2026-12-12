@@ -175,6 +175,7 @@ def load_clan():
       _initialize_closed_clan()
       _migrate_grief_severity()
       _restore_manual_mentors()
+      _unique_clan_names()
 
 # Track admitted members rather than relying on their current backstory:
 # a previously admitted cat may become lost and should be allowed to return.
@@ -282,6 +283,7 @@ def decide_recruitment(cat_id, accept):
     if not any(c.ID==cat.ID for c in Cat.all_cats_list):Cat.all_cats_list.append(cat)
     members.add(cat.ID)
     clangensim_data["recruitment_members"] = sorted(members)
+    _unique_clan_names()
     message = f"{cat.name} has been accepted as a permanent Clan member."
   else:
     declined = set(clangensim_data["declined_recruits"])
@@ -2220,6 +2222,8 @@ def edit_cat(cat_id, editObj):
   if "hideSpecialSuffix" in edit:
     cat.name.specsuffix_hidden = edit["hideSpecialSuffix"]
 
+  _unique_clan_names()
+
   if "mentor" in edit:
     clangensim_data.setdefault("manual_mentors_v1",{}).pop(cat.ID,None)
     new_mentor = Cat.fetch_cat(edit["mentor"])
@@ -2357,6 +2361,7 @@ def kill_cat(cat_id, history, take_nine_lives):
 
 def get_cats():
   _repair_admitted_members()
+  _unique_clan_names()
   Cat.sort_cats()
   cats = []
   for cat in Cat.all_cats_list:
@@ -5669,6 +5674,7 @@ def _native_moonskip():
   _kit_disability_notices()
   _story_tick()
   _extra_everyday_events()
+  _unique_clan_names()
   _story_archive()
   _learning_recovery_snapshot.clear()
   current_patrols.clear()
@@ -6796,8 +6802,8 @@ def _natural_suffix(prefix,preferred=None,used=()):
 
 def _unique_clan_names(candidates=None):
   if candidates is None:
-    candidates=[c for c in Cat.all_cats.values() if _training_member(c)]
-  candidates=list(candidates)
+    candidates=[c for c in Cat.all_cats.values() if not c.dead and not c.exiled and (c.ID in clangensim_data.get("recruitment_members",[]) or _training_member(c))]
+  candidates=sorted(candidates,key=lambda c:(-c.moons,str(c.ID)))
   seen=set()
   reserved={str(c.name).casefold() for c in candidates}
   prefixes=list(dict.fromkeys(Name.names_dict.get("normal_prefixes",[])))
@@ -6812,6 +6818,8 @@ def _unique_clan_names(candidates=None):
     if c.status in ("warrior","medicine cat","mediator","deputy","elder") and suffix and "dawn" not in clangensim_data:
       options=[(prefix,x) for x in random.sample(list(_NATURAL_SUFFIXES),len(_NATURAL_SUFFIXES)) if _natural_suffix(prefix,x,()) and x.lower() not in prefix.lower() and prefix.lower() not in x.lower()]
     options.extend((p,suffix) for p in random.sample(prefixes,len(prefixes)) if p!=prefix)
+    if suffix and "dawn" not in clangensim_data:
+      options.extend((p,x) for p in prefixes for x in _NATURAL_SUFFIXES if _natural_suffix(p,x,())==x)
     for p,x in options:
       c.name.prefix,c.name.suffix=p,x
       candidate=str(c.name).casefold()
