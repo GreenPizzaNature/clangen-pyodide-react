@@ -6611,11 +6611,13 @@ def _autonomy_requests_tick():
     elif c.status in _SKILL_ROLE and rec.get("enjoys") in _SKILL_ROLE[c.status] and rec.get("career")!=rec.get("enjoys"):
       kind="career focus";reason="They would rather specialize in "+rec["enjoys"]+"."
     target=None
-    if not kind:kind,reason,target=_personal_change_request(c,rec)
+    if not kind or kind=="career focus":
+      personal=_personal_change_request(c,rec)
+      if personal[0]:kind,reason,target=personal
     if not kind:continue
     state["items"].append({"id":str(uuid.uuid4()),"cat":c.ID,"name":str(c.name),"kind":kind,"reason":reason,"target":target,"created":now,"status":"pending"})
     state["last"][c.ID]=now
-    game.cur_events_list.append(Single_Event(f"{c.name} makes a personal request: {kind}.",["misc"],[c.ID]))
+    game.cur_events_list.append(Single_Event(f"{c.name} makes a personal request ({kind}). {reason}",["misc"],[c.ID]))
     break
   pending=[x for x in state["items"] if x["status"]=="pending"]
   state["items"]=[x for x in state["items"] if x["status"]!="pending"][-100:]+pending
@@ -6636,7 +6638,17 @@ def resolve_autonomy_request(rid,decision):
       if rec["enjoys"] not in _SKILL_ROLE.get(c.status,()):raise ValueError("Career focus no longer fits this role")
       rec["career"]=rec["enjoys"];rec["careerAchieved"]=False
     elif item["kind"]=="role change":
-      _begin_role_retraining(c,item.get("target"))
+      target=item.get("target")
+      if c.status in _TRAINING_MENTORS and not rec.get("retraining"):
+        if target==c.status or target not in _TRAINING_MENTORS or not _career_mentors(c,target) or _recovery_blocks_learning(c) or (target=="apprentice" and _warrior_disqualified(c)):raise ValueError("Requested apprenticeship is no longer available")
+        c.status_change(target,resort=True)
+        c.update_mentor()
+        rec["lastRoleChange"]=game.clan.age
+        rec["assessment"]=None
+        rec["career"]=None
+        rec["careerAchieved"]=False
+        _dev_memory(c,f"Chose to train as a {_TRAINING_PROMOTION[target]}.","positive")
+      else:_begin_role_retraining(c,target)
     elif item["kind"]=="mentor change":
       mentor=Cat.all_cats.get(item.get("target"))
       if not mentor or not _training_member(mentor) or not c.is_valid_mentor(mentor):raise ValueError("Requested mentor is no longer eligible")
@@ -6828,14 +6840,22 @@ def _personality_refuses(c,kind):
   chance=min(75,max(0,threshold-energy+em["stress"]//3-_justice_beliefs(c)["loyalty"]//5))
   return roll<chance
 def _personal_change_request(c,rec):
+  axes=_individuality(c)["axes"]
+  if c.status in _TRAINING_MENTORS and not rec.get("retraining") and not _recovery_blocks_learning(c) and game.clan.age-rec.get("lastRoleChange",-100)>=6:
+    if c.status=="apprentice" and axes["confidence"]<40 and axes["empathy"]>=60 and _career_mentors(c,"medicine cat apprentice"):
+      return "role change","They feel uncomfortable with confrontation and would rather learn to heal injured Clanmates.","medicine cat apprentice"
+    if c.status=="apprentice" and axes["empathy"]>=70 and axes["patience"]>=65 and _career_mentors(c,"mediator apprentice"):
+      return "role change","They find resolving disagreements more rewarding than combat training.","mediator apprentice"
+    if c.status!="apprentice" and axes["courage"]>=70 and axes["ambition"]>=65 and not _warrior_disqualified(c) and _career_mentors(c,"apprentice"):
+      return "role change","They have discovered a strong desire to defend the Clan as a warrior.","apprentice"
   change=_career_change_request(c,rec)
   if change:return change
   em=rec["emotions"]
   mentor=_training_mentor(c)
-  if mentor and (_justice_bond(c,mentor)<0 or em["stress"]>=65):
+  if mentor and (_justice_bond(c,mentor)<0 or em["stress"]>=65 or (axes["sensitivity"]>=65 and _individuality(mentor)["axes"]["patience"]<35)):
     candidates=[x for x in Cat.all_cats.values() if x.ID!=mentor.ID and _mentor_allowed(x) and c.is_valid_mentor(x) and not x.not_working() and not _queen_duty(x)]
     best=max(candidates,key=lambda x:_justice_bond(c,x),default=None)
-    if best and _justice_bond(c,best)>_justice_bond(c,mentor)+10:return "mentor change",f"They would prefer to train with {best.name}.",best.ID
+    if best and _justice_bond(c,best)>_justice_bond(c,mentor)+10:return "mentor change",f"They feel uncomfortable training with {mentor.name} and would prefer {best.name} as their mentor.",best.ID
   if c.status in ("warrior","mediator") and c.moons>=90 and not c.apprentice and (em["stress"]>=55 or c.moons>=120):
     return "retirement","They feel ready to retire from active duties.",None
   return None,None,None
