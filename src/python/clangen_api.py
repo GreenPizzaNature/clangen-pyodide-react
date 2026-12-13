@@ -957,14 +957,69 @@ def _medical_midpregnancy(cat,clan):
   if cat.status=="medicine cat" and cat.ID in clan.pregnancy_data and not cat.dead and not cat.outside:
     _medicine_pregnancy_case(cat)
   return result
+# Litter size is independent of conception probability.
+_LITTER_WEIGHTS=(10,18,23,22,13,7,3,2,1,.6,.3,.1)
+_GENERATION_LITTER_WEIGHTS=(5,10,15,20,19,13,8,5,2.5,1.5,.7,.3)
+def _litter_gene(cat,visiting=None):
+  import hashlib
+  genes=clangensim_data.setdefault("litter_genetics_v1",{})
+  if cat.ID in genes:return genes[cat.ID]
+  visiting=set() if visiting is None else visiting
+  rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cat.ID+":litter-v1").encode()).hexdigest()[:16],16))
+  value=rng.choices(range(-2,3),weights=(5,20,50,20,5))[0]
+  if cat.ID in visiting:return value
+  visiting.add(cat.ID)
+  parents=[Cat.all_cats[p] for p in (cat.parent1,cat.parent2) if p in Cat.all_cats and p not in visiting]
+  if parents and rng.random()<.65:value=_litter_gene(rng.choice(parents),visiting)
+  visiting.discard(cat.ID)
+  genes[cat.ID]=value
+  return value
+
+def _litter_history(cat):
+  return clangensim_data.setdefault("litter_records_v1",{}).get(cat.ID,{})
+
+def _litter_amount(cat):
+  weights=_GENERATION_LITTER_WEIGHTS if clangensim_data.get("generations") else _LITTER_WEIGHTS
+  age=cat.moons
+  shift=_litter_gene(cat)*.22
+  shift+=-.35 if age<18 else -.15 if age<24 else 0 if age<=60 else -.20 if age<85 else -.40
+  if not cat.get_children():shift-=.15
+  if cat.not_working() and any(k!="pregnant" for k in cat.injuries):shift-=.15
+  if cat.illnesses:shift-=.20
+  pile=getattr(game.clan,"freshkill_pile",None)
+  nutrition=pile.nutrition_info.get(cat.ID) if pile else None
+  if nutrition and nutrition.percentage<75:shift-=.30
+  return random.choices(range(1,13),weights=[w*math.exp(shift*(n-4)) for n,w in enumerate(weights,1)])[0]
+
+import math
+Pregnancy_Events.get_amount_of_kits=staticmethod(_litter_amount)
+
 def _medical_birth(cat,clan):
   pregnant=cat.ID in clan.pregnancy_data
-  amount=clan.pregnancy_data.get(cat.ID,{}).get("amount",0)
+  amount=max(1,clan.pregnancy_data.get(cat.ID,{}).get("amount",0))
   result=_original_medical_birth(cat,clan)
-  if clan.game_mode!="classic" and pregnant and cat.ID not in clan.pregnancy_data and not cat.dead and not cat.outside:
-    risk=.06+(.04 if amount>=5 else 0)+(.04 if cat.moons>=85 else 0)
-    if "blood loss" in cat.injuries or random.random()<risk:
-      _medical_add(cat,"difficult birth","needs extended care after a difficult kitting")
+  if pregnant and cat.ID not in clan.pregnancy_data and not cat.outside:
+    records=clangensim_data.setdefault("litter_records_v1",{})
+    rec=records.setdefault(cat.ID,{"largest":0,"litters":0})
+    rec["largest"]=max(rec["largest"],amount)
+    rec["litters"]+=1
+    record=clangensim_data.setdefault("largest_litter_v1",{"amount":0})
+    if amount>record["amount"]:
+      record.update(amount=amount,parentID=cat.ID,moon=clan.age)
+    if amount>=8:
+      game.cur_events_list.append(Single_Event(f"{cat.name} welcomes an extraordinary litter of {amount} kits!", "birth_death",[cat.ID]))
+    if clan.game_mode!="classic" and not cat.dead:
+      support=sum(c.ID!=cat.ID and _training_member(c) and not c.not_working() and _parenthood_record(c)["career"] in ("permanent queen","nursery caretaker") for c in Cat.all_cats.values())
+      gen=bool(clangensim_data.get("generations"))
+      risk=.06+(.04 if amount>=5 else 0)+(.04 if cat.moons>=85 else 0)
+      if not gen:risk+=.08 if amount>=11 else .04 if amount>=9 else 0
+      else:risk*=.5
+      risk*=max(.5,1-.15*support)
+      if "blood loss" in cat.injuries or random.random()<risk:
+        _medical_add(cat,"difficult birth","needs extended care after a difficult kitting")
+      if amount>=(9 if gen else 6):
+        _dev_emotion(_development_record(cat),stress=max(2,(amount-4)*2-support*3))
+        game.cur_events_list.append(Single_Event(f"{cat.name} is exhausted after caring for {amount} newborns."+(" Nursery caretakers help with the litter." if support else ""), "health",[cat.ID]))
   return result
 Pregnancy_Events.handle_one_moon_pregnant=staticmethod(_medical_midpregnancy)
 Pregnancy_Events.handle_two_moon_pregnant=staticmethod(_medical_birth)
@@ -1819,6 +1874,8 @@ def cat_to_dict(cat, depth=1, preview=False):
     'ambitionProgress': _survival_goal_progress(cat) if not preview else '',
     'reputationLabels': _survival_reputation_labels(cat) if depth > 0 and not preview else [],
     'fertility': _survival_fertility(cat)[0] if cat.moons >= 14 and not preview else None,
+    'litterTendency': ("very small","small","average","large","very large")[_litter_gene(cat)+2] if not preview and depth>0 else None,
+    'largestLitter': _litter_history(cat).get("largest",0) if not preview else None,
     'fertilityMultiplier': round(_survival_fertility(cat)[1], 2) if cat.moons >= 14 and not preview else None,
     'gender': cat.genderalign,
     'sex': cat.gender,
@@ -5954,6 +6011,7 @@ def get_clan_info():
   clan_info = {
     "name": game.clan.name + "Clan",
     "age": game.clan.age,
+    "largestLitter": clangensim_data.get("largest_litter_v1"),
     "gameMode": "generations" if clangensim_data.get("generations") else "dawn" if "dawn" in clangensim_data else game.clan.game_mode,
     "dawnDay": clangensim_data.get("dawn",{}).get("day",0),
     "season": game.clan.current_season,
