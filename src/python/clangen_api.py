@@ -995,7 +995,7 @@ import math
 Pregnancy_Events.get_amount_of_kits=staticmethod(_litter_amount)
 
 def _medical_birth(cat,clan):
-  pregnant=cat.ID in clan.pregnancy_data
+  pregnant=cat.ID in clan.pregnancy_data and not cat.dead
   amount=max(1,clan.pregnancy_data.get(cat.ID,{}).get("amount",0))
   result=_original_medical_birth(cat,clan)
   if pregnant and cat.ID not in clan.pregnancy_data and not cat.outside:
@@ -1006,6 +1006,7 @@ def _medical_birth(cat,clan):
     record=clangensim_data.setdefault("largest_litter_v1",{"amount":0})
     if amount>record["amount"]:
       record.update(amount=amount,parentID=cat.ID,moon=clan.age)
+      if amount>=8:game.cur_events_list.append(Single_Event(f"{cat.name} sets a new Clan record with {amount} kits in one litter!", "birth_death",[cat.ID]))
     if amount>=8:
       game.cur_events_list.append(Single_Event(f"{cat.name} welcomes an extraordinary litter of {amount} kits!", "birth_death",[cat.ID]))
     if clan.game_mode!="classic" and not cat.dead:
