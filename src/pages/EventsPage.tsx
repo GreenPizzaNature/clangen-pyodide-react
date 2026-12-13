@@ -62,6 +62,11 @@ function EventsPage() {
     queryFn: async () => clangenRunner.getEvents(),
   });
 
+  const requests=useQuery({queryKey:["autonomy-requests"],queryFn:()=>clangenRunner.getAutonomyRequests()});
+  const [requestBusy,setRequestBusy]=useState(false);
+  const [requestError,setRequestError]=useState("");
+  const resolveRequest=async(id:string,decision:string)=>{setRequestBusy(true);setRequestError("");try{await clangenRunner.resolveAutonomyRequest(id,decision);await requests.refetch();await eventsQuery.refetch();}catch(e){setRequestError(String(e));}finally{setRequestBusy(false);}};
+  const pending=(requests.data||[]).filter(r=>r.status==="pending");
   const journal=useQuery({queryKey:["story-journal"],queryFn:()=>clangenRunner.getStoryJournal()});
   const [view,setView]=useState("current");
   const [historyMoon,setHistoryMoon]=useState("");
@@ -72,7 +77,7 @@ function EventsPage() {
   const [search, setSearch] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
   const [showInteractions, setShowInteractions] = useState(true);
-  const [opened, setOpened] = useState<Group[]>(["Deaths","Births & pregnancies","Health & recovery","Ceremonies & promotions","Clan politics"]);
+  const [opened, setOpened] = useState<Group[]>(["Deaths","Births & pregnancies","Health & recovery","Ceremonies & promotions","Clan politics","Everyday life","Training & skills"]);
 
 
   useEffect(() => {
@@ -108,6 +113,7 @@ function EventsPage() {
         {view==="stories"&&<section><h3>{tr("Ongoing stories")}</h3>{!(journal.data?.arcs.length)&&<p>{tr("No storylines yet.")}</p>}{[...(journal.data?.arcs||[])].reverse().map(a=><details key={a.id} className="story-entry" open={a.status==="active"||undefined}><summary>{a.title} · {a.status} · Moon {a.start}</summary><p>{a.cats.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</p>{a.chapters.map((c,i)=><p key={i}><small>Moon {c.moon}</small> — {eventTranslation(c.text)}</p>)}</details>)}</section>}
         {view==="history"&&<section><h3>Clan history</h3><input placeholder={tr("Search history or cats")} value={search} onChange={e=>{setSearch(e.target.value);setHistoryLimit(100)}}/><input type="number" min="0" placeholder={tr("Any moon")} value={historyMoon} onChange={e=>{setHistoryMoon(e.target.value);setHistoryLimit(100)}}/>{[...(journal.data?.events||[])].reverse().filter(e=>(!historyMoon||e.moon===Number(historyMoon))&&[e.text,eventTranslation(e.text),...e.cats_involved.map(id=>cats[id]?.name.display||"")].join(" ").toLowerCase().includes(search.toLowerCase())).slice(0,historyLimit).map((e,i)=><article className="story-entry" key={i}><small>Moon {e.moon}{e.day!=null?` · Day ${e.day+1}`:""} · {tr(groupFor(e))}</small><p>{formatText(eventTranslation(e.text))}</p>{e.cats_involved.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</article>)}<button onClick={()=>setHistoryLimit(n=>n+100)}>{tr("Show more")}</button></section>}
         {view==="current"&&<>
+        {pending.length>0&&<section className="mate-announcements"><h2>{tr("Personal requests")} ({pending.length})</h2>{requestError&&<p role="alert">{requestError}</p>}{pending.map(r=><article key={r.id} className="mate-announcement"><strong>{r.name} · {tr(r.kind)}</strong><p>{eventTranslation(r.reason)}</p><div className="events-actions"><button disabled={requestBusy} onClick={()=>resolveRequest(r.id,"approve")}>{tr("Approve")}</button><button disabled={requestBusy} onClick={()=>resolveRequest(r.id,"deny")}>{tr("Deny")}</button></div></article>)}</section>}
         {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>{tr("Major disaster")}</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(eventTranslation(e.text))}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">{tr("Regional Clan reports")}</Link></section>}
         {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}</article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
