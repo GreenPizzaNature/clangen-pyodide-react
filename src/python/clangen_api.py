@@ -1249,6 +1249,7 @@ def _special_skill_gain(cat,skill,base,mentor=None):
   gain*=max(.25,1-before/120)
   gain*=_survival_trait_factor(cat,"practice")
   gain*=_development_skill_factor(cat,skill)
+  gain*=.85+.003*_individuality(cat)["axes"]["discipline"]
   if cat.status in _SURVIVAL_APPRENTICES:
     gain*=_survival_learning(cat)[1]
     if _survival_active(mentor) and not mentor.not_working():
@@ -1256,6 +1257,8 @@ def _special_skill_gain(cat,skill,base,mentor=None):
       gain*=1+min(.30,mr["points"][skill]/250)
       gain*=.85+mr["points"]["teaching"]/200
       gain*=_survival_trait_factor(mentor,"teaching")
+      ma=_individuality(mentor)["axes"]
+      gain*=.85+.0015*(ma["patience"]+ma["empathy"])
   rec["points"][skill]=round(min(100,before+gain),2)
   return round(rec["points"][skill]-before,2)
 
@@ -1337,7 +1340,7 @@ def _development_record(cat):
   records[cat.ID]=rec
   return rec
 
-_INDIVIDUAL_AXES=("ambition","empathy","loyalty","courage","patience","sociability","impulsiveness")
+_INDIVIDUAL_AXES=("ambition","empathy","loyalty","courage","patience","sociability","impulsiveness","confidence","independence","curiosity","honesty","aggression","sensitivity","discipline","forgiveness","jealousy","playfulness","adaptability","protectiveness","traditionalism")
 _INDIVIDUAL_TRAITS={
  "ambitious":("ambition",1),"compassionate":("empathy",1),"reckless":("impulsiveness",1),"clingy":("sociability",1),"independent":("sociability",-1),"protective":("loyalty",1),"dutiful":("loyalty",1),"patient":("patience",1),"bold":("courage",1),"insecure":("courage",-1),"stubborn":("patience",-1),"reserved":("sociability",-1),"cold":("empathy",-1),"calm":("impulsiveness",-1),"curious":("ambition",1),"gentle":("empathy",1)}
 def _individuality(cat):
@@ -1350,17 +1353,32 @@ def _individuality(cat):
     if trait in _INDIVIDUAL_TRAITS:
       k,d=_INDIVIDUAL_TRAITS[trait];axes[k]=max(0,min(100,axes[k]+25*d))
     records[cat.ID]={"axes":axes,"lastMoon":game.clan.age,"beliefs":{k:rng.randint(25,75) for k in ("outsider acceptance","cross-clan mates","medicine cat parenthood","early apprenticeships")}}
-  return records[cat.ID]
+  record=records[cat.ID]
+  for axis in _INDIVIDUAL_AXES:
+    if axis in record["axes"]:continue
+    rng=random.Random(int(hashlib.sha256(f"{game.clan.name}:{cat.ID}:{axis}:personality-v2".encode()).hexdigest()[:16],16))
+    tier=rng.choices(range(5),weights=(5,20,50,20,5))[0]
+    record["axes"][axis]=rng.randint(tier*20,min(100,tier*20+19))
+  return record
 
 def _individual_display(cat):
   r=_individuality(cat);axes=r["axes"]
-  labels=sorted((label for label in _INDIVIDUAL_TRAITS if label!=_survival_trait_label(cat)),key=lambda label: -(_INDIVIDUAL_TRAITS[label][1]*(axes[_INDIVIDUAL_TRAITS[label][0]]-50)))
-  secondary=[];used=set()
-  for label in labels:
-    axis,d=_INDIVIDUAL_TRAITS[label]
-    if axis in used:continue
-    used.add(axis);secondary.append(label)
-    if len(secondary)==2:break
+  combinations={
+    "clingy":("sociability","-independence"),"reckless":("courage","impulsiveness"),
+    "manipulative":("-honesty","ambition","-impulsiveness"),"nurturing":("empathy","patience","protectiveness"),
+    "overprotective":("protectiveness","-confidence"),"cruel":("-empathy","aggression"),
+    "charismatic":("sociability","confidence"),"perfectionist":("discipline","ambition","sensitivity"),
+    "rebellious":("independence","-traditionalism"),"selfless":("empathy","loyalty","-ambition"),
+    "vindictive":("-forgiveness","aggression"),"obedient":("discipline","loyalty","traditionalism"),
+    "anxious":("-confidence","sensitivity"),"mischievous":("playfulness","curiosity","impulsiveness"),
+    "calculating":("discipline","-impulsiveness"),"gentle":("empathy","-aggression")}
+  scores={}
+  for label,keys in combinations.items():
+    values=[100-axes[k[1:]] if k.startswith("-") else axes[k] for k in keys]
+    if min(values)>=55:scores[label]=sum(values)/len(values)
+  for label,(axis,direction) in _INDIVIDUAL_TRAITS.items():
+    scores.setdefault(label,axes[axis] if direction>0 else 100-axes[axis])
+  secondary=[k for k in sorted(scores,key=scores.get,reverse=True) if scores[k]>=65 and k!=_survival_trait_label(cat)][:4]
   return {"axes":axes,"secondary":secondary,"beliefs":dict(r["beliefs"],**{"warrior code":_justice_beliefs(cat)["tradition"],"fair punishment":_justice_beliefs(cat)["justice"]})}
 
 def _individual_tick(cat,rec,old,dead_now):
@@ -6523,12 +6541,14 @@ def _autonomy_tick():
   living=[c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=6]
   if not living:return
   random.shuffle(living)
-  for c in living[:max(1,min(8,len(living)//5+1))]:
+  living.sort(key=lambda c:_individuality(c).get("lastAction",-1))
+  for c in living[:max(1,min(20,(len(living)+2)//3))]:
     rec=_development_record(c)
     em=rec["emotions"]
     beliefs=_justice_beliefs(c)
     style=_AUTONOMY_STYLES.get(_survival_trait_label(c),"balanced")
-    if random.random()>.65:continue
+    if random.random()>.80:continue
+    _individuality(c)["lastAction"]=game.clan.age
     peers=[x for x in living if x.ID!=c.ID and x.ID in c.relationships]
     friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
     skill=rec.get("career") if style=="driven" else rec.get("enjoys")
@@ -6822,6 +6842,50 @@ def _personal_change_request(c,rec):
 def _personality_event(c,rec,peers):
   trait=_survival_trait_label(c);em=rec["emotions"]
   friend=max(peers,key=lambda x:_justice_bond(c,x),default=None)
+  axes=_individuality(c)["axes"]
+  choices=[]
+  def offer(weight,kind,target=None):
+    if weight>0:choices.append((weight,kind,target))
+  if friend and _justice_bond(c,friend)>0:
+    offer(max(0,(axes["sociability"]+100-axes["independence"])/2-55),"companionship",friend)
+    offer(max(0,(axes["playfulness"]+axes["curiosity"])/2-55),"play",friend)
+  if peers:
+    target=max(peers,key=lambda x:_development_record(x)["emotions"]["stress"])
+    if _development_record(target)["emotions"]["stress"]>=40:
+      offer(max(0,(axes["empathy"]+axes["patience"])/2-50),"comfort",target)
+    rival=max(peers,key=lambda x:c.relationships[x.ID].dislike)
+    if c.relationships[rival.ID].dislike>=25:
+      offer(max(0,axes["forgiveness"]-60),"reconcile",rival)
+      offer(max(0,(axes["aggression"]+100-axes["patience"])/2-60),"argue",rival)
+  skill=rec.get("enjoys")
+  if skill in _SKILL_ROLE.get(c.status,()) and not _queen_duty(c) and not _recovery_blocks_learning(c):
+    offer(max(0,(axes["ambition"]+axes["discipline"])/2-50),"practice")
+  if choices and random.random()<.8:
+    _,kind,target=random.choices(choices,weights=[x[0] for x in choices])[0]
+    if kind=="practice":
+      gain=_special_skill_gain(c,skill,1.5)
+      if gain:return f"{c.name} chooses to practice {skill} in their free time. (+{gain:g} skill)",[c.ID]
+    else:
+      if kind=="comfort":
+        _dev_emotion(_development_record(target),stress=-4,loneliness=-2)
+        _survival_change_relation(target,c,{"trust":2})
+        message=f"{c.name} notices {target.name} is stressed and offers comfort."
+      elif kind=="reconcile":
+        _survival_change_relation(c,target,{"dislike":-3,"trust":1})
+        message=f"{c.name} decides to let go of some resentment toward {target.name}."
+      elif kind=="argue":
+        _survival_change_relation(target,c,{"dislike":2,"trust":-1})
+        _dev_emotion(_development_record(target),stress=3)
+        message=f"{c.name} loses patience with {target.name}, starting an argument."
+      elif kind=="play":
+        _dev_emotion(_development_record(target),happiness=3)
+        _survival_change_relation(target,c,{"platonic_like":2})
+        message=f"{c.name} invites {target.name} to play."
+      else:
+        _dev_emotion(rec,loneliness=-4)
+        _survival_change_relation(c,target,{"platonic_like":2})
+        message=f"{c.name} seeks out {target.name} for companionship."
+      return message,[c.ID,target.ID]
   if (trait in ("protective","empathetic","gentle","devoted") or _individuality(c)["axes"]["empathy"]>=75) and peers:
     target=max(peers,key=lambda x:_development_record(x)["emotions"]["grief"])
     other=_development_record(target)
