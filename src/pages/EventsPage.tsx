@@ -32,7 +32,7 @@ function groupFor(event: Event): Group {
   const t = event.types;
   const s = event.text.toLowerCase();
   if (t.includes("birth_death")) {
-    if (/\b(died|dead|death|killed|passed away|lost (?:a|their|his|her) life|starclan)\b/.test(s)) return "Deaths";
+    if (/\b(died|dead|death|killed|passed away|lost (?:a|their|his|her) life)\b/.test(s)) return "Deaths";
     if (/\b(kit[s]?|kitten[s]?|pregnan\w*|litter|birth|born|expecting|adopt\w*)\b/.test(s)) return "Births & pregnancies";
     return "Deaths";
   }
@@ -102,9 +102,9 @@ function EventsPage() {
     [event.text,eventTranslation(event.text), ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
 
-  const announcements=events.filter(isMateAnnouncement);
-  const major=events.filter(e=>e.types.includes("major_consequence"));
-  const disasters=events.filter(e=>e.types.includes("century_disaster"));
+  const announcements=visible.filter(isMateAnnouncement);
+  const major=visible.filter(e=>e.types.includes("major_consequence")&&!e.types.includes("century_disaster")&&!isMateAnnouncement(e));
+  const disasters=visible.filter(e=>e.types.includes("century_disaster")&&!isMateAnnouncement(e));
   return (
     <BasePage crumbs={crumbs}>
       <div className="events-browser">
@@ -117,20 +117,20 @@ function EventsPage() {
         {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>{tr("Major disaster")}</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(eventTranslation(e.text))}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">{tr("Regional Clan reports")}</Link></section>}
         {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}</article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
-        <input aria-label="Search events" placeholder={tr("Search events or cats...")} value={search} onChange={e => setSearch(e.target.value)} />
+        <input type="search" style={{fontSize:16,width:"100%",boxSizing:"border-box",padding:10}} aria-label={tr("Search events")} placeholder={tr("Search events or cats...")} value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
           <button onClick={() => setOpened([...groups])}>{tr("Expand all")}</button>
           <button onClick={() => setOpened([])}>{tr("Collapse all")}</button>
         </div>
         <label><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> {tr("Show empty categories")}</label>
         <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> {tr("Show routine interactions")}</label>
-        <p>{visible.length} of {events.length} events</p>
+        <p aria-live="polite">{visible.length} of {events.length} {tr("events")}</p>
         {groups.map(group => {
           const items = visible.filter(event => !isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster") && groupFor(event) === group);
           if (!showEmpty && !items.length) return null;
           const isOpen = opened.includes(group) || !!search.trim();
           return <section key={group} className="events-group">
-            <button className="events-group-toggle" aria-expanded={isOpen} onClick={() => { if (search.trim()) setSearch(""); setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
+            <button className="events-group-toggle" aria-expanded={isOpen} disabled={!!search.trim()} onClick={() => { if (search.trim()) return; setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
               {isOpen ? "▾" : "▸"} {tr(group)} ({items.length})
             </button>
             {isOpen && (() => {
@@ -159,7 +159,7 @@ function EventsPage() {
             })()}
           </section>;
         })}
-        {!visible.length && <p>{eventsQuery.isLoading ? "Loading events..." : "No matching events."}</p>}
+        {!visible.length && <p>{eventsQuery.isLoading ? tr("Loading events...") : eventsQuery.isError ? tr("Unable to load events. Please try again.") : tr("No matching events.")}</p>}
         </>}
       </div>
     </BasePage>
