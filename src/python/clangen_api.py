@@ -520,6 +520,10 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     factor = (factor * other_factor) ** .5 if factor > 0 and other_factor > 0 else 0
     if _survival_goal(second_parent) == 'raise a large family' and not _survival_goal_record(second_parent).get('achieved'):
       factor *= 1.20
+  for parent in (first_parent,second_parent):
+    if parent and parent.status in ("medicine cat","medicine cat apprentice"):
+      tradition=_justice_beliefs(parent)["tradition"]
+      factor*=max(.025,.22*(1-tradition/110))
   if second_parent:factor*=1-min(.4,_gene_relatedness(first_parent,second_parent)*.6)
   if factor <= 0:
     return 10**12
@@ -3811,6 +3815,25 @@ def _survival_role_event(a, b, message, changes):
 _original_survival_ceremony = type(events_class).ceremony
 def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
   assessment_result=None
+  if promoted_to=="medicine cat apprentice" and cat.status in ("kitten","apprentice"):
+    rec=_development_record(cat)
+    beliefs=_justice_beliefs(cat)
+    interested=rec.get("enjoys") in ("healing","herbs","herb knowledge","medicine","emotional support")
+    if not interested:
+      records=clangensim_data.setdefault("medicine_calling_v1",{})
+      previous=records.get(cat.ID,{})
+      if previous.get("moon")==game.clan.age and previous.get("response")=="refused":return
+      refusal=max(.08,min(.65,(beliefs["courage"]+100-beliefs["tradition"])/250))
+      if random.random()<refusal:
+        records[cat.ID]={"moon":game.clan.age,"response":"refused"}
+        _dev_memory(cat,"Refused the medicine cat calling.","neutral")
+        game.cur_events_list.append(Single_Event(f"{cat.name} refuses the medicine cat calling, insisting on choosing their own future.",["ceremony"],[cat.ID]))
+        if cat.status=="kitten":return _original_survival_ceremony(self,cat,"apprentice",preparedness)
+        return
+      records[cat.ID]={"moon":game.clan.age,"response":"reluctant"}
+      _dev_emotion(rec,stress=12,happiness=-8)
+      _dev_memory(cat,"Accepted medicine training reluctantly under Clan pressure.","negative")
+      game.cur_events_list.append(Single_Event(f"{cat.name} reluctantly accepts medicine training, but doubts this is the life they want.",["ceremony"],[cat.ID]))
   if promoted_to=="warrior" and _warrior_disqualified(cat):return
   if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<10 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
   if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
@@ -7251,6 +7274,9 @@ def _medicine_pregnancy_case(parent):
     _justice_event(f"{parent.name}'s announced pregnancy breaks the medicine cat code. The Clan must decide how to respond.",[parent.ID],True)
   return case
 def _forbidden_birth(parent,kits):
+  tradition=_justice_beliefs(parent)["tradition"]
+  _dev_emotion(_development_record(parent),stress=8+tradition//5,fear=5+tradition//5)
+  _dev_memory(parent,"Fears the consequences of breaking the medicine cat code." if tradition>=50 else "Feels conflicted about breaking the medicine cat code.","negative")
   if not _feature_enabled("justice system"):return
   marker=clangensim_data.get("parenthood_pregnancies_v1",{}).get(parent.ID,{})
   if marker.get("justiceCase") and any(c["id"]==marker["justiceCase"] for c in _justice_state()["cases"]):return
