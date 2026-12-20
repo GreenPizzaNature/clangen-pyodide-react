@@ -3991,6 +3991,8 @@ def _survival_reputation_labels(cat):
     if dislike >= 65: labels.append("feared")
   if len(cat.former_apprentices) >= 3:
     labels.append("experienced mentor")
+  if cat.moons>=48 and n>=2 and admiration>=55 and trust>=55:
+    labels.append("wise")
   return labels or ["not yet established"]
 
 # All added goals use existing game statistics, not invented accomplishments.
@@ -5699,6 +5701,34 @@ def _vacant_role_volunteers():
     c.update_mentor()
     game.cur_events_list.append(Single_Event(f"{c.name} volunteers to train as a {role} because the Clan has none.",["ceremony"],[c.ID]))
 
+def _milestone_snapshot():
+  living={c.ID:c for c in Cat.all_cats.values() if _training_member(c)}
+  bonds={}
+  for aid,a in living.items():
+    for bid,r in a.relationships.items():
+      if bid not in living or aid>=bid:continue
+      reverse=living[bid].relationships.get(aid)
+      if not reverse:continue
+      labels=[]
+      if all(x.platonic_like>=85 and x.trust>=75 and x.dislike<25 for x in (r,reverse)):labels.append("best friends")
+      if all(x.dislike>=75 for x in (r,reverse)):labels.append("enemies")
+      if all(x.dislike>=50 and x.jealousy>=40 for x in (r,reverse)):labels.append("bitter rivals")
+      if labels:bonds[(aid,bid)]=set(labels)
+  reps={cid:set(_survival_reputation_labels(c))-{"not yet established"} for cid,c in living.items()}
+  return bonds,reps
+
+def _announce_milestones(before):
+  old_bonds,old_reps=before
+  bonds,reps=_milestone_snapshot()
+  for (aid,bid),labels in bonds.items():
+    for label in sorted(labels-old_bonds.get((aid,bid),set())):
+      a,b=Cat.all_cats[aid],Cat.all_cats[bid]
+      game.cur_events_list.append(Single_Event(f"{a.name} and {b.name} became {label}!",["relationship_milestone"],[aid,bid]))
+  for cid,labels in reps.items():
+    for label in sorted(labels-old_reps.get(cid,set())):
+      c=Cat.all_cats[cid]
+      game.cur_events_list.append(Single_Event(f"{c.name} earned a new reputation: {label}.",["reputation_milestone"],[cid]))
+
 def _native_moonskip():
   _repair_missing_ranks()
   _repair_admitted_members()
@@ -5708,6 +5738,7 @@ def _native_moonskip():
   _org_snapshot()
   org_before={c.ID:c.dead for c in _org_members()}
   _rival_states()
+  milestone_before=_milestone_snapshot()
   _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
   game.config['graduation']['min_graduating_age']=10
@@ -5763,6 +5794,7 @@ def _native_moonskip():
   _story_tick()
   _extra_everyday_events()
   _unique_clan_names()
+  _announce_milestones(milestone_before)
   _story_archive()
   _learning_recovery_snapshot.clear()
   current_patrols.clear()
