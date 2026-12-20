@@ -30,6 +30,7 @@ function EventsPage() {
 
   const events = eventsQuery.data === undefined ? [] : eventsQuery.data;
   const [cats, setCats] = useState<Record<string, Cat>>({});
+  const [search, setSearch] = useState("");
 
   const [showRelEvents, setShowRelEvents] = useState(false);
   const [showRegEvents, setShowRegEvents] = useState(true);
@@ -51,22 +52,23 @@ function EventsPage() {
     document.title = "Events | ClanGen Simulator";
   }, []);
 
-  const regularEvents = events?.filter(
+  const visibleEvents = events.filter(event => (event.types.includes("interaction") ? showRelEvents : showRegEvents) && event.text.toLowerCase().includes(search.trim().toLowerCase()));
+  const regularEvents = visibleEvents.filter(
     (event) => !event.types.includes("interaction"),
   );
 
   let eventsDisplay;
   if (regularEvents !== undefined) {
-    if (regularEvents.length === 0 && showRegEvents && !showRelEvents) {
+    if (visibleEvents.length === 0) {
       eventsDisplay = (
         <li className="event-display">
-          Nothing interesting happened this moon.
+          {eventsQuery.isPending ? "Loading events…" : eventsQuery.isError ? "Unable to load events. Please try again." : "No events match your filters."}
         </li>
       );
     } else {
       eventsDisplay = (
         <>
-          {events.map((event, i) => {
+          {visibleEvents.map((event, i) => {
             if (!showRelEvents && event.types.includes("interaction")) {
               return;
             }
@@ -74,13 +76,14 @@ function EventsPage() {
               return;
             }
             return (
-              <li className="event-display" key={event.text}>
+              <li className="event-display" key={`${i}-${event.text}`}>
                 <div className="event-display__text">
+                  <small style={{ display: "block", opacity: 0.8, marginBottom: 4 }}>{event.types.includes("interaction") ? "Relationship" : "Clan event"}</small>
                   {formatText(event.text)}
                 </div>
                 {event.cats_involved.length > 0 && (
                   <div className="event-display__cats">
-                    {event.cats_involved.filter(Boolean).map(
+                    {[...new Set(event.cats_involved)].filter(ID => Boolean(ID) && Boolean(cats[ID])).map(
                       (
                         ID, // sometimes cat doesn't exist?
                       ) => (
@@ -110,6 +113,9 @@ function EventsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
+      <h2>Moon events</h2>
+      <label style={{ display: "block", marginBottom: 12 }}>Search events<br/><input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search names or events" style={{ width: "100%", boxSizing: "border-box", fontSize: 16, padding: 10 }} /></label>
+      <p aria-live="polite">{visibleEvents.length} of {events.length} events shown</p>
       <Checkbox
         label="Show regular events"
         checked={showRegEvents}
