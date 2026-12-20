@@ -495,7 +495,9 @@ def _parenthood_tick():
       continue
     if _recovery_blocks_learning(c):continue
     if rec["career"]=="nursery apprentice":
-      rec["career"]="training"
+      rec["career"]="permanent queen" if c.gender=="female" else "nursery caretaker"
+      rec["training"]=0
+      game.cur_events_list.append(Single_Event(f"{c.name} graduates as a {rec['career']}.",["ceremony"],[c.ID]))
     if rec["career"]=="training":
       rec["training"]+=1
       if rec["training"]>=3 and _special_skill_record(c)["points"]["kit care"]>=25:
@@ -3838,7 +3840,13 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       game.cur_events_list.append(Single_Event(text, "ceremony", [leader.ID, cat.ID]))
       _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
       return
+  nursery_graduation=cat.status=="apprentice" and promoted_to=="warrior" and _parenthood_record(cat)["career"]=="nursery apprentice"
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
+  if nursery_graduation and cat.status=="warrior":
+    parent=_parenthood_record(cat)
+    parent["career"]="permanent queen" if cat.gender=="female" else "nursery caretaker"
+    parent["training"]=0
+    game.cur_events_list.append(Single_Event(f"{cat.name} graduates as a {parent['career']}.",["ceremony"],[cat.ID]))
   if "dawn" in clangensim_data and cat.status==promoted_to:
     if promoted_to in ("apprentice","medicine cat apprentice","mediator apprentice","kitten","newborn"):
       cat.name.specsuffix_hidden=not clangensim_data["dawn"].get("youngNamingEstablished",clangensim_data["dawn"].get("starNamingEstablished",False))
