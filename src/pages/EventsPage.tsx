@@ -23,8 +23,9 @@ const crumbs = [
   },
 ];
 
-const groups = ["Births & pregnancies", "Deaths", "Health & recovery", "Relationships & romance", "Training & skills", "Ceremonies & promotions", "Clan politics", "Other Clans", "Patrols & resources", "Everyday life"] as const;
+const groups = ["Deaths", "Births & pregnancies", "Ceremonies & promotions", "Clan politics", "Health & recovery", "Other Clans", "Training & skills", "Patrols & resources", "Relationships & romance", "Everyday life"] as const;
 type Group = typeof groups[number];
+const priorityGroups: Group[] = ["Deaths", "Births & pregnancies", "Ceremonies & promotions", "Clan politics"];
 
 function isMateAnnouncement(event:Event):boolean {return event.types.includes("new_mates");}
 
@@ -77,7 +78,7 @@ function EventsPage() {
   const [search, setSearch] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
   const [showInteractions, setShowInteractions] = useState(true);
-  const [opened, setOpened] = useState<Group[]>(["Deaths","Births & pregnancies","Health & recovery","Ceremonies & promotions","Clan politics","Everyday life","Training & skills"]);
+  const [opened, setOpened] = useState<Group[]>([...priorityGroups]);
 
 
   useEffect(() => {
@@ -105,6 +106,12 @@ function EventsPage() {
   const announcements=visible.filter(isMateAnnouncement);
   const major=visible.filter(e=>e.types.includes("major_consequence")&&!e.types.includes("century_disaster")&&!isMateAnnouncement(e));
   const disasters=visible.filter(e=>e.types.includes("century_disaster")&&!isMateAnnouncement(e));
+  const grouped = new Map<Group, Event[]>(groups.map(g => [g, []]));
+  for (const event of visible) {
+    if (!isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster")) grouped.get(groupFor(event))!.push(event);
+  }
+  const routineCount = groups.filter(g => !priorityGroups.includes(g)).reduce((n,g)=>n+(grouped.get(g)?.length ?? 0),0);
+  const priorityCount = visible.length-routineCount;
   return (
     <BasePage crumbs={crumbs}>
       <div className="events-browser">
@@ -119,18 +126,21 @@ function EventsPage() {
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
         <input type="search" style={{fontSize:16,width:"100%",boxSizing:"border-box",padding:10}} aria-label={tr("Search events")} placeholder={tr("Search events or cats...")} value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
+          <button onClick={() => setOpened([...priorityGroups])}>{tr("Highlights only")}</button>
           <button onClick={() => setOpened([...groups])}>{tr("Expand all")}</button>
           <button onClick={() => setOpened([])}>{tr("Collapse all")}</button>
         </div>
         <label><input type="checkbox" checked={showEmpty} onChange={e => setShowEmpty(e.target.checked)} /> {tr("Show empty categories")}</label>
         <label><input type="checkbox" checked={showInteractions} onChange={e => setShowInteractions(e.target.checked)} /> {tr("Show routine interactions")}</label>
-        <p aria-live="polite">{visible.length} of {events.length} {tr("events")}</p>
+        <p aria-live="polite">{visible.length} of {events.length} {tr("events")} · {priorityCount} {tr("highlights")} · {routineCount} {tr("routine events")}</p>
         {groups.map(group => {
-          const items = visible.filter(event => !isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster") && groupFor(event) === group);
+          const items = grouped.get(group) ?? [];
           if (!showEmpty && !items.length) return null;
           const isOpen = opened.includes(group) || !!search.trim();
-          return <section key={group} className="events-group">
-            <button className="events-group-toggle" aria-expanded={isOpen} disabled={!!search.trim()} onClick={() => { if (search.trim()) return; setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
+          return <section key={group} className="events-group" style={{marginBlock:8}}>
+            {group === groups.find(g => !priorityGroups.includes(g) && (showEmpty || (grouped.get(g)?.length ?? 0)>0)) && <h3 style={{marginTop:20}}>{tr("Routine Clan activity")} ({routineCount})</h3>}
+            {group === groups.find(g => priorityGroups.includes(g) && (showEmpty || (grouped.get(g)?.length ?? 0)>0)) && <h3>{tr("Clan highlights")}</h3>}
+            <button className="events-group-toggle" style={{minHeight:44,textAlign:"left"}} aria-expanded={isOpen} disabled={!!search.trim()} onClick={() => { if (search.trim()) return; setOpened(old => old.includes(group) ? old.filter(x => x !== group) : [...old, group]); }}>
               {isOpen ? "▾" : "▸"} {tr(group)} ({items.length})
             </button>
             {isOpen && (() => {
