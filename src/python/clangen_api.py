@@ -410,7 +410,7 @@ def _survival_fertility_index(cat, visiting=None):
     return records[cid]
   digest = hashlib.sha256((game.clan.name + ":" + cid + ":fertility-v1").encode("utf8")).digest()
   roll = int.from_bytes(digest[:4], "big") % 100
-  index = 0 if roll < 5 else 1 if roll < 25 else 2 if roll < 75 else 3 if roll < 95 else 4 if roll < 99 else 5
+  index = 0 if roll < 5 else 1 if roll < 20 else 2 if roll < 80 else 3 if roll < 95 else 4 if roll < 99 else 5
   visiting = set() if visiting is None else visiting
   if cid in visiting:
     return index
@@ -442,7 +442,7 @@ def _parenthood_record(cat):
   if cat.ID not in records:
     rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cat.ID+":parenthood-v1").encode()).hexdigest()[:16],16))
     trait=_survival_trait_label(cat)
-    desire=max(0,min(100,rng.randint(0,100)+(15 if trait in ("loving","gentle","protective","compassionate") else -15 if trait in ("cold","cruel","ambitious") else 0)))
+    desire=rng.choices([7,25,47,70,87,98],weights=[5,15,60,12,3,5])[0]
     records[cat.ID]={"desire":desire,"preference":_parenthood_preference(desire),"career":None,"training":0,"lastMoon":game.clan.age}
   return records[cat.ID]
 
@@ -476,7 +476,7 @@ def _parenthood_tick():
     if rec["lastMoon"]==game.clan.age:continue
     rec["lastMoon"]=game.clan.age
     dev=_development_record(c)
-    if random.random()<.15:
+    if random.random()<.15 and _parenthood_intent(c):
       delta=random.choice((-3,-1,1,3))
       if dev["emotions"]["grief"]>=50:delta-=3
       if dev["enjoys"]=="kit care":delta+=2
@@ -566,6 +566,7 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
 
 def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   if cat.moons<12 or (other_cat is not None and other_cat.moons<12):return
+  if not all(_parenthood_intent(p) for p in (cat,other_cat) if p is not None):return
   if _survival_fertility(cat)[1] <= 0 or (other_cat and _survival_fertility(other_cat)[1] <= 0):
     return
   clan=clan if clan is not None else game.clan
@@ -610,6 +611,7 @@ Pregnancy_Events.get_second_parent=staticmethod(_family_second_parent)
 _original_family_check_second=Pregnancy_Events.check_second_parent
 def _family_check_second(cat,other,single,affair,same_birth,same_adoption):
   if cat.moons<12 or (other is not None and other.moons<12):return False,False
+  if not all(_parenthood_intent(p) for p in (cat,other) if p is not None):return False,False
   if other is not None:
     if not _training_member(other) or other.ID==cat.ID or cat.is_related(other,game.clan.clan_settings["first cousin mates"]):return False,False
     pending={pid for cid,d in game.clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
@@ -966,7 +968,7 @@ def _litter_gene(cat,visiting=None):
   if cat.ID in genes:return genes[cat.ID]
   visiting=set() if visiting is None else visiting
   rng=random.Random(int(hashlib.sha256((game.clan.name+":"+cat.ID+":litter-v1").encode()).hexdigest()[:16],16))
-  value=rng.choices(range(-2,3),weights=(5,20,50,20,5))[0]
+  value=rng.choices(range(-2,3),weights=(5,15,60,15,5))[0]
   if cat.ID in visiting:return value
   visiting.add(cat.ID)
   parents=[Cat.all_cats[p] for p in (cat.parent1,cat.parent2) if p in Cat.all_cats and p not in visiting]
@@ -1645,7 +1647,7 @@ def _early_graduation_eligible(cat):
   if cat.moons>=12:return True
   if cat.moons<10:return False
   learning=_survival_learning(cat)[0]
-  # Only the top 5% learning tier may graduate at ten; top 25% at eleven.
+  # Only the top 5% learning tier may graduate at ten; top 20% at eleven.
   return learning=="Exceptional" if cat.moons==10 else learning in ("Exceptional","Quick learner")
 
 def _assessment_multiplier(cat):
@@ -2582,8 +2584,14 @@ def _manual_update_mentor(self,new_mentor=None):
     if _mentor_allowed(m) and m.status in _TRAINING_MENTORS.get(self.status,()):
       _set_persistent_mentor(self,m)
     return
+  saved=Cat.all_cats.get(clangensim_data.get("manual_mentors_v1",{}).get(self.ID))
+  if _mentor_allowed(saved) and saved.status in _TRAINING_MENTORS.get(self.status,()):
+    _set_persistent_mentor(self,saved)
+    return
   current=Cat.all_cats.get(self.mentor)
-  if current and self.is_valid_mentor(current) and _mentor_allowed(current):return
+  if _mentor_allowed(current) and current.status in _TRAINING_MENTORS.get(self.status,()):
+    _set_persistent_mentor(self,current)
+    return
   if self.mentor:self._Cat__remove_mentor()
 Cat.update_mentor=_manual_update_mentor
 
@@ -2746,7 +2754,7 @@ def get_training():
     if c.status not in _TRAINING_LESSONS:continue
     mentor=_training_mentor(c)
     info=_dev_assessment(c)
-    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":[dict(s,required=_DEV_ASSESSMENTS[c.status][s["name"]]) for s in info["requirements"]],"skillsMet":_training_skills_met(c),"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":_training_needed_lessons(c),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
+    rows.append({"id":c.ID,"name":str(c.name),"role":c.status,"age":c.moons,"learning":_survival_learning(c)[0],"mentor":str(mentor.name) if mentor else None,"mentorID":mentor.ID if mentor else None,"requirements":[dict(s,required=_DEV_ASSESSMENTS[c.status][s["name"]]) for s in info["requirements"]],"skillsMet":_training_skills_met(c),"experience":c.experience_level,"experienceReady":c.moons>=15 or c.experience_level not in ("untrained","trainee"),"lessons":_training_needed_lessons(c),"trainingReason":_training_available(c),"assessmentReason":_training_assessment_reason(c),"passed":_training_pass(c),"review":_training_review(c),"history":rec.get("formalAssessments",[])})
   return to_js({"rows":rows,"history":sorted(history,key=lambda x:x["moon"],reverse=True)},dict_converter=js.Object.fromEntries)
 
 def _warrior_disqualified(cat):
