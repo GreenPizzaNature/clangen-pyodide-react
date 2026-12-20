@@ -6,7 +6,7 @@ import {Link} from "react-router";
 import BasePage from "../layout/BasePage";
 import {clangenRunner} from "../python/clangenRunner";
 import type {TrainingRow,TrainingHistory} from "../python/trainingTypes";
-const roles=[["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
+const roles=[["nursery apprentice","Nursery apprentices"],["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
 export default function TrainingPage(){
  const [cats,setCats]=useState<Record<string,Cat>>({});
  const sprite=(id:string)=><CatDisplay cat={cats[id]} fuzzy w="48px" h="48px"/>;
@@ -52,7 +52,7 @@ export default function TrainingPage(){
  const selected=options.find(m=>m.id===(mentorChoices[c.id]??c.mentorID))?.id||"";
  const recommended=options.find(m=>m.id!==c.mentorID);
  return <div key={c.id} style={{margin:"12px 0",padding:"10px",border:"1px solid currentColor",borderRadius:8}}>
- <span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b><Link to={`/cats/${c.id}`}>{c.name}</Link></b></span> · {c.age} moons · {c.role} · {tr(c.learning||"Unknown aptitude")}
+ <span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b><Link to={`/cats/${c.id}`}>{c.name}</Link></b></span> · {c.age} moons · {cats[c.id]?.careerRole??c.role} · {tr(c.learning||"Unknown aptitude")}
  <p>Current mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:<strong>{tr("Unassigned")}</strong>}</p>
  <div style={{display:"flex",flexWrap:"wrap",gap:8}}><select style={{maxWidth:"100%",minWidth:0}} aria-label={`Mentor for ${c.name}`} value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · {load(m.id).length?load(m.id).length+" other apprentice(s)":"Free"} · Skill {Math.round(m.skill)}{m.id===c.mentorID?" · Current":""}</option>)}</select>
  <button disabled={busy||!selected||selected===c.mentorID} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button>
@@ -66,7 +66,7 @@ export default function TrainingPage(){
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
  {section==="assess"&&<details className="manage-section" open><summary>Promotion assessments ({ready.length})</summary>{ready.filter(matches).map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b>{c.name}</b></span> · {c.age} moons · {tr(c.learning||"Unknown aptitude")} {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>}
  {section==="lessons"&&<><p>Completed lesson requirements? Apprentices move out of the lesson queue automatically.</p>
- {roles.map(([role,label])=>{const group=needsLessons.filter(c=>c.role===role&&matches(c));return <details className="manage-section" key={role} open={group.length>0}><summary>{tr(label)} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:12,padding:14,margin:"10px 0",background:"rgba(128,128,128,.07)"}}>
+ {roles.map(([role,label])=>{const group=needsLessons.filter(c=>(cats[c.id]?.careerRole==="nursery apprentice"?"nursery apprentice":c.role)===role&&matches(c));return <details className="manage-section" key={role} open={group.length>0}><summary>{tr(label)} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:12,padding:14,margin:"10px 0",background:"rgba(128,128,128,.07)"}}>
  <h3 style={{margin:0}}><Link to={`/cats/${c.id}`}>{c.name}</Link></h3>
  <p>{c.age} moons · <strong>{tr(c.learning||"Unknown aptitude")}</strong> · Mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:"Unassigned"}</p>
  <p>Experience: {c.experience} {c.experienceReady?"(met)":"(needs practice)"}</p>
