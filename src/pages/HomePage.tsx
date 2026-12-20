@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import FileUploadButton from "../components/generic/FileUploadButton";
 import { clangenRunner } from "../python/clangenRunner";
 import { download, getCampBGPathByClan } from "../utils";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import ClanInfoDisplay from "../components/ClanInfoDisplay";
 import BasePage from "../layout/BasePage";
 import { useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,8 @@ import useClanInfo from "../hooks/useClanInfo";
 
 function HomePage() {
   const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   async function handleExportClan() {
     const f: ArrayBuffer = await clangenRunner.exportClan();
 
@@ -23,14 +25,22 @@ function HomePage() {
     download(new Blob([f]), filename);
   }
 
-  function handleImportClan(e: any) {
-    const f = e.target.files[0];
-    f.arrayBuffer()
-      .then((buff: ArrayBuffer) => {
-        return clangenRunner.importClan(buff);
-      })
-      .then(() => clangenRunner.reloadClan())
-      .then(() => queryClient.invalidateQueries());
+  async function handleImportClan(e: any) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f || busy || !window.confirm(tr("Importing replaces your current Clan. Have you exported a backup?"))) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await clangenRunner.importClan(await f.arrayBuffer());
+      await clangenRunner.reloadClan();
+      await queryClient.invalidateQueries();
+      setNotice(tr("Clan imported successfully."));
+    } catch {
+      setNotice(tr("Import failed. Keep your backup and try again."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const query = useClanInfo();
@@ -43,9 +53,15 @@ function HomePage() {
   return (
     <BasePage>
       <ClanInfoDisplay />
+      <nav aria-label={tr("Clan activities")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, margin: "12px 0" }}>
+        {[["/events", "Events"], ["/patrols", "Patrols"], ["/mediate", "Mediation"], ["/cats", "Cats"], ["/settings", "Settings"]].map(([url, label]) => <Link key={url} to={url} className="btn" style={{ padding: 12, textAlign: "center" }}>{tr(label)}</Link>)}
+      </nav>
+      {notice && <p role="status">{notice}</p>}
+      {busy && <p role="status">{tr("Importing Clan…")}</p>}
       {clanInfo?.gameMode==="dawn"&&<p>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} {tr("weeks")} · {((clanInfo.dawnDay||0)%30)%7} {tr("days")} · {tr("Moon")} {clanInfo.age}</p>}
       <img
         style={{ maxWidth: "100%", maxHeight: "400px" }}
+        alt={tr("Clan camp")}
         src={getCampBGPathByClan(clanInfo)}
       ></img>
 
