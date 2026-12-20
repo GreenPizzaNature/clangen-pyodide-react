@@ -4762,6 +4762,7 @@ def _justice_tick():
   s=_justice_state()
   if s["lastMoon"]==game.clan.age:return
   s["lastMoon"]=game.clan.age
+  _secret_parenthood_tick()
   _forbidden_relationship_tick()
   if not _feature_enabled('justice system'):return
   _justice_sync();_justice_review_legacy_duties();_justice_process();_justice_apply_verdict_reactions();_justice_murder_grudges();_justice_generate();_justice_politics(True)
@@ -7282,12 +7283,53 @@ def _medicine_pregnancy_case(parent):
     _justice_public(case)
     _justice_event(f"{parent.name}'s announced pregnancy breaks the medicine cat code. The Clan must decide how to respond.",[parent.ID],True)
   return case
+def _secret_parenthood_tick():
+  for cid,marker in clangensim_data.get("parenthood_pregnancies_v1",{}).items():
+    c=Cat.all_cats.get(cid)
+    if c and _training_member(c) and marker.get("secret") and cid in game.clan.pregnancy_data:
+      _dev_emotion(_development_record(c),stress=8,fear=5)
+      if random.random()<.25:game.cur_events_list.append(Single_Event(f"{c.name} struggles to conceal their pregnancy while tending to the Clan.",["misc"],[c.ID]))
+  for rec in clangensim_data.get("secret_parenthood_v1",{}).values():
+    if rec["revealed"]:continue
+    parent=Cat.all_cats.get(rec["parent"])
+    caregiver=Cat.all_cats.get(rec["caregiver"])
+    kits=[Cat.all_cats.get(k) for k in rec["kits"]]
+    kits=[k for k in kits if k and _training_member(k)]
+    if not kits:continue
+    if caregiver and _training_member(caregiver) and any(k.moons<6 for k in kits):
+      _dev_emotion(_development_record(caregiver),stress=5)
+      if random.random()<.18:game.cur_events_list.append(Single_Event(f"{caregiver.name} struggles with the extra demands of raising a secret litter.",["misc"],[caregiver.ID]))
+    older=[k for k in kits if k.moons>=6 and k.ID not in rec["knows"]]
+    if older and random.random()<.035:
+      k=random.choice(older);rec["knows"].append(k.ID)
+      _dev_emotion(_development_record(k),stress=12)
+      _dev_memory(k,"Discovered the truth about their biological parent.","negative")
+      game.cur_events_list.append(Single_Event(f"{k.name} discovers the truth about their parentage.",["misc"],[k.ID,rec["parent"]]))
+    if random.random()<.015+(.025 if rec["knows"] else 0):
+      rec["revealed"]=True
+      game.cur_events_list.append(Single_Event("The Clan discovers the truth about a secret litter.",["misc"],[rec["parent"],rec["caregiver"]]+[k.ID for k in kits]))
+      if parent and _training_member(parent) and _feature_enabled("justice system"):
+        case=_justice_create(parent,None,"medicine cat parenthood","secretlitter:"+rec["parent"]+":"+str(rec["moon"]))
+        case["evidence"]=100
+        if not case["publicApplied"]:_justice_public(case)
+
 def _forbidden_birth(parent,kits):
   tradition=_justice_beliefs(parent)["tradition"]
   _dev_emotion(_development_record(parent),stress=8+tradition//5,fear=5+tradition//5)
   _dev_memory(parent,"Fears the consequences of breaking the medicine cat code." if tradition>=50 else "Feels conflicted about breaking the medicine cat code.","negative")
-  if not _feature_enabled("justice system"):return
   marker=clangensim_data.get("parenthood_pregnancies_v1",{}).get(parent.ID,{})
+  if marker.get("secret"):
+    siblings=[c for c in Cat.all_cats.values() if c.ID!=parent.ID and _training_member(c) and c.moons>=12 and c.status not in ("medicine cat","medicine cat apprentice") and set(p for p in (c.parent1,c.parent2) if p)&set(p for p in (parent.parent1,parent.parent2) if p) and _justice_bond(parent,c)>=20]
+    if siblings and random.random()<.65:
+      caregiver=max(siblings,key=lambda c:_justice_bond(parent,c))
+      key=parent.ID+":"+str(game.clan.age)
+      clangensim_data.setdefault("secret_parenthood_v1",{})[key]={"parent":parent.ID,"caregiver":caregiver.ID,"kits":[k.ID for k in kits],"moon":game.clan.age,"knows":[],"revealed":False}
+      for k in kits:
+        if caregiver.ID not in k.adoptive_parents:k.adoptive_parents.append(caregiver.ID)
+      _dev_memory(caregiver,"Agreed to raise a sibling's secret litter.","neutral")
+      game.cur_events_list.append(Single_Event(f"{caregiver.name} agrees to raise {parent.name}'s kits in secret.",["misc"],[caregiver.ID,parent.ID]+[k.ID for k in kits]))
+      return
+  if not _feature_enabled("justice system"):return
   if marker.get("justiceCase") and any(c["id"]==marker["justiceCase"] for c in _justice_state()["cases"]):return
   key="medbirth:"+parent.ID+":"+str(game.clan.age)
   case=_justice_create(parent,None,"medicine cat parenthood",key)
