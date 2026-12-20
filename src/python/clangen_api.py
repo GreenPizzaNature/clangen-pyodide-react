@@ -2341,17 +2341,22 @@ def edit_cat(cat_id, editObj):
   edit = editObj.to_py()
   cat = Cat.all_cats[cat_id]
   requested_role=edit.get("status") or cat.status
-  if requested_role not in ("newborn","kitten","apprentice","warrior","medicine cat apprentice","medicine cat","mediator apprentice","mediator","elder","leader","deputy","queen","loner","rogue","kittypet","former Clancat"):
+  if requested_role not in ("nursery apprentice","newborn","kitten","apprentice","warrior","medicine cat apprentice","medicine cat","mediator apprentice","mediator","elder","leader","deputy","queen","loner","rogue","kittypet","former Clancat"):
     raise ValueError("Invalid cat rank; select a valid role.")
   edit["status"]=requested_role
-  if requested_role=="queen":
+  if requested_role=="nursery apprentice":
+    if not _training_member(cat) or cat.status not in ("apprentice","medicine cat apprentice","mediator apprentice"):
+      raise ValueError("Only Clan apprentices can choose nursery training.")
+    edit["status"]="apprentice"
+    _parenthood_record(cat)["career"]="nursery apprentice"
+  elif requested_role=="queen":
     if not _training_member(cat) or cat.moons<12 or cat.status not in ("warrior","elder","mediator"):
       raise ValueError("Only eligible adult Clan members can become nursery caretakers.")
     edit["status"]="warrior"
     parent=_parenthood_record(cat)
     parent["career"]="permanent queen" if cat.gender=="female" else "nursery caretaker"
     parent["training"]=0
-  elif _parenthood_record(cat)["career"] in ("training","permanent queen","nursery caretaker"):
+  elif _parenthood_record(cat)["career"] in ("nursery apprentice","training","permanent queen","nursery caretaker"):
     _parenthood_record(cat)["career"]=None
     _parenthood_record(cat)["training"]=0
   if cat.status != edit["status"]:
@@ -2950,6 +2955,7 @@ def get_possible_mediated():
 
 def get_potential_mentors(apprentice_role):
   potential_mentors = []
+  if apprentice_role=="nursery apprentice":apprentice_role="apprentice"
 
   for cat in Cat.all_cats_list:
     if _mentor_allowed(cat) and not _queen_duty(cat):
