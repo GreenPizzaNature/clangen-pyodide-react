@@ -461,6 +461,7 @@ def _parenthood_display(cat):
   return dict(_parenthood_record(cat),children=_parenthood_count(cat))
 
 def _nursery_role(cat):
+  if cat.status=="apprentice" and _parenthood_record(cat)["career"]=="nursery apprentice":return "nursery apprentice"
   if not _queen_duty(cat):return cat.status
   career=_parenthood_record(cat)["career"]
   return "nursery trainee" if career=="training" else career or "queen"
@@ -471,8 +472,14 @@ def _parenthood_tick():
   for cid in list(pending):
     if cid not in game.clan.pregnancy_data:pending.pop(cid,None)
   for c in living:
-    if c.moons<12:continue
+    if c.moons<6:continue
     rec=_parenthood_record(c)
+    if c.status=="apprentice":
+      if rec["career"] is None and _development_record(c)["enjoys"] in ("kit care","kit protection","midwifery","emotional support") and random.random()<.25:
+        rec["career"]="nursery apprentice"
+        game.cur_events_list.append(Single_Event(f"{c.name} chooses to train as a nursery apprentice.",["ceremony"],[c.ID]))
+      continue
+    if c.moons<12:continue
     if rec["lastMoon"]==game.clan.age:continue
     rec["lastMoon"]=game.clan.age
     dev=_development_record(c)
@@ -487,12 +494,14 @@ def _parenthood_tick():
       rec["training"]=0
       continue
     if _recovery_blocks_learning(c):continue
+    if rec["career"]=="nursery apprentice":
+      rec["career"]="training"
     if rec["career"]=="training":
       rec["training"]+=1
       if rec["training"]>=3 and _special_skill_record(c)["points"]["kit care"]>=25:
         rec["career"]="permanent queen" if c.gender=="female" else "nursery caretaker"
         game.cur_events_list.append(Single_Event(f"{c.name} completes nursery training and becomes a {rec['career']}.",["misc"],[c.ID]))
-    elif rec["career"] is None and dev["enjoys"]=="kit care" and random.random()<.08:
+    elif rec["career"] is None and dev["enjoys"] in ("kit care","kit protection","midwifery","emotional support") and random.random()<.08:
       rec["career"]="training"
       game.cur_events_list.append(Single_Event(f"{c.name} chooses to train in nursery care.",["misc"],[c.ID]))
 
@@ -1229,8 +1238,31 @@ def _special_skill_record(cat, visiting=None):
   records[cid]=rec
   return rec
 
+def _career_specialty(cat):
+  if cat.status not in ("warrior","mediator") or _queen_duty(cat):return None
+  old=clangensim_data.get("career_specialties_v1",{}).get(cat.ID)
+  return old["specialty"] if old and old["role"]==cat.status else None
+
+def _career_specialty_tick():
+  records=clangensim_data.setdefault("career_specialties_v1",{})
+  for c in Cat.all_cats.values():
+    if not _training_member(c) or c.status not in ("warrior","mediator") or _queen_duty(c) or _recovery_blocks_learning(c):continue
+    if c.ID in records and records[c.ID]["role"]==c.status:continue
+    interest=_development_record(c)["enjoys"]
+    options={"hunting":"hunter","tracking":"hunter","combat":"fighter","defense":"fighter"} if c.status=="warrior" else {"emotional support":"romance specialist","persuasion":"romance specialist","diplomacy":"conflict specialist","patience":"conflict specialist"}
+    specialty=options.get(interest)
+    if not specialty and random.random()<.12:specialty=random.choice(sorted(set(options.values())))
+    if not specialty:continue
+    records[c.ID]={"role":c.status,"specialty":specialty}
+    game.cur_events_list.append(Single_Event(f"{c.name} chooses to specialize as a {specialty}.",["ceremony"],[c.ID]))
+
 def _special_skill_focus(cat,rec):
   roles=_SKILL_ROLE.get(cat.status,())
+  preferred={"hunter":"hunting","fighter":"combat","romance specialist":"emotional support","conflict specialist":"diplomacy"}.get(_career_specialty(cat))
+  if preferred:
+    rec["focus"]=preferred
+    rec["lastRole"]=cat.status
+    return preferred
   if rec["focus"] not in roles:
     rec["focus"]=max(roles,key=lambda s:(rec["aptitude"][s],rec["points"][s])) if roles else None
   rec["lastRole"]=cat.status
@@ -1286,6 +1318,9 @@ def _special_skill_tick():
     practice={"warrior":("defense","ambush","evasion","navigation","foraging","climbing","shelter building"),"apprentice":("defense","evasion","navigation","climbing"),"medicine cat":("diagnosis","emergency care","midwifery","foraging"),"medicine cat apprentice":("diagnosis","foraging"),"leader":("organization","strategy","persuasion"),"deputy":("organization","strategy","navigation"),"mediator":("persuasion","emotional support","patience"),"mediator apprentice":("emotional support","patience"),"elder":("patience","emotional support")}.get(cat.status,())
     if _queen_duty(cat):practice=("kit protection","patience","emotional support")
     if practice:_special_skill_gain(cat,random.choice(practice),1.6,mentor)
+    if cat.status=="apprentice" and _parenthood_record(cat)["career"]=="nursery apprentice":
+      for skill in ("kit care","kit protection","patience","emotional support","midwifery","teaching"):_special_skill_gain(cat,skill,2.5)
+    if _career_specialty(cat)=="romance specialist":_special_skill_gain(cat,"emotional support",2.5)
     if cat.apprentice and not _queen_duty(cat):
       _special_skill_gain(cat,"teaching",1.5)
     if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
@@ -1975,7 +2010,7 @@ def _org_members():
 def _org_living(c):
   return _survival_active(c) and c.ID in game.clan.clan_cats
 def _org_ref(c):
-  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":_nursery_role(c),"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
+  return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":_career_specialty(c) or _nursery_role(c),"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
 def _org_snapshot():
   state=_org_state()
   admitted=set(clangensim_data.get("recruitment_members",[]))
@@ -2111,7 +2146,7 @@ def get_organization():
   patients=[dict(_org_ref(c),canWork=not c.not_working(),quarantined=_cough_isolated(c),respiratory=_cough_stage(c),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"nurseryFamilies":[_nursery_family(c) for c in living if c.moons>=12],"nurseryNews":[e.text for e in game.cur_events_list if "nursery" in e.types],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"respiratoryImmunity":sum(_cough_immune(c) for c in living),"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c) or (c.status=="apprentice" and _parenthood_record(c)["career"]=="nursery apprentice")],"nurseryFamilies":[_nursery_family(c) for c in living if c.moons>=12],"nurseryNews":[e.text for e in game.cur_events_list if "nursery" in e.types],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"respiratoryImmunity":sum(_cough_immune(c) for c in living),"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -5829,6 +5864,7 @@ def _native_moonskip():
   _century_disaster()
   _development_after_moon()
   _parenthood_tick()
+  _career_specialty_tick()
   _nursery_tick()
   _autonomy_tick()
   _justice_tick()
