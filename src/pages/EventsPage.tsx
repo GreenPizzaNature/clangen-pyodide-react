@@ -27,6 +27,8 @@ const groups = ["Deaths", "Births & pregnancies", "Ceremonies & promotions", "Cl
 type Group = typeof groups[number];
 const priorityGroups: Group[] = ["Deaths", "Births & pregnancies", "Ceremonies & promotions", "Clan politics"];
 
+function isMilestone(event:Event):boolean {return event.types.includes("relationship_milestone")||event.types.includes("reputation_milestone");}
+
 function isMateAnnouncement(event:Event):boolean {return event.types.includes("new_mates");}
 
 function groupFor(event: Event): Group {
@@ -108,7 +110,7 @@ function EventsPage() {
   const disasters=visible.filter(e=>e.types.includes("century_disaster")&&!isMateAnnouncement(e));
   const grouped = new Map<Group, Event[]>(groups.map(g => [g, []]));
   for (const event of visible) {
-    if (!isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster")) grouped.get(groupFor(event))!.push(event);
+    if (!isMilestone(event) && !isMateAnnouncement(event) && !event.types.includes("major_consequence") && !event.types.includes("century_disaster")) grouped.get(groupFor(event))!.push(event);
   }
   const routineCount = groups.filter(g => !priorityGroups.includes(g)).reduce((n,g)=>n+(grouped.get(g)?.length ?? 0),0);
   const priorityCount = visible.length-routineCount;
@@ -124,6 +126,13 @@ function EventsPage() {
         {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>{tr("Major disaster")}</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(eventTranslation(e.text))}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">{tr("Regional Clan reports")}</Link></section>}
         {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}</article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
+        {["relationship_milestone","reputation_milestone"].map(kind=>{
+          const items=visible.filter(e=>e.types.includes(kind));
+          return items.length>0&&<details key={kind} open className="mate-announcements">
+            <summary style={{fontWeight:700,padding:10}}>{tr(kind==="relationship_milestone"?"Relationship milestones":"Reputation milestones")} ({items.length})</summary>
+            {items.map((e,i)=><article key={i} className="mate-announcement"><strong>{formatText(eventTranslation(e.text))}</strong><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="40px" h="40px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}
+          </details>;
+        })}
         <input type="search" style={{fontSize:16,width:"100%",boxSizing:"border-box",padding:10}} aria-label={tr("Search events")} placeholder={tr("Search events or cats...")} value={search} onChange={e => setSearch(e.target.value)} />
         <div className="events-actions">
           <button onClick={() => setOpened([...priorityGroups])}>{tr("Highlights only")}</button>
