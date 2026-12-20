@@ -2046,6 +2046,46 @@ def _family_readiness(living):
   singles=[{"cat":_org_ref(c),"reasons":blockers(c)+([] if clan.clan_settings["single parentage"] else ["Single parentage disabled"])} for c in living if c.moons>=12 and not any(_survival_active(Cat.all_cats.get(tid)) for tid in c.mate)]
   return {"pairs":pairs,"singles":singles,"singleParentage":bool(clan.clan_settings["single parentage"]),"affairs":bool(clan.clan_settings["affair"])}
 
+def _nursery_tick():
+  living=[c for c in Cat.all_cats.values() if _training_member(c)]
+  kits=[c for c in living if c.status in ("kitten","newborn") and 1<=c.moons<6]
+  for c in kits:
+    if _recovery_blocks_learning(c):continue
+    rec=_development_record(c)
+    seen=rec.setdefault("childhoodMilestones",[])
+    milestone={1:"Begins exploring the nursery",2:"Shows an individual personality",3:"Develops interests through play",4:"Discovers early talents",5:"Prepares for apprenticeship"}.get(c.moons)
+    if milestone and milestone not in seen:
+      seen.append(milestone)
+      _dev_memory(c,milestone,"positive")
+    if random.random()>.35:continue
+    peers=[p for p in kits if p.ID!=c.ID and not _recovery_blocks_learning(p)]
+    caregivers=[p for p in living if (p.ID in (c.parent1,c.parent2,*c.adoptive_parents) or _queen_duty(p)) and not _recovery_blocks_learning(p)]
+    if peers and random.random()<.5:
+      other=random.choice(peers)
+      _survival_change_relation(c,other,{"platonic_like":4,"trust":2})
+      _survival_change_relation(other,c,{"platonic_like":4,"trust":2})
+      msg=f"{c.name} and {other.name} spend the day playing together."
+      ids=[c.ID,other.ID]
+      _dev_emotion(rec,happiness=4,confidence=2)
+    elif caregivers:
+      other=random.choice(caregivers)
+      _survival_change_relation(c,other,{"trust":4,"comfortable":4})
+      _special_skill_gain(other,"kit care",1)
+      _dev_emotion(rec,happiness=4,stress=-3)
+      msg=f"{other.name} spends time comforting and caring for {c.name}."
+      ids=[c.ID,other.ID]
+    else:
+      msg=f"{c.name} explores camp and discovers new interests."
+      ids=[c.ID]
+      _dev_emotion(rec,confidence=3)
+    _dev_memory(c,msg,"positive")
+    game.cur_events_list.append(Single_Event(msg,["nursery"],ids))
+
+def _nursery_family(c):
+  rec=_parenthood_record(c)
+  target={"childfree":0,"small":2,"modest":4,"large":8,"very large":12,"lifelong parent":None}[rec["preference"]]
+  return dict(_org_ref(c),preference=rec["preference"],children=_parenthood_count(c),target=target,wants=_parenthood_intent(c),parenting=round(_special_skill_record(c)["points"]["kit care"],1))
+
 def get_organization():
   _org_snapshot()
   state=_org_state()
@@ -2062,16 +2102,16 @@ def get_organization():
     pregnancies.append({"cat":_org_ref(c),"parent":ref(d.get("second_parent")),"moons":d.get("moons",0),"due":max(0,2-d.get("moons",0)),"parenthood":clangensim_data.get("parenthood_pregnancies_v1",{}).get(cid),"conditions":[x["name"] for x in _org_conditions(c) if x["name"]!="pregnant"]})
   litters={}
   for c in living:
-    if c.moons>=6:continue
+    if c.status not in ("kitten","newborn"):continue
     parents=sorted(set(p for p in (c.parent1,c.parent2) if p))
     key=(tuple(parents),c.moons,c.ID if not parents else "")
     group=litters.setdefault(key,{"parents":[ref(p) for p in parents if ref(p)],"kits":[],"age":c.moons})
     rec=_development_record(c)
-    group["kits"].append(dict(_org_ref(c),emotions=rec["emotions"],adoptive=[ref(p) for p in c.adoptive_parents if ref(p)]))
+    group["kits"].append(dict(_org_ref(c),emotions=rec["emotions"],trait=_survival_trait_label(c),interest=rec.get("enjoys"),milestones=rec.get("childhoodMilestones",[]),health=[x["name"] for x in _org_conditions(c)],adoptive=[ref(p) for p in c.adoptive_parents if ref(p)]))
   patients=[dict(_org_ref(c),canWork=not c.not_working(),quarantined=_cough_isolated(c),respiratory=_cough_stage(c),conditions=_org_conditions(c)) for c in living if c.illnesses or c.injuries or c.permanent_condition]
   family=[dict(_org_ref(c),parents=[p for p in (c.parent1,c.parent2) if p],adoptive=list(c.adoptive_parents)) for c in Cat.all_cats.values()]
   dead=[c for c in members if c.dead]
-  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"respiratoryImmunity":sum(_cough_immune(c) for c in living),"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
+  return to_js({"moon":game.clan.age,"started":state["started"],"readiness":_family_readiness(living),"mateReport":_mate_report(living),"queens":[_org_ref(c) for c in living if _queen_duty(c)],"nurseryFamilies":[_nursery_family(c) for c in living if c.moons>=12],"nurseryNews":[e.text for e in game.cur_events_list if "nursery" in e.types],"pregnancies":pregnancies,"litters":list(litters.values()),"patients":patients,"respiratoryImmunity":sum(_cough_immune(c) for c in living),"healers":[_org_ref(c) for c in living if c.status in ("medicine cat","medicine cat apprentice")],"herbs":dict(game.clan.herbs),"classic":game.clan.game_mode=="classic","family":family,"favorites":state["favorites"],"months":sorted(state["months"].values(),key=lambda m:m["moon"]),"births":state["births"],"deaths":state["deaths"],"living":len(living),"knownDead":len(dead),"averageLifespan":round(sum(c.moons for c in dead)/len(dead),1) if dead else None},dict_converter=js.Object.fromEntries)
 def toggle_favorite(cid):
   if cid not in Cat.all_cats:raise ValueError("Cat not found")
   favorites=_org_state()["favorites"]
@@ -5789,6 +5829,7 @@ def _native_moonskip():
   _century_disaster()
   _development_after_moon()
   _parenthood_tick()
+  _nursery_tick()
   _autonomy_tick()
   _justice_tick()
   _war_capture_event()
