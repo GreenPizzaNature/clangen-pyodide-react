@@ -3841,7 +3841,16 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       _survival_role_event(cat, leader, f"{cat.name} feels unfairly held back by {leader.name}.", {"trust": -4, "dislike": 4})
       return
   nursery_graduation=cat.status=="apprentice" and promoted_to=="warrior" and _parenthood_record(cat)["career"]=="nursery apprentice"
+  if assessment_result and "dawn" not in clangensim_data:
+    recent=clangensim_data.setdefault("recent_graduation_suffixes_v1",[])
+    used={(str(c.name.prefix)+str(c.name.suffix)).lower() for c in Cat.all_cats.values() if c.ID!=cat.ID and not c.dead and not c.outside}
+    used.update((str(cat.name.prefix)+suffix).lower() for suffix in recent[-8:])
+    cat.name.suffix=_natural_suffix(cat.name.prefix,cat.name.suffix,used)
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
+  if assessment_result and cat.status==promoted_to and "dawn" not in clangensim_data:
+    recent=clangensim_data.setdefault("recent_graduation_suffixes_v1",[])
+    recent.append(str(cat.name.suffix).lower())
+    del recent[:-8]
   if nursery_graduation and cat.status=="warrior":
     parent=_parenthood_record(cat)
     parent["career"]="permanent queen" if cat.gender=="female" else "nursery caretaker"
