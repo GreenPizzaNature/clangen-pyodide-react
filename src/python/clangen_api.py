@@ -1971,16 +1971,18 @@ def _org_state():
   return clangensim_data.setdefault("organization_v1",{"started":game.clan.age,"months":{},"favorites":[],"births":[],"deaths":[]})
 def _org_members():
   admitted=set(clangensim_data.get("recruitment_members",[]))
-  return [c for c in Cat.all_cats.values() if c.ID in admitted or c.ID in game.clan.clan_cats]
+  return [c for c in Cat.all_cats.values() if c.ID in admitted]
 def _org_living(c):
   return _survival_active(c) and c.ID in game.clan.clan_cats
 def _org_ref(c):
   return {"id":c.ID,"name":str(c.name),"age":c.moons,"role":_nursery_role(c),"dead":bool(c.dead),"outside":bool(c.outside or c.exiled)}
 def _org_snapshot():
   state=_org_state()
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  state["deaths"][:]=[d for d in state["deaths"] if d.get("id") in admitted]
   cats=_org_members()
   living=[c for c in cats if _org_living(c)]
-  state["months"][str(game.clan.age)]={"moon":game.clan.age,"population":len(living),"kits":sum(c.moons<6 for c in living),"apprentices":sum(c.status in _SURVIVAL_APPRENTICES for c in living),"births":sum(b["moon"]==game.clan.age for b in state["births"]),"deaths":sum(d["moon"]==game.clan.age for d in state["deaths"]),"events":[{"text":e.text,"types":list(e.types),"ids":list(e.cats_involved or [])} for e in game.cur_events_list],"leader":str(game.clan.leader.name) if _survival_active(game.clan.leader) else None,"war":game.clan.war.get("enemy") if game.clan.war.get("at_war") else None}
+  state["months"][str(game.clan.age)]={"moon":game.clan.age,"population":len(living),"kits":sum(c.moons<6 for c in living),"apprentices":sum(c.status in _SURVIVAL_APPRENTICES for c in living),"births":sum(b["moon"]==game.clan.age for b in state["births"]),"deaths":sum(d["moon"]==game.clan.age for d in state["deaths"]),"events":[{"text":e.text,"types":list(e.types),"ids":list(e.cats_involved or [])} for e in game.cur_events_list if _clan_event_visible(e)],"leader":str(game.clan.leader.name) if _survival_active(game.clan.leader) else None,"war":game.clan.war.get("enemy") if game.clan.war.get("at_war") else None}
 def _org_after_moon(before):
   state=_org_state()
   for c in _org_members():
@@ -5507,6 +5509,7 @@ def _story_archive():
   day=clangensim_data.get("dawn",{}).get("day")
   seen={(e["moon"],e.get("day"),e["text"],tuple(e["cats_involved"])) for e in journal["events"] if e["moon"]==moon}
   for event in game.cur_events_list:
+    if not _clan_event_visible(event):continue
     ids=list(event.cats_involved or [])
     key=(moon,day,event.text,tuple(ids))
     if key in seen:continue
@@ -5882,7 +5885,10 @@ def _clan_event_visible(event):
   if not ids:return True
   members=set(game.clan.clan_cats)
   admitted=set(clangensim_data.get("recruitment_members",[]))
-  return any(cid in members and (cid in admitted or (Cat.all_cats.get(cid) is not None and not Cat.all_cats[cid].outside and not Cat.all_cats[cid].exiled)) for cid in ids)
+  if "birth_death" in event.types or "death" in event.types or _event_re.search(r"\b(died|dead|death|killed|passed away)\b",event.text,_event_re.I):
+    deceased=[cid for cid in ids if Cat.all_cats.get(cid) is not None and Cat.all_cats[cid].dead]
+    if deceased:return any(cid in admitted for cid in deceased)
+  return any(cid in admitted for cid in ids)
 
 def get_events():
   return to_js([vars(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
