@@ -15,6 +15,7 @@ import { TbDice3 } from "react-icons/tb";
 import useClanInfo from "../../hooks/useClanInfo";
 
 const selectApprenticeOptions = [
+  {value:"nursery apprentice",label:"Nursery Apprentice"},
   {
     value: "apprentice",
     label: "Warrior Apprentice",
@@ -323,7 +324,7 @@ function CatEditPage() {
     }
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     const e: CatEdit = {
       status: status,
       prefix: prefix,
@@ -349,8 +350,7 @@ function CatEditPage() {
     if (notes !== "") {
       e.notes = notes;
     }
-    clangenRunner.editCat(catID, e);
-    navigate(`/cats/${catID}`);
+    try { await clangenRunner.editCat(catID, e); navigate(`/cats/${catID}`); } catch (error) { alert(String(error)); }
   }
 
   function handleChangeRole(value: string) {
@@ -382,7 +382,7 @@ function CatEditPage() {
       }
       setPrefix(c.name.prefix);
       setSuffix(c.name.suffix);
-      setStatus(c.status==="warrior" && ["permanent queen","nursery caretaker"].includes(c.parenthood?.career||"") ? "queen" : c.status);
+      setStatus(c.careerRole==="nursery apprentice" ? "nursery apprentice" : c.status==="warrior" && ["permanent queen","nursery caretaker"].includes(c.parenthood?.career||"") ? "queen" : c.status);
       setMates(c.mates.map((mate) => mate.ID));
       setPreventRetire(c.toggles.preventRetire);
       setPreventKits(c.toggles.preventKits);
@@ -406,7 +406,7 @@ function CatEditPage() {
       setAdoptiveParents(c.adoptiveParents.map((parent) => parent.ID));
 
       clangenRunner
-        .getPotentialMentors(c.status)
+        .getPotentialMentors(c.careerRole==="nursery apprentice"?"nursery apprentice":c.status)
         .then((mentors) => setPotentialMentors(mentors));
 
       for (const mate of c.mates) {
