@@ -1348,7 +1348,7 @@ def _special_patrol_success(self,success_outcome,fail_outcome):
   average=sum(sum(_special_skill_record(c)["points"][s] for s in skills)/len(skills) for c in active)/len(active)
   old=self.patrol_event.chance_of_success
   try:
-    self.patrol_event.chance_of_success=old+round(average/10)
+    self.patrol_event.chance_of_success=min(115,old+round(average/5)+round(max(sum(_special_skill_record(c)["points"][s] for s in skills)/len(skills) for c in active)/10))
     outcome,success=_original_special_patrol_success(self,success_outcome,fail_outcome)
     self.survival_skill_success=success
     return outcome,success
@@ -6109,10 +6109,28 @@ def finish_patrol(id, action):
   if any(not _is_patrollable(c) for c in patrol.patrol_cats):
     raise CatCantWork
   _spend_patrol(patrol)
-  outcome = patrol.proceed_patrol(action)
+  before={c.ID:(c.dead,c.outside,set(c.injuries),set(c.illnesses)) for c in patrol.patrol_cats}
+  outcome = list(patrol.proceed_patrol(action))
+  details=[]
+  kind=getattr(patrol,"survival_skill_type","")
+  relevant=_SPECIAL_PATROL_SKILLS.get(kind,())
+  for c in patrol.patrol_cats:
+    dead,outside,injuries,illnesses=before[c.ID]
+    skilltext=", ".join(f"{skill} {round(_special_skill_record(c)['points'][skill])}/100" for skill in relevant)
+    if c.dead and not dead:
+      cause=getattr(c,"died_by",None)
+      cause_text="; ".join(str(x) for x in cause) if isinstance(cause,(list,tuple)) else str(cause or "")
+      details.append(f"{c.name} died during this encounter."+ (f" Recorded cause: {cause_text}." if cause_text else " See the encounter narrative for circumstances.")+(f" Patrol skills: {skilltext}. Skills improve success odds but do not guarantee survival." if skilltext else ""))
+    elif c.outside and not outside:details.append(f"{c.name} did not return with the patrol.")
+    else:
+      new=sorted((set(c.injuries)-injuries)|(set(c.illnesses)-illnesses))
+      if new:details.append(f"{c.name} returned with: "+", ".join(new)+".")
+  if details:
+    outcome[1]=(outcome[1] or "")+"\nPatrol incident report:\n"+"\n".join(details)
   if action != "decline":
     skills = _SPECIAL_PATROL_SKILLS.get(getattr(patrol,"survival_skill_type",""),())
     for cat in patrol.patrol_cats:
+      if not _survival_active(cat):continue
       temporary_id=getattr(patrol,"survival_temporary_mentors",{}).get(cat.ID)
       mentor=Cat.all_cats.get(temporary_id) if temporary_id else Cat.fetch_cat(cat.mentor) if cat.mentor else None
       if mentor and (mentor not in patrol.patrol_cats or not _mentor_allowed(mentor)):mentor=None
