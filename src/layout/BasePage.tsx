@@ -6,7 +6,7 @@ import Breadcrumbs from "./Breadcrumbs";
 import { Breadcrumb } from "./Breadcrumbs";
 import Navbar from "./Navbar";
 import Pluralize from "../components/generic/Pluralize";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useLocation } from "react-router";
 import { useEffect } from "react";
 import { setCustomCss } from "../utils";
 import ClanSymbol from "../components/Symbol";
@@ -21,6 +21,7 @@ function BasePage({
   crumbs?: Breadcrumb[];
 }) {
   const navigator = useNavigate();
+  const location = useLocation();
   const qc=useQueryClient();const [busy,setBusy]=useState(false);
   async function skip(days:number){if(busy)return;setBusy(true);try{await clangenRunner.dawnSkip(days);await qc.invalidateQueries();navigator("/events");}catch(e){console.error(e);alert(tr("Time skip failed."));}finally{setBusy(false);}}
   const query = useClanInfo();
@@ -102,6 +103,10 @@ function BasePage({
       <div className="body">
         <Navbar />
 
+        {location.pathname!=="/" && <nav aria-label={tr("Page navigation")} style={{display:"flex",gap:8,flexWrap:"wrap",padding:"8px 12px"}}>
+          <button type="button" onClick={()=>{if(typeof window.history.state?.idx==="number"&&window.history.state.idx>0)navigator(-1);else navigator("/");}} style={{minHeight:44,padding:"8px 16px",margin:0}}>{language()==="ko"?"← 뒤로":"← Back"}</button>
+          <Link to="/" className="btn btn-secondary" style={{minHeight:44,display:"inline-flex",alignItems:"center",padding:"8px 16px",boxSizing:"border-box",margin:0}}>{language()==="ko"?"홈":"⌂ Home"}</Link>
+        </nav>}
         {crumbs && <Breadcrumbs crumbs={crumbs} />}
 
         <main>{children}</main>
