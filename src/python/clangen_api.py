@@ -1966,7 +1966,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'experienceLevel': cat.experience_level,
     'thought': cat.thought,
     'canWork': not cat.not_working(),
-    'visiblyUnwell': not preview and not cat.dead and bool(cat.illnesses or cat.injuries or _chronic_not_working(cat)),
+    'visiblyUnwell': not preview and not cat.dead and bool(any(name != 'grief stricken' or illness.get('severity') != 'minor' for name, illness in cat.illnesses.items()) or cat.injuries or _chronic_not_working(cat)),
     'lives': leader_lives,
     'pelt': {
       'name': cat.pelt.name,
