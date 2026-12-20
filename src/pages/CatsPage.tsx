@@ -27,7 +27,7 @@ type ScreenState =
   | "pending_recruits"
   | "outside_cats"
   | "unknown_residence";
-const displayRole = (cat: Cat) => cat.queenDuty ? "queen" : cat.status;
+const displayRole = (cat: Cat) => cat.careerRole ?? (cat.queenDuty ? "queen" : cat.status);
 const selectedButtonClass = "btn-primary";
 const deselectedButtonClass = "btn-secondary";
 
@@ -224,7 +224,7 @@ function CatsPage() {
                 <div className="cat">
                   <CatDisplay cat={cat} w="75px" h="75px" />
                   <div>{cat.name.display}</div>
-                  {cat.queenDuty && <small>{tr("Queen")}</small>}
+                  {displayRole(cat)!==cat.status && <small>{tr(displayRole(cat))}</small>}
                 </div>
               </Link>
             );
