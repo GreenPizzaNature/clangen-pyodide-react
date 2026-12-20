@@ -2634,15 +2634,15 @@ def _training_review(cat):
   return cat.moons>=16 and not _development_record(cat).get("retraining")
 def _training_assessor(cat):
   mentor=_training_mentor(cat)
-  if mentor and not mentor.not_working():return mentor
-  candidates=[c for c in Cat.all_cats.values() if c.ID!=cat.ID and _training_member(c) and not c.not_working()]
-  if _training_review(cat) or cat.status=="mediator apprentice":
-    specialist=next((c for c in candidates if c.status in _TRAINING_MENTORS[cat.status]),None)
-    if specialist:return specialist
-  if cat.status=="mediator apprentice" and not any(c.status=="mediator" for c in candidates):
-    for role in ("leader","deputy","warrior"):
-      eligible=[c for c in candidates if c.status==role and c.moons>=12 and (role!="warrior" or c.moons>=24)]
-      if eligible:return max(eligible,key=lambda c:_special_skill_record(c)["points"]["teaching"])
+  if mentor and not mentor.not_working() and not _queen_duty(mentor):return mentor
+  candidates=[c for c in Cat.all_cats.values() if c.ID!=cat.ID and _training_member(c) and not c.not_working() and _mentor_allowed(c) and not _queen_duty(c)]
+  specialists=[c for c in candidates if c.status in _TRAINING_MENTORS[cat.status]]
+  if specialists:return max(specialists,key=lambda c:_special_skill_record(c)["points"]["teaching"])
+  # Independent apprentices may demonstrate their own role skills under supervision.
+  # This is an assessment only, not a permanent mentor assignment.
+  for role in ("leader","deputy","warrior"):
+    eligible=[c for c in candidates if c.status==role and c.moons>=12 and (role!="warrior" or c.moons>=24)]
+    if eligible:return max(eligible,key=lambda c:_special_skill_record(c)["points"]["teaching"])
   return None
 
 def _training_assessment_reason(cat):
