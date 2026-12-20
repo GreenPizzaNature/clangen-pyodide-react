@@ -1,3 +1,5 @@
+import CatDisplay from "../components/CatDisplay";
+import type {Cat} from "../python/types";
 import {tr} from "../language";
 import {useEffect,useState} from "react";
 import {Link} from "react-router";
@@ -6,6 +8,8 @@ import {clangenRunner} from "../python/clangenRunner";
 import type {TrainingRow,TrainingHistory} from "../python/trainingTypes";
 const roles=[["apprentice","Warrior apprentices"],["medicine cat apprentice","Medicine cat apprentices"],["mediator apprentice","Mediator apprentices"]];
 export default function TrainingPage(){
+ const [cats,setCats]=useState<Record<string,Cat>>({});
+ const sprite=(id:string)=><CatDisplay cat={cats[id]} fuzzy w="48px" h="48px"/>;
  const [mentors,setMentors]=useState<Awaited<ReturnType<typeof clangenRunner.getMentorship>>>([]);
  const [freeOnly,setFreeOnly]=useState(false);
  const [section,setSection]=useState("lessons");
@@ -23,7 +27,7 @@ export default function TrainingPage(){
  const [results,setResults]=useState<string[]>([]);
  const [choices,setChoices]=useState<Record<string,string>>({});
  async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);setMentors(await clangenRunner.getMentorship());}
- useEffect(()=>{document.title="Training | ClanGen Simulator";refresh().then(()=>{}).catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
+ useEffect(()=>{document.title="Training | ClanGen Simulator";void clangenRunner.getCats().then(list=>setCats(Object.fromEntries(list.map(c=>[c.ID,c])))).catch(console.error);refresh().then(()=>{}).catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
  async function run(action:()=>Promise<string|string[]>){if(busy)return;setBusy(true);setError("");try{const out=await action();setResults(typeof out==="string"?[out]:out);await refresh();}catch(e){setError(String(e));try{await refresh();}catch{}}finally{setBusy(false);}}
  const ready=rows.filter(c=>!c.assessmentReason&&!c.passed);
  const waiting=rows.filter(c=>c.passed);
@@ -35,7 +39,7 @@ export default function TrainingPage(){
  <h2>{tr("Apprentice training")}</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
- <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,margin:"12px 0"}}>{[["lessons","Lessons",needsLessons.length],["assess","Assessments",ready.length],["mentors","Mentorship management",rows.filter(c=>!c.mentorID).length],["history","Assessment history",history.length]].map(([key,label,count])=><button key={key} aria-pressed={section===key} style={{padding:12,border:section===key?"2px solid currentColor":"1px solid currentColor",opacity:section===key?1:.8,borderRadius:10}} onClick={()=>setSection(String(key))}>{tr(String(label))} · {count}</button>)}</div><input style={{width:"100%",boxSizing:"border-box",marginBottom:12}} placeholder={tr("Search by name...")} value={search} onChange={e=>setSearch(e.target.value)}/>
+ <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,margin:"12px 0"}}>{[["lessons","Lessons",needsLessons.length],["assess","Assessments",ready.length],["mentors","Mentorship management",rows.filter(c=>!c.mentorID).length],["history","Assessment history",history.length]].map(([key,label,count])=><button key={key} aria-pressed={section===key} style={{padding:12,border:section===key?"2px solid currentColor":"1px solid currentColor",opacity:section===key?1:.8,borderRadius:10}} onClick={()=>setSection(String(key))}>{tr(String(label))} · {count}</button>)}</div><input style={{width:"100%",boxSizing:"border-box",marginBottom:12,fontSize:16,minHeight:44}} placeholder={tr("Search by name...")} value={search} onChange={e=>setSearch(e.target.value)}/>
  <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>{["",...tiers].map(t=><button key={t} aria-pressed={aptitude===t} onClick={()=>setAptitude(t)}>{tr(t||"All learners")} ({rows.filter(c=>!t||c.learning===t).length})</button>)}</div>
  {section==="mentors"&&<details className="manage-section" open><summary>{tr("Mentorship management")}</summary>
  <h3>Assign mentors</h3>
@@ -48,7 +52,7 @@ export default function TrainingPage(){
  const selected=options.find(m=>m.id===(mentorChoices[c.id]??c.mentorID))?.id||"";
  const recommended=options.find(m=>m.id!==c.mentorID);
  return <div key={c.id} style={{margin:"12px 0",padding:"10px",border:"1px solid currentColor",borderRadius:8}}>
- <b><Link to={`/cats/${c.id}`}>{c.name}</Link></b> · {c.age} moons · {c.role} · {tr(c.learning||"Unknown aptitude")}
+ <span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b><Link to={`/cats/${c.id}`}>{c.name}</Link></b></span> · {c.age} moons · {c.role} · {tr(c.learning||"Unknown aptitude")}
  <p>Current mentor: {c.mentorID?<Link to={`/cats/${c.mentorID}`}>{c.mentor}</Link>:<strong>{tr("Unassigned")}</strong>}</p>
  <div style={{display:"flex",flexWrap:"wrap",gap:8}}><select style={{maxWidth:"100%",minWidth:0}} aria-label={`Mentor for ${c.name}`} value={selected} onChange={e=>setMentorChoices(old=>({...old,[c.id]:e.target.value}))}><option value="">Choose mentor</option>{options.map(m=><option key={m.id} value={m.id}>{m.name} · {load(m.id).length?load(m.id).length+" other apprentice(s)":"Free"} · Skill {Math.round(m.skill)}{m.id===c.mentorID?" · Current":""}</option>)}</select>
  <button disabled={busy||!selected||selected===c.mentorID} onClick={()=>run(()=>clangenRunner.assignTrainingMentor(c.id,selected))}>Assign</button>
@@ -60,7 +64,7 @@ export default function TrainingPage(){
  <div className="manage-summary"><div>Need lessons<strong>{needsLessons.length}</strong></div><div>Field experience<strong>{fieldReady.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
  {section==="lessons"&&<button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all who need lessons ({available.length})</button>}
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
- {section==="assess"&&<details className="manage-section" open><summary>Promotion assessments ({ready.length})</summary>{ready.filter(matches).map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><b>{c.name}</b> · {c.age} moons · {tr(c.learning||"Unknown aptitude")} {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>}
+ {section==="assess"&&<details className="manage-section" open><summary>Promotion assessments ({ready.length})</summary>{ready.filter(matches).map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b>{c.name}</b></span> · {c.age} moons · {tr(c.learning||"Unknown aptitude")} {c.review&&"· supported review"} <button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>}
  {section==="lessons"&&<><p>Completed lesson requirements? Apprentices move out of the lesson queue automatically.</p>
  {roles.map(([role,label])=>{const group=needsLessons.filter(c=>c.role===role&&matches(c));return <details className="manage-section" key={role} open={group.length>0}><summary>{tr(label)} ({group.length})</summary>{group.map(c=><div key={c.id} style={{border:"1px solid currentColor",borderRadius:12,padding:14,margin:"10px 0",background:"rgba(128,128,128,.07)"}}>
  <h3 style={{margin:0}}><Link to={`/cats/${c.id}`}>{c.name}</Link></h3>
