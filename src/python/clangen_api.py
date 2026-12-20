@@ -523,7 +523,7 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   for parent in (first_parent,second_parent):
     if parent and parent.status in ("medicine cat","medicine cat apprentice"):
       tradition=_justice_beliefs(parent)["tradition"]
-      factor*=max(.025,.22*(1-tradition/110))
+      factor*=max(.015,.12*(1-tradition/110))
   if second_parent:factor*=1-min(.4,_gene_relatedness(first_parent,second_parent)*.6)
   if factor <= 0:
     return 10**12
@@ -3647,6 +3647,10 @@ def _mate_reasons(a,b,ab,ba,pressure):
     reasons.append(("reconciliation", 0.035))
   if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 20 and like >= 25 and comfort >= 15:
     reasons.append(("Clan survival", 0.055 * pressure))
+  for c in (a,b):
+    if c.status=="medicine cat":
+      restraint=max(.02,.15*(1-_justice_beliefs(c)["tradition"]/110))
+      reasons=[(reason,chance*restraint) for reason,chance in reasons]
   return reasons
 
 def _mate_report(living):
@@ -3824,14 +3828,19 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       previous=records.get(cat.ID,{})
       if previous.get("moon")==game.clan.age and previous.get("response")=="refused":return
       refusal=max(.08,min(.65,(beliefs["courage"]+100-beliefs["tradition"])/250))
-      if random.random()<refusal:
+      leader=game.clan.leader
+      forced=_survival_active(leader) and _survival_trait_label(leader) in ("strict","cruel","bloodthirsty","arrogant","ambitious") and random.random()<.65
+      if not forced and random.random()<refusal:
         records[cat.ID]={"moon":game.clan.age,"response":"refused"}
         _dev_memory(cat,"Refused the medicine cat calling.","neutral")
         game.cur_events_list.append(Single_Event(f"{cat.name} refuses the medicine cat calling, insisting on choosing their own future.",["ceremony"],[cat.ID]))
         if cat.status=="kitten":return _original_survival_ceremony(self,cat,"apprentice",preparedness)
         return
-      records[cat.ID]={"moon":game.clan.age,"response":"reluctant"}
-      _dev_emotion(rec,stress=12,happiness=-8)
+      records[cat.ID]={"moon":game.clan.age,"response":"forced" if forced else "reluctant"}
+      _dev_emotion(rec,stress=20 if forced else 12,happiness=-15 if forced else -8)
+      if forced:
+        _survival_change_relation(cat,leader,{"trust":-8,"dislike":5})
+        game.cur_events_list.append(Single_Event(f"{leader.name} insists that {cat.name} must train as a medicine cat despite their wishes.",["ceremony"],[leader.ID,cat.ID]))
       _dev_memory(cat,"Accepted medicine training reluctantly under Clan pressure.","negative")
       game.cur_events_list.append(Single_Event(f"{cat.name} reluctantly accepts medicine training, but doubts this is the life they want.",["ceremony"],[cat.ID]))
   if promoted_to=="warrior" and _warrior_disqualified(cat):return
