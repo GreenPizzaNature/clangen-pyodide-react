@@ -1318,6 +1318,71 @@ def therapy_session(mid,cid,index,focus):
   game.cur_events_list.append(Single_Event(message,["misc"],[c.ID,m.ID]))
   return message
 
+def _family_related(a,b):
+  rel=a.relationships.get(b.ID)
+  rev=b.relationships.get(a.ID)
+  return bool((rel and (rel.family or rel.mates)) or (rev and (rev.family or rev.mates)) or b.ID in a.mate or b.ID in a.get_parents() or a.ID in b.get_parents() or b.ID in a.adoptive_parents or a.ID in b.adoptive_parents or a.is_sibling(b))
+
+def _family_cases():
+  return clangensim_data.setdefault("family_care_v1",{})
+
+def _family_tick():
+  for row in _family_cases().values():
+    if row["status"]!="ongoing":continue
+    cats=[Cat.all_cats.get(cid) for cid in row["members"]]
+    if any(c is None or not _training_member(c) for c in cats):
+      row["status"]="closed";continue
+    if row["lastSession"]<game.clan.age-1:
+      row["requested"]=True
+
+def get_family_cases():
+  return to_js(list(_family_cases().values()),dict_converter=js.Object.fromEntries)
+
+def family_session(mid,members,focus):
+  ids=sorted(set(str(x) for x in members))
+  m=Cat.all_cats.get(mid)
+  cats=[Cat.all_cats.get(cid) for cid in ids]
+  if len(ids)<2 or len(ids)>5 or mid in ids or m is None or m.status!="mediator" or not _can_mediate(m) or any(c is None or not _training_member(c) for c in cats):raise ValueError("Choose an available mediator and two to five living family members.")
+  if focus not in ("Family conflict","Parenting support","Shared grief","Adoption support"):raise ValueError("Invalid focus.")
+  connected={ids[0]}
+  for _ in ids:
+    for a in cats:
+      if a.ID in connected:
+        connected.update(b.ID for b in cats if b.ID!=a.ID and _family_related(a,b))
+  if len(connected)!=len(ids):raise ValueError("All participants must belong to the connected family.")
+  key="|".join(ids)+":"+focus
+  rows=_family_cases()
+  if key in rows and rows[key]["lastSession"]==game.clan.age:raise ValueError("Already seen this moon.")
+  if key not in rows or rows[key]["status"]!="ongoing":
+    rows[key]={"id":key,"members":ids,"focus":focus,"moon":game.clan.age,"lastSession":-1,"sessions":0,"progress":0,"status":"ongoing","requested":False,"history":[]}
+  row=rows[key]
+  before=_bond_snapshot()
+  _training_spend([m])
+  skill=_special_skill_record(m)["points"]["family counseling"]
+  willing=[]
+  for c in cats:
+    rel=c.relationships.get(mid)
+    trust=rel.trust if rel else 0
+    if random.random()<min(.95,.45+trust/200+skill/400):willing.append(c)
+  gain=0
+  if len(willing)>=2:
+    gain=round(4+skill/10+(5 if _career_specialty(m)=="family therapist" else 0))
+    for c in willing:
+      _dev_emotion(_development_record(c),stress=-4,grief=-2 if focus=="Shared grief" else 0)
+      for b in willing:
+        if c!=b and _family_related(c,b) and b.ID in c.relationships:
+          _survival_change_relation(c,b,{"dislike":-3,"trust":2})
+          c.relationships[b.ID].log.append(f"{c.name} participates in family counseling with {b.name}.")
+    _special_skill_gain(m,"family counseling",3)
+  row["progress"]=min(100,row["progress"]+gain)
+  row["lastSession"]=game.clan.age;row["sessions"]+=1;row["requested"]=False
+  if row["progress"]>=100:row["status"]="completed"
+  message=f"{m.name} holds a family counseling session. {len(willing)} of {len(cats)} participants engage; progress {row['progress']}%."
+  row["history"].append({"moon":game.clan.age,"text":message,"participants":[{"id":c.ID,"engaged":c in willing} for c in cats]})
+  _bond_capture(before)
+  game.cur_events_list.append(Single_Event(message,["misc"],[mid]+ids))
+  return message
+
 def set_mediator_specialty(cid,specialty):
   c=Cat.all_cats.get(cid)
   if c is None or not _training_member(c) or c.status not in ("mediator","mediator apprentice") or specialty not in _THERAPY_SPECIALTIES:raise ValueError("Invalid mediator specialty.")
@@ -6099,6 +6164,7 @@ def _native_moonskip():
   _bond_reconcile()
   _bond_capture(bond_before)
   _therapy_tick()
+  _family_tick()
   _org_after_moon(org_before)
   _kit_disability_notices()
   _story_tick()
