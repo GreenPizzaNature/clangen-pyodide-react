@@ -40,6 +40,13 @@ function MediationPage() {
   const [mediationText, setMediationText] = useState("");
   const [conflicts,setConflicts]=useState<MediationConflict[]>([]);
   const [conflictError,setConflictError]=useState("");
+  const [familyCases,setFamilyCases]=useState<Awaited<ReturnType<typeof clangenRunner.getFamilyCases>>>([]);
+  const [familyMembers,setFamilyMembers]=useState<string[]>([]);
+  const [familyFocus,setFamilyFocus]=useState("Family conflict");
+  const [familySearch,setFamilySearch]=useState("");
+  const [familyMediator,setFamilyMediator]=useState("");
+  const [familyResult,setFamilyResult]=useState("");
+  const [familyBusy,setFamilyBusy]=useState(false);
   const [careMediator,setCareMediator]=useState("");
   const [careFocus,setCareFocus]=useState("Supportive listening");
   const [careBusy,setCareBusy]=useState(false);
@@ -110,6 +117,7 @@ function MediationPage() {
 
   useEffect(() => {
     reset();
+    clangenRunner.getFamilyCases().then(setFamilyCases).catch(e=>setFamilyResult(String(e)));
   }, []);
 
   useEffect(() => {
@@ -197,6 +205,16 @@ function MediationPage() {
         })()}
       </details>
 
+      <details className="manage-section"><summary>Family counseling ({familyCases.filter(x=>x.status==="ongoing").length} ongoing)</summary>
+        <label>Mediator<select value={familyMediator} onChange={e=>setFamilyMediator(e.target.value)}><option value="">Choose mediator</option>{possibleMediators.filter(c=>c.status==="mediator").map(c=><option key={c.ID} value={c.ID}>{c.name.display} · {c.careerRole??c.status}</option>)}</select></label>
+        <label>Focus<select value={familyFocus} onChange={e=>setFamilyFocus(e.target.value)}>{["Family conflict","Parenting support","Shared grief","Adoption support"].map(x=><option key={x}>{x}</option>)}</select></label>
+        <details><summary>Choose family members ({familyMembers.length}/5)</summary><input placeholder="Search cats" value={familySearch} onChange={e=>setFamilySearch(e.target.value)}/>{possibleCats.filter(c=>familyMembers.includes(c.ID)||c.name.display.toLowerCase().includes(familySearch.toLowerCase())).slice(0,40).map(c=><label key={c.ID} style={{display:"flex",alignItems:"center",gap:6}}><input type="checkbox" checked={familyMembers.includes(c.ID)} disabled={!familyMembers.includes(c.ID)&&familyMembers.length>=5} onChange={e=>setFamilyMembers(old=>e.target.checked?[...old,c.ID]:old.filter(id=>id!==c.ID))}/><CatDisplay cat={c} w="32px" h="32px"/>{c.name.display}</label>)}</details>
+        <small>{familyMembers.map(id=>byId.get(id)?.name.display??id).join(" · ")}</small>
+        <button disabled={familyBusy||careBusy||familyMembers.length<2||!possibleMediators.some(c=>c.ID===familyMediator)||familyMembers.includes(familyMediator)} onClick={async()=>{setFamilyBusy(true);try{setFamilyResult(await clangenRunner.familySession(familyMediator,familyMembers,familyFocus));const [rows,m,p,f]=await Promise.all([clangenRunner.getFamilyCases(),clangenRunner.getPossibleMediators(),clangenRunner.getPossibleMediated(),clangenRunner.getMediationConflicts()]);setFamilyCases(rows);setPossibleMediators(m);setPossibleCats(p);setConflicts(f);}catch(e){setFamilyResult(String(e));}finally{setFamilyBusy(false);}}}>Conduct family session</button>
+        {familyResult&&<p role="status">{familyResult}</p>}
+        <details><summary>Suggested family conflicts</summary>{conflicts.filter(f=>family(f)&&f.score>0).slice(0,10).map(f=><div key={f.a+":"+f.b}><button onClick={()=>{setFamilyMembers([f.a,f.b]);setFamilyFocus("Family conflict");}}>{byId.get(f.a)?.name.display} &amp; {byId.get(f.b)?.name.display}</button></div>)}</details>
+        {familyCases.map(x=><div key={x.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><strong>{x.focus}</strong> · {x.status}{x.requested?" · Follow-up due":""}<div style={{display:"flex",flexWrap:"wrap",gap:8}}>{x.members.map(id=><Link key={id} to={"/cats/"+id}>{byId.get(id)&&<CatDisplay cat={byId.get(id)!} w="36px" h="36px"/>}{byId.get(id)?.name.display??id}</Link>)}</div><small>{x.progress}% · {x.sessions} sessions</small><progress value={x.progress} max={100} style={{width:"100%"}}/>{x.status==="ongoing"&&<button onClick={()=>{setFamilyMembers(x.members);setFamilyFocus(x.focus);}}>Select follow-up</button>}<details><summary>Session history</summary>{[...x.history].reverse().map((h,i)=><div key={i}><small>Moon {h.moon} · {h.text}</small><div>{h.participants.map(p=>(byId.get(p.id)?.name.display??p.id)+": "+(p.engaged?"Engaged":"Not ready")).join(" · ")}</div></div>)}</details></div>)}
+      </details>
       <details className="manage-section"><summary>Emotional care ({possibleCats.reduce((n,c)=>n+(c.emotionalCare??[]).filter(x=>x.recovery<100).length,0)} active cases)</summary>
         <label>Therapist<select value={careMediator} onChange={e=>setCareMediator(e.target.value)}><option value="">Choose mediator</option>{possibleMediators.filter(c=>c.status==="mediator").map(c=><option key={c.ID} value={c.ID}>{c.name.display} · {c.careerRole??c.status}</option>)}</select></label>
         <label>Session focus<select value={careFocus} onChange={e=>setCareFocus(e.target.value)}>{["Supportive listening","Grief counseling","Trauma support","Emotional regulation","Confidence building"].map(x=><option key={x}>{x}</option>)}</select></label>
