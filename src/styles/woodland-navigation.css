@@ -13,3 +13,8 @@
 .woodland-more header{display:flex;align-items:center;justify-content:space-between}.woodland-more h2,.woodland-more h3{margin:8px 0}.woodland-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.woodland-menu-grid a{display:flex;align-items:center;min-height:44px;padding:8px;border:1px solid #a59d83;border-radius:8px;color:#273629;background:#fff9ed;text-decoration:none;box-sizing:border-box}.woodland-menu-grid [aria-current=page]{font-weight:bold;border:2px solid #344b36}
 .woodland-page-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;flex-wrap:wrap}.woodland-page-header strong{flex:1;text-align:center}
 @media(max-width:600px){.woodland-shell input:not([type=checkbox]):not([type=radio]),.woodland-shell select,.woodland-shell textarea{font-size:16px}.woodland-shell main img{max-width:100%}}
+
+.head{padding: max(12px,env(safe-area-inset-top,0px)) 12px 12px;background-position:center;box-sizing:border-box}
+.head .profile-info{max-width:720px;width:100%;margin:0 auto;padding:10px;box-sizing:border-box;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:var(--navbar-border)}
+.head .profile-info__clan{padding:0;align-items:center;min-width:0;flex:1}.head .profile-info__clan img{max-width:42px;max-height:42px;object-fit:contain}.head .profile-info ul{font-size:14px;overflow-wrap:anywhere}.head .profile-info_next-moon{margin:0;white-space:nowrap;min-height:44px;display:inline-flex;align-items:center;font-size:14px;padding:8px 10px;box-sizing:border-box}
+.woodland-home-mode{margin:8px 0;font-size:14px}.woodland-home-camp{display:block;width:100%;max-height:400px;object-fit:contain;border-radius:12px}
