@@ -100,9 +100,11 @@ test("signup and gameplay", async ({ page }) => {
   await expect(autoCare).not.toBeChecked();
   await expect(autoCare).toBeEnabled();
   await page.getByRole("link",{name:"Training",exact:true}).click();
-  await expect(page.getByRole("heading",{name:/Training/}).first()).toBeVisible({timeout:90000});
+  await expect(page).toHaveURL(/\/training$/);
+  await expect(page.getByRole("heading",{name:/Apprentice training/i}).first()).toBeVisible({timeout:90000});
   await page.getByRole("link",{name:"Patrols",exact:true}).click();
-  await expect(page.getByRole("heading",{name:/Patrol/}).first()).toBeVisible({timeout:90000});
+  await expect(page).toHaveURL(/\/patrols$/);
+  await expect(page.getByRole("heading",{name:/Territory & Patrols/i}).first()).toBeVisible({timeout:90000});
   // Exercise narrow iPhone-sized navigation without touching a real save.
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"More",exact:true}).click();
