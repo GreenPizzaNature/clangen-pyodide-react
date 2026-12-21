@@ -1,4 +1,5 @@
 type ClanInfo = {
+  territorySites?: {id:string;name:string;kind:string;known:boolean;visits?:number;discovered?:number;lastVisit?:number;discoverers?:string[]}[];
   name: string;
   age: number;
   gameMode: string;
