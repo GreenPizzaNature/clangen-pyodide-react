@@ -1,0 +1,15 @@
+.woodland-shell{--woodland-forest:#344b36;--woodland-paper:#f1e8d5;--woodland-ink:#273629;padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));min-width:0}
+.woodland-shell main{min-width:0;overflow-wrap:anywhere}
+.woodland-shell .manage-section{border-radius:12px}
+.woodland-shell button,.woodland-shell .btn{border-radius:8px;min-height:44px;touch-action:manipulation}
+.woodland-shell input,.woodland-shell select,.woodland-shell textarea{max-width:100%;box-sizing:border-box}
+.woodland-shell :focus-visible{outline:3px solid #d4a650;outline-offset:2px}
+.woodland-nav{position:fixed;bottom:0;left:0;right:0;z-index:1000;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:#344b36;color:#fff;padding:5px 4px calc(5px + env(safe-area-inset-bottom,0px));box-shadow:0 -2px 12px #0004}
+.woodland-nav a,.woodland-nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;min-width:0;margin:0;padding:3px 0;background:transparent;color:#fff;border:0;text-decoration:none;border-radius:8px;font:inherit}
+.woodland-nav span{font-size:23px;line-height:1}.woodland-nav small{font-size:clamp(9px,2.5vw,13px);line-height:1.2}
+.woodland-nav [aria-current=page],.woodland-nav [aria-expanded=true]{background:#e7dcc3;color:#273629;font-weight:bold;box-shadow:inset 0 -3px #80634b}
+.woodland-scrim{position:fixed;inset:0;background:#0008;border:0;z-index:998;width:100%;height:100%;margin:0}
+.woodland-more{position:fixed;z-index:999;bottom:calc(70px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:min(96vw,650px);max-height:70vh;max-height:70dvh;overflow:auto;overscroll-behavior:contain;background:#f1e8d5;color:#273629;border-radius:16px;padding:16px;box-sizing:border-box;box-shadow:0 4px 25px #0006}
+.woodland-more header{display:flex;align-items:center;justify-content:space-between}.woodland-more h2,.woodland-more h3{margin:8px 0}.woodland-menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.woodland-menu-grid a{display:flex;align-items:center;min-height:44px;padding:8px;border:1px solid #a59d83;border-radius:8px;color:#273629;background:#fff9ed;text-decoration:none;box-sizing:border-box}.woodland-menu-grid [aria-current=page]{font-weight:bold;border:2px solid #344b36}
+.woodland-page-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;flex-wrap:wrap}.woodland-page-header strong{flex:1;text-align:center}
+@media(max-width:600px){.woodland-shell input:not([type=checkbox]):not([type=radio]),.woodland-shell select,.woodland-shell textarea{font-size:16px}.woodland-shell main img{max-width:100%}}
