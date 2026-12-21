@@ -88,5 +88,18 @@ test("signup and gameplay", async ({ page }) => {
   await page.getByRole("link", {name:"Mediate",exact:true}).click();
   await expect(page.getByText(/Family counseling \(/)).toBeVisible({timeout:90000});
   await expect(page.getByText(/Emotional care \(/)).toBeVisible();
+  await expect(page.getByText("Mediator workload",{exact:true})).toBeVisible({timeout:90000});
+  const autoCare=page.getByRole("checkbox",{name:/Automatically handle requested therapy/});
+  await expect(autoCare).not.toBeChecked();
+  await autoCare.check();
+  await expect(autoCare).toBeChecked();
+  await page.reload();
+  await expect(autoCare).toBeChecked({timeout:90000});
+  await autoCare.uncheck();
+  await expect(autoCare).not.toBeChecked();
+  await page.getByRole("link",{name:"Training",exact:true}).click();
+  await expect(page.getByRole("heading",{name:/Training/}).first()).toBeVisible({timeout:90000});
+  await page.getByRole("link",{name:"Patrols",exact:true}).click();
+  await expect(page.getByRole("heading",{name:/Patrol/}).first()).toBeVisible({timeout:90000});
   expect(errors).toEqual([]);
 });
