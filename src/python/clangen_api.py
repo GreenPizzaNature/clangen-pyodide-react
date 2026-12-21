@@ -1339,7 +1339,7 @@ def get_family_cases():
   return to_js(list(_family_cases().values()),dict_converter=js.Object.fromEntries)
 
 def family_session(mid,members,focus):
-  ids=sorted(set(str(x) for x in members))
+  ids=sorted(set(str(x) for x in (members.to_py() if hasattr(members,"to_py") else members)))
   m=Cat.all_cats.get(mid)
   cats=[Cat.all_cats.get(cid) for cid in ids]
   if len(ids)<2 or len(ids)>5 or mid in ids or m is None or m.status!="mediator" or not _can_mediate(m) or any(c is None or not _training_member(c) for c in cats):raise ValueError("Choose an available mediator and two to five living family members.")
@@ -1350,11 +1350,12 @@ def family_session(mid,members,focus):
       if a.ID in connected:
         connected.update(b.ID for b in cats if b.ID!=a.ID and _family_related(a,b))
   if len(connected)!=len(ids):raise ValueError("All participants must belong to the connected family.")
-  key="|".join(ids)+":"+focus
+  base="|".join(ids)+":"+focus
   rows=_family_cases()
-  if key in rows and rows[key]["lastSession"]==game.clan.age:raise ValueError("Already seen this moon.")
-  if key in rows and rows[key]["status"]!="ongoing":
-    key += ":"+str(game.clan.age)
+  matching=[x for x in rows.values() if x["members"]==ids and x["focus"]==focus]
+  if any(x["lastSession"]==game.clan.age for x in matching):raise ValueError("Already seen this moon.")
+  ongoing=next((x for x in matching if x["status"]=="ongoing"),None)
+  key=ongoing["id"] if ongoing else base+":"+str(game.clan.age)
   if key not in rows:
     rows[key]={"id":key,"members":ids,"focus":focus,"moon":game.clan.age,"lastSession":-1,"sessions":0,"progress":0,"status":"ongoing","requested":False,"history":[]}
   row=rows[key]
