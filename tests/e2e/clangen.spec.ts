@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test("signup and gameplay", async ({ page }) => {
-  test.setTimeout(180000);
+  test.setTimeout(360000);
   await page.goto("http://localhost:5173");
 
   // Redirect to signup page when no account
@@ -93,13 +93,31 @@ test("signup and gameplay", async ({ page }) => {
   await expect(autoCare).not.toBeChecked();
   await autoCare.check();
   await expect(autoCare).toBeChecked();
+  await expect(autoCare).toBeEnabled();
   await page.reload();
   await expect(autoCare).toBeChecked({timeout:90000});
   await autoCare.uncheck();
   await expect(autoCare).not.toBeChecked();
+  await expect(autoCare).toBeEnabled();
   await page.getByRole("link",{name:"Training",exact:true}).click();
   await expect(page.getByRole("heading",{name:/Training/}).first()).toBeVisible({timeout:90000});
   await page.getByRole("link",{name:"Patrols",exact:true}).click();
   await expect(page.getByRole("heading",{name:/Patrol/}).first()).toBeVisible({timeout:90000});
+  // Exercise narrow iPhone-sized navigation without touching a real save.
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"More",exact:true}).click();
+  await page.getByRole("button",{name:/Find any cat/}).click();
+  await expect(page.getByRole("textbox",{name:"Search cats"})).toBeVisible();
+  await page.getByRole("textbox",{name:"Search cats"}).fill("zzzz-no-such-cat");
+  await expect(page.getByText("0 matching cats",{exact:true})).toBeVisible({timeout:90000});
+  await page.getByRole("button",{name:"Close ×",exact:true}).click();
+  await page.getByRole("link",{name:/Next Moon/}).click();
+  for(let moon=4;moon<=12;moon++){
+    await page.getByRole("button",{name:"Timeskip One Moon"}).click();
+    await expect(page.getByText(`${moon} moons`,{exact:true}).first()).toBeVisible({timeout:90000});
+    await expect(page.getByRole("button",{name:"Timeskip One Moon"})).toBeEnabled({timeout:90000});
+  }
+  await page.reload();
+  await expect(page.getByText("12 moons",{exact:true}).first()).toBeVisible({timeout:90000});
   expect(errors).toEqual([]);
 });
