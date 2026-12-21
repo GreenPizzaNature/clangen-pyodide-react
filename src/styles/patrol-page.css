@@ -18,3 +18,5 @@
     grid-template-columns: repeat(3, minmax(150px, 1fr));
   }
 }
+
+.patrol-site-info,.patrol-launch,.patrol-result{padding:12px;border-radius:10px;border:1px solid currentColor;margin:10px 0}.patrol-site-info p,.patrol-launch p{margin:6px 0}.patrol-suggestion{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid #8885}.patrol-suggestion a{display:flex;align-items:center;gap:6px;flex:1;min-width:100px}.patrol-launch button{width:100%;min-height:44px}.selected-cats-list .cat{min-width:0;overflow-wrap:anywhere}.patrol-result{overflow-wrap:anywhere}
