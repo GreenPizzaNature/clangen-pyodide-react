@@ -167,9 +167,21 @@ function PatrolsPage() {
       {screenState==="start" && <>
       <section className="manage-section" style={{padding:12,borderRadius:12,background:"#293e32",color:"#f0eedc"}}>
         <h3 style={{marginTop:0}}>Clan territory · {clanInfo?.territorySites?.filter(s=>s.known).length??0}/{clanInfo?.territorySites?.length??0} discovered</h3>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8}}>
-          <div style={{padding:8,textAlign:"center",border:"1px solid #849675",borderRadius:8}}>🏕️<br/>Camp</div>
-          {clanInfo?.territorySites?.map(site=><button key={site.id} disabled={busy||clanInfo.gameMode==="dawn"} aria-pressed={destination===site.id} onClick={()=>{setDestination(site.id);setPatrolType(site.kind as PatrolType);}} style={{minHeight:78,padding:6,whiteSpace:"normal",background:destination===site.id?"#b9d49a":site.known?"#50684b":"#34473e",color:destination===site.id?"#17251b":"#fff",border:"1px solid #849675",borderRadius:8}}>{site.known?({woodland:"🌲",riverbank:"🌊",meadow:"🌿",barn:"🏚️",cliffs:"⛰️",foxden:"🦊",oak:"🌳",thicket:"🌱",hollow:"🍂",spring:"💧"} as Record<string,string>)[site.id]:"❔"}<br/>{site.name}<br/><small>{site.known?`${site.visits??0} visits`:site.kind==="med"?"Herb exploration":site.kind+" exploration"}</small></button>)}
+        <div style={{position:"relative",width:"100%",aspectRatio:"4 / 5",maxWidth:560,margin:"auto",overflow:"hidden",borderRadius:12,border:"2px solid #89916a",background:"#687c4d"}}>
+          <svg viewBox="0 0 360 450" aria-hidden="true" style={{position:"absolute",inset:0,width:"100%",height:"100%"}}>
+            <rect width="360" height="450" fill="#687c4d"/>
+            <path d="M0 0H190L165 100 80 180 0 150Z" fill="#405c3b"/>
+            <path d="M230 0H360V155L300 120Z" fill="#8d8c72"/>
+            <path d="M0 285Q110 230 165 320T360 360V450H0Z" fill="#82945a"/>
+            <path d="M300 -20Q220 65 285 130T260 260Q205 330 290 470" stroke="#3f6970" strokeWidth="29" fill="none"/>
+            <path d="M300 -20Q220 65 285 130T260 260Q205 330 290 470" stroke="#83b0b1" strokeWidth="17" fill="none"/>
+            <path d="M180 225L65 60M180 225L170 48M180 225L310 70M180 225L65 160M180 225L300 175M180 225L65 290M180 225L170 345M180 225L305 300M180 225L65 405M180 225L300 405" stroke="#c2b48a" strokeWidth="4" strokeDasharray="7 5" fill="none" opacity=".7"/>
+            {Array.from({length:95},(_,i)=>{const x=9+(i*71)%342,y=10+(i*53)%430;return <g key={i} opacity=".65"><rect x={x-1} y={y+3} width="3" height="7" fill="#66543a"/><path d={`M${x} ${y-11}l-7 15h14Z`} fill={i%3===0?"#2c4934":"#49643c"}/></g>;})}
+            <ellipse cx="180" cy="225" rx="40" ry="30" fill="#b4a77b" stroke="#43543b" strokeWidth="5"/>
+            <path d="M158 229l12-20 12 20zM181 235l13-23 13 23z" fill="#765b3d" stroke="#4d4933"/>
+          </svg>
+          <div style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%,-50%)",textAlign:"center",fontWeight:700,color:"#fff",textShadow:"0 1px 4px #000",pointerEvents:"none"}}>🏕️<br/>Camp</div>
+          {clanInfo?.territorySites?.map((site,i)=>{const positions=[[18,13],[83,39],[18,64],[47,11],[86,15],[18,36],[47,77],[18,90],[84,67],[83,90]];const [x,y]=positions[i]??[50,50];return <button key={site.id} disabled={busy||clanInfo.gameMode==="dawn"} aria-label={site.name+" "+site.kind} aria-pressed={destination===site.id} onClick={()=>{setDestination(site.id);setPatrolType(site.kind as PatrolType);}} style={{position:"absolute",left:x+"%",top:y+"%",transform:"translate(-50%,-50%)",width:"29%",minHeight:48,padding:3,whiteSpace:"normal",fontSize:"clamp(10px,2.7vw,13px)",lineHeight:1.15,background:destination===site.id?"#d6e7a5":site.known?"#314a35e8":"#26352de8",color:destination===site.id?"#17251b":"#fff",border:destination===site.id?"2px solid #fff":"1px solid #a4ad83",borderRadius:site.known?10:22,boxShadow:"0 2px 5px #17251b88"}}><span style={{fontSize:19}}>{site.known?({woodland:"🌲",riverbank:"🌊",meadow:"🌿",barn:"🏚️",cliffs:"⛰️",foxden:"🦊",oak:"🌳",thicket:"🌱",hollow:"🍂",spring:"💧"} as Record<string,string>)[site.id]:"❔"}</span><br/>{site.known?site.name:"Unknown"}<br/><small>{site.known?`${site.visits??0} visits`:site.kind==="med"?"Herbs":site.kind}</small></button>;})}
         </div>
         <p><small>{destination?`Destination: ${clanInfo?.territorySites?.find(s=>s.id===destination)?.name}`:"Choose a site or send a general patrol."}</small></p>
         <button disabled={busy} onClick={()=>setDestination(undefined)}>General patrol</button>
