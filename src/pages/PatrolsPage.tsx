@@ -73,6 +73,11 @@ function PatrolsPage() {
   const substitutes=possibleCats.filter(c=>c.mentorUnwell).sort((a,b)=>b.moons-a.moons||a.ID.localeCompare(b.ID)).flatMap(c=>{const m=c.patrolSubstitutes?.find(id=>!reserved.has(id)&&possibleCats.some(p=>p.ID===id));if(!m)return [];reserved.add(m);return [{cat:c,mentor:possibleCats.find(p=>p.ID===m)!,temporary:true}];});
   const allPairs=[...pairs,...substitutes];
 
+  const effectiveType=possibleCats.some(c=>selectedCats.includes(c.ID)&&c.status.startsWith("medicine cat"))?"med":patrolType;
+  const relevant=effectiveType==="med"?/herb|heal|medicine/:effectiveType==="hunting"?/hunt|track|stealth/:effectiveType==="border"?/combat|fight|track|protect/:/teach|combat|hunt/;
+  const skillScore=(c:Cat)=>{const skills=(c.specializedSkills??[]).filter(s=>relevant.test(s.name.toLowerCase()));return skills.length?skills.reduce((n,s)=>n+s.level,0)/skills.length:0;};
+  const recommended=[...possibleCats].filter(c=>effectiveType==="med"?c.status.startsWith("medicine cat"):!c.status.startsWith("medicine cat")).sort((a,b)=>skillScore(b)-skillScore(a)).filter(c=>skillScore(c)>0).slice(0,3);
+  const site=clanInfo?.territorySites?.find(s=>s.id===destination);
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
   async function reset() {
@@ -183,7 +188,7 @@ function PatrolsPage() {
           <div style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%,-50%)",textAlign:"center",fontWeight:700,color:"#fff",textShadow:"0 1px 4px #000",pointerEvents:"none"}}>🏕️<br/>Camp</div>
           {clanInfo?.territorySites?.map((site,i)=>{const positions=[[18,13],[83,39],[18,64],[47,11],[86,15],[18,36],[47,77],[18,90],[84,67],[83,90]];const [x,y]=positions[i]??[50,50];return <button key={site.id} disabled={busy||clanInfo.gameMode==="dawn"} aria-label={site.name+" "+site.kind} aria-pressed={destination===site.id} onClick={()=>{setDestination(site.id);setPatrolType(site.kind as PatrolType);}} style={{position:"absolute",left:x+"%",top:y+"%",transform:"translate(-50%,-50%)",width:"29%",minHeight:48,padding:3,whiteSpace:"normal",fontSize:"clamp(10px,2.7vw,13px)",lineHeight:1.15,background:destination===site.id?"#d6e7a5":site.known?"#314a35e8":"#26352de8",color:destination===site.id?"#17251b":"#fff",border:destination===site.id?"2px solid #fff":"1px solid #a4ad83",borderRadius:site.known?10:22,boxShadow:"0 2px 5px #17251b88"}}><span style={{fontSize:19}}>{site.known?({woodland:"🌲",riverbank:"🌊",meadow:"🌿",barn:"🏚️",cliffs:"⛰️",foxden:"🦊",oak:"🌳",thicket:"🌱",hollow:"🍂",spring:"💧"} as Record<string,string>)[site.id]:"❔"}</span><br/>{site.known?site.name:"Unknown"}<br/><small>{site.known?`${site.visits??0} visits`:site.kind==="med"?"Herbs":site.kind}</small></button>;})}
         </div>
-        <p><small>{destination?`Destination: ${clanInfo?.territorySites?.find(s=>s.id===destination)?.name}`:"Choose a site or send a general patrol."}</small></p>
+        <div className="patrol-site-info"><strong>{site?(site.known?site.name:"Unexplored location"):"General patrol"}</strong><p>{site?`${site.kind==="med"?"Herb gathering":site.kind} · ${site.known?`${site.visits??0} visits`:"Not yet discovered"}`:"Choose a site or send a general patrol."}</p>{site?.known&&site.lastVisit!=null&&<small>Last visit: Moon {site.lastVisit}</small>}</div>
         <button disabled={busy} onClick={()=>setDestination(undefined)}>General patrol</button>
       </section>
       <details className="manage-section"><summary>{tr("Patrol information")}</summary><p>{tr("Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.")}</p><p><Link to="/skills">{tr("Skill rankings")}</Link> · <Link to="/training">{tr("Apprentice training")}</Link></p></details>
@@ -201,6 +206,7 @@ function PatrolsPage() {
         {!allPairs.length&&<p>{tr("No available pairs. See Training for unavailable apprentices.")}</p>}
         {possibleCats.filter(c=>c.mentorUnwell&&!substitutes.some(p=>p.cat.ID===c.ID)).map(c=><p key={c.ID}><small>{c.name.display}: {tr("mentor unwell; no free substitute available.")}</small></p>)}
       </fieldset></details>
+      <section className="manage-section patrol-recommendations"><h3>Suggested patrol members</h3><small>Ranked by recorded relevant skills, not guaranteed success.</small>{recommended.map(c=><div className="patrol-suggestion" key={c.ID}><Link to={"/cats/"+c.ID}><CatDisplay cat={c} w="40px" h="40px"/>{c.name.display}</Link><small>Skill average {Math.round(skillScore(c))}</small><button disabled={busy||(!selectedCats.includes(c.ID)&&selectedCats.length>=6)} onClick={()=>setSelectedCats(old=>old.includes(c.ID)?old.filter(id=>id!==c.ID):[...old,c.ID])}>{selectedCats.includes(c.ID)?"Remove":"Add"}</button></div>)}{!recommended.length&&<p>No recorded matching skills available.</p>}<button disabled={busy||selectedCats.length>=6||!allPairs.some(p=>new Set([...selectedCats,p.cat.ID,p.mentor.ID]).size<=6&&(!selectedCats.includes(p.cat.ID)||!selectedCats.includes(p.mentor.ID)))} onClick={()=>{const p=allPairs.find(p=>new Set([...selectedCats,p.cat.ID,p.mentor.ID]).size<=6&&(!selectedCats.includes(p.cat.ID)||!selectedCats.includes(p.mentor.ID)));if(p)setSelectedCats(old=>Array.from(new Set([...old,p.cat.ID,p.mentor.ID])));}}>Add available mentor pair</button></section>
       <details className="manage-section" open><summary>{tr("Choose cats")} ({selectedCats.length}/6)</summary><fieldset disabled={disabled}>
         <legend>{tr("Cats")}</legend>
         <CatSearch
@@ -223,7 +229,7 @@ function PatrolsPage() {
                 return (
                   <div className="cat" key={index}>
                     <CatDisplay cat={cat} w="50px" h="50px" />
-                    <div>{cat.name.display}</div>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> {tr("Energy")} {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small><div><small>{Object.entries({hunting:2,border:2,training:1,med:2}).filter(([k])=>cat.status.startsWith("medicine cat")?k==="med":k!=="med").map(([k,n])=>tr(k)+": "+(n-((cat as typeof cat & {dawnPatrols?:Record<string,number>}).dawnPatrols?.[k]||0))+"/"+n).join(" · ")}</small></div></div>}
+                    <Link to={"/cats/"+cat.ID}>{cat.name.display}</Link><small>{(cat.specializedSkills??[]).filter(s=>relevant.test(s.name.toLowerCase())).map(s=>s.name+" "+s.level).join(" · ")}</small><button onClick={()=>setSelectedCats(old=>old.filter(id=>id!==cat.ID))}>Remove</button>{(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy!=null&&<div><progress max={100} value={(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/><small> {tr("Energy")} {(cat as typeof cat & {dawnEnergy?:number}).dawnEnergy}/100</small><div><small>{Object.entries({hunting:2,border:2,training:1,med:2}).filter(([k])=>cat.status.startsWith("medicine cat")?k==="med":k!=="med").map(([k,n])=>tr(k)+": "+(n-((cat as typeof cat & {dawnPatrols?:Record<string,number>}).dawnPatrols?.[k]||0))+"/"+n).join(" · ")}</small></div></div>}
                     <div className="cat-search-select-status">{tr(cat.status)}</div>
                   </div>
                 );
@@ -289,10 +295,10 @@ function PatrolsPage() {
       {declined&&<h3>{tr("Patrol declined")}</h3>}
       <p>{formatText(patrolText)}</p>
 
-      <p>{formatText(resultText)}</p>
+      {resultText&&<section className="manage-section patrol-result"><h3>Patrol outcome</h3><div style={{whiteSpace:"pre-wrap"}}>{formatText(resultText)}</div></section>}
 
       {screenState === "start" && (
-        <div>
+        <div className="patrol-launch"><p><strong>{selectedCats.length}/6 cats</strong> · {effectiveType==="med"?"Herb gathering":effectiveType} · {site?(site.known?site.name:"Unexplored location"):"General patrol"}</p>
           <button
             tabIndex={0}
             disabled={busy || selectedCats.length == 0}
