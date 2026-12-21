@@ -300,6 +300,16 @@ class Clangen {
   /**
    * Gets cats who can mediate this moon.
    */
+  public async therapySession(mediator:string,patient:string,index:number,focus:string):Promise<string> {
+    const result=this._clangenApi.therapy_session(mediator,patient,index,focus);
+    await this.saveGame();
+    return result;
+  }
+  public async setMediatorSpecialty(id:string,specialty:string):Promise<string> {
+    const result=this._clangenApi.set_mediator_specialty(id,specialty);
+    await this.saveGame();
+    return result;
+  }
   public async getMediationConflicts(): Promise<MediationConflict[]> {
     return this._clangenApi.get_mediation_conflicts();
   }
