@@ -166,7 +166,7 @@ function CatProfilePage() {
             </div>
           </div>
           <div className="profile-tabs" role="group" aria-label="Profile sections">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);localStorage.setItem("profile-tab",t);}}>{t}</button>)}</div><div className="cat-profile-sections" key={catID}>
-<details className="profile-group" open hidden={tab!=="Overview"}><summary>Health & wellbeing{!!conditions?.length&&<span className="profile-condition-count"> · {conditions.length} active</span>}</summary><div className="profile-group-content">
+<details className="profile-group" hidden={tab!=="Overview"}><summary>Emotional care ({(cat.emotionalCare??[]).filter(x=>x.recovery<100).length} active)</summary><div className="profile-group-content">{(cat.emotionalCare??[]).length?(cat.emotionalCare??[]).map((x,i)=><div key={i}><strong>{x.kind}</strong> · {x.recovery===100?"Recovered":x.recovery+"% recovery"}<progress value={x.recovery} max={100} style={{width:"100%"}}/><small>{x.sessions} sessions · Moon {x.moon}</small><details><summary>Cause</summary>{x.cause}</details></div>):<p>No recorded emotional care cases.</p>}</div></details><details className="profile-group" open hidden={tab!=="Overview"}><summary>Health & wellbeing{!!conditions?.length&&<span className="profile-condition-count"> · {conditions.length} active</span>}</summary><div className="profile-group-content">
           <div>
             <details className="manage-section" open>
               <summary>
