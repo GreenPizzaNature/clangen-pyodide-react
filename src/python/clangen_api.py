@@ -6047,7 +6047,7 @@ def _clan_event_visible(event):
 def get_events():
   return to_js([vars(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
 
-def start_patrol(patrol_members, patrol_type):
+def start_patrol(patrol_members, patrol_type, destination=None):
   patrol_members = list(patrol_members)
   if not patrol_members or len(set(patrol_members)) != len(patrol_members) or len(patrol_members)>6:
     raise ValueError("Select between one and six distinct cats.")
@@ -6084,7 +6084,9 @@ def start_patrol(patrol_members, patrol_type):
     encounter=_dawn_choose_encounter(patrol_type)
     current_patrols[id]=SimpleNamespace(patrol_cats=patrol_members_obj,dawn_solo=True,kind=patrol_type,encounter=encounter,survival_temporary_mentors=temporary)
     return to_js({"text":f"{patrol_members_obj[0].name}: "+encounter[0],"canAntagonize":False,"uuid":id,"patrolArt":""},dict_converter=js.Object.fromEntries)
+  if destination and not any(x[0]==destination and x[2]==patrol_type for x in _TERRITORY_SITES):raise ValueError("Choose a location matching the patrol type.")
   patrol = Patrol()
+  patrol.survival_destination = destination
   patrol.survival_skill_type = patrol_type
   patrol.survival_temporary_mentors=temporary
   # Native add_patrol_cats marks participants used during setup. Reserve
@@ -6094,6 +6096,7 @@ def start_patrol(patrol_members, patrol_type):
     intro = patrol.setup_patrol(patrol_members_obj, patrol_type)
     if temporary:
       intro="; ".join(f"{Cat.all_cats[mid].name} is supervising {Cat.all_cats[aid].name} while their mentor recovers" for aid,mid in temporary.items())+".\n\n"+intro
+    if destination: intro="Destination: "+next(x[1] for x in _TERRITORY_SITES if x[0]==destination)+".\n\n"+intro
     p = {
       "text": intro,
       "canAntagonize": len(patrol.patrol_event.antag_success_outcomes) > 0,
@@ -6126,6 +6129,8 @@ def _territory_patrol(patrol):
   state=clangensim_data.setdefault("territory_v1",{})
   sites=[x for x in _TERRITORY_SITES if x[2]==kind]
   if not sites:return ""
+  destination=getattr(patrol,"survival_destination",None)
+  if destination:sites=[x for x in sites if x[0]==destination]
   unknown=[x for x in sites if x[0] not in state]
   tracking=max(_special_skill_record(c)["points"]["tracking"] for c in cats)
   if unknown and random.random()<.12+tracking/400:
@@ -6135,7 +6140,7 @@ def _territory_patrol(patrol):
     for c in cats:_dev_memory(c,f"Helped discover {name.lower()}.","positive")
   else:
     known=[x for x in sites if x[0] in state]
-    if not known or random.random()>=.35:return ""
+    if not known or (not destination and random.random()>=.35):return ""
     key,name,_,skill,bonus=random.choice(known)
     state[key]["visits"]+=1
     state[key]["lastVisit"]=game.clan.age
@@ -6295,6 +6300,7 @@ def get_clan_info():
     "name": game.clan.name + "Clan",
     "age": game.clan.age,
     "largestLitter": clangensim_data.get("largest_litter_v1"),
+    "territorySites":[{"id":key,"name":name if key in clangensim_data.get("territory_v1",{}) else "Unexplored area","kind":kind,"known":key in clangensim_data.get("territory_v1",{}),**clangensim_data.get("territory_v1",{}).get(key,{})} for key,name,kind,skill,bonus in _TERRITORY_SITES],
     "gameMode": "generations" if clangensim_data.get("generations") else "dawn" if "dawn" in clangensim_data else game.clan.game_mode,
     "dawnDay": clangensim_data.get("dawn",{}).get("day",0),
     "season": game.clan.current_season,
