@@ -2916,6 +2916,66 @@ def get_mediated_pairs():
   pairs={tuple(sorted(p)) for p in game.mediated + _training_turn().get("mediated",[]) if len(p)==2}
   return to_js([list(p) for p in sorted(pairs)])
 
+# Directional history uses actual relationship logs, never invented past incidents.
+def _bond_history(a,b):
+  return clangensim_data.get("bond_history_v1",{}).get(a,{}).get(b,[])
+
+def _bond_snapshot():
+  return {(c.ID,bid): (len(rel.log), tuple(getattr(rel,k) for k in _EVENT_STATS)) for c in Cat.all_cats.values() if _training_member(c) for bid,rel in c.relationships.items()}
+
+def _bond_capture(before):
+  records=clangensim_data.setdefault("bond_history_v1",{})
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    for bid,rel in c.relationships.items():
+      old=before.get((c.ID,bid))
+      if old is None:continue
+      logs=rel.log[old[0]:]
+      if not logs:continue
+      changes={k:getattr(rel,k)-v for k,v in zip(_EVENT_STATS,old[1]) if getattr(rel,k)!=v}
+      if not changes:continue
+      negative=max(0,changes.get("dislike",0),changes.get("jealousy",0),-changes.get("trust",0))
+      positive=max(0,changes.get("platonic_like",0),changes.get("trust",0),-changes.get("dislike",0))
+      severity="serious" if negative>=20 else "moderate" if negative>=8 else "minor"
+      rows=records.setdefault(c.ID,{}).setdefault(bid,[])
+      rows.append({"moon":game.clan.age,"text":" | ".join(str(x) for x in logs[-4:]),"changes":changes,"severity":severity,"kind":"conflict" if negative>positive else "positive" if positive>negative else "mixed"})
+      del rows[:-40]
+
+def _bond_grudge(a,b):
+  rows=_bond_history(a,b)
+  for row in reversed(rows):
+    if row["kind"]!="conflict":continue
+    duration={"minor":3,"moderate":8,"serious":20}.get(row["severity"],3)
+    if game.clan.age-row["moon"]<duration:return row
+  return None
+
+def _bond_reconcile():
+  # A small number of autonomous attempts; actual outcomes become relationship logs.
+  candidates=[]
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    for bid,rel in c.relationships.items():
+      b=Cat.all_cats.get(bid)
+      if b is None or not _training_member(b) or c.ID>=bid:continue
+      reverse=b.relationships.get(c.ID)
+      if reverse is None or max(rel.dislike,reverse.dislike)<35:continue
+      if not (_bond_grudge(c.ID,bid) or _bond_grudge(bid,c.ID)):continue
+      candidates.append((c,b))
+  random.shuffle(candidates)
+  for a,b in candidates[:3]:
+    if random.random()>.25:continue
+    if random.random()<.5:a,b=b,a
+    if _survival_trait_label(a) in ("vengeful","cruel","bloodthirsty") and random.random()<.75:continue
+    accepted=random.random() < (.2 if _survival_trait_label(b) in ("vengeful","cruel","bloodthirsty") else .65)
+    message=f"{a.name} attempts to reconcile with {b.name}. "+(f"{b.name} accepts the gesture." if accepted else f"{b.name} is not ready to reconcile.")
+    if accepted:
+      _survival_role_event(b,a,message,{"dislike":-4,"trust":2})
+      _survival_change_relation(a,b,{"dislike":-3})
+      a.relationships[b.ID].log.append(message)
+    else:
+      game.cur_events_list.append(Single_Event(message,["relation"],[a.ID,b.ID]))
+      a.relationships[b.ID].log.append(message)
+
 def get_mediation_conflicts():
   # Read existing directional relationships only; do not create relationships
   # or treat absent relationships as distrust.
@@ -2941,7 +3001,7 @@ def get_mediation_conflicts():
     scores=[tension(ab),tension(ba)]
     score=round(.75*max(scores)+.25*min(scores),1)
     if score<=0 and not _mediated_together(aid,bid) and not (ab and ba and (min(ab["like"],ba["like"])>=40 or min(ab["romance"],ba["romance"])>=20)): continue
-    result.append({"a":aid,"b":bid,"ab":ab,"ba":ba,"score":score,"done":_mediated_together(aid,bid)})
+    result.append({"a":aid,"b":bid,"ab":ab,"ba":ba,"score":score,"done":_mediated_together(aid,bid),"historyAB":_bond_history(aid,bid),"historyBA":_bond_history(bid,aid),"grudgeAB":_bond_grudge(aid,bid),"grudgeBA":_bond_grudge(bid,aid)})
   return to_js(sorted(result,key=lambda x:(-x["score"],x["a"],x["b"])),dict_converter=js.Object.fromEntries)
 
 def get_possible_mediators():
@@ -3107,7 +3167,9 @@ def get_relationships(cat_id):
       'comfortable': rel.comfortable,
       'jealousy': rel.jealousy,
       'trust': rel.trust,
-      'log': rel.log
+      'log': rel.log,
+      'bondHistory': _bond_history(cat_id,rel.cat_to.ID),
+      'grudge': _bond_grudge(cat_id,rel.cat_to.ID)
     })
   return to_js(rels, dict_converter=js.Object.fromEntries)
 
@@ -5893,6 +5955,7 @@ def _native_moonskip():
   org_before={c.ID:c.dead for c in _org_members()}
   _rival_states()
   milestone_before=_milestone_snapshot()
+  bond_before=_bond_snapshot()
   _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
   game.config['graduation']['min_graduating_age']=10
@@ -5946,6 +6009,8 @@ def _native_moonskip():
   _justice_tick()
   _war_capture_event()
   _afterlife_judgment()
+  _bond_reconcile()
+  _bond_capture(bond_before)
   _org_after_moon(org_before)
   _kit_disability_notices()
   _story_tick()
@@ -6238,6 +6303,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   if not _can_mediate(Cat.all_cats[mediator]):
     raise CatCantWork
   counselor,a,b=(Cat.all_cats[cid] for cid in (mediator,mediated1,mediated2))
+  bond_before=_bond_snapshot()
   diplomacy=_special_skill_record(counselor)["points"]["diplomacy"]
   experience={"untrained":0,"trainee":1,"prepared":2,"proficient":3,"expert":4,"master":5}.get(counselor.experience_level,2)
   bonus=min(5,int(diplomacy/25)+experience//2)
@@ -6282,6 +6348,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   title=f"{counselor.name}: "+("Difficult session — smaller changes" if difficult else "Sabotage completed" if sabotage else "Mediation completed")
   message=title+"\n"+"\n".join(lines)
   game.cur_events_list.append(Single_Event(message,"relation",[mediated1,mediated2]))
+  _bond_capture(bond_before)
   return message
 
 def get_clan_age():
