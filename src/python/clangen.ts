@@ -376,9 +376,10 @@ class Clangen {
   public async startPatrol(
     patrolMembers: string[],
     patrolType: PatrolType,
+    destination?: string,
   ): Promise<PatrolIntro> {
     try {
-      return this._clangenApi.start_patrol(patrolMembers, patrolType);
+      return this._clangenApi.start_patrol(patrolMembers, patrolType, destination ?? null);
     } catch (exception: any) {
       // have to throw again because the pyodide errors don't work with comlink
       if (exception.type === "CatCantWork") {
