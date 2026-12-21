@@ -40,6 +40,10 @@ function MediationPage() {
   const [mediationText, setMediationText] = useState("");
   const [conflicts,setConflicts]=useState<MediationConflict[]>([]);
   const [conflictError,setConflictError]=useState("");
+  const [careMediator,setCareMediator]=useState("");
+  const [careFocus,setCareFocus]=useState("Supportive listening");
+  const [careBusy,setCareBusy]=useState(false);
+  const [careResult,setCareResult]=useState("");
   const [category,setCategory]=useState("conflict");
   const [sort,setSort]=useState("priority");
   const [search,setSearch]=useState("");
@@ -193,6 +197,13 @@ function MediationPage() {
         })()}
       </details>
 
+      <details className="manage-section"><summary>Emotional care ({possibleCats.reduce((n,c)=>n+(c.emotionalCare??[]).filter(x=>x.recovery<100).length,0)} active cases)</summary>
+        <label>Therapist<select value={careMediator} onChange={e=>setCareMediator(e.target.value)}><option value="">Choose mediator</option>{possibleMediators.filter(c=>c.status==="mediator").map(c=><option key={c.ID} value={c.ID}>{c.name.display} · {c.careerRole??c.status}</option>)}</select></label>
+        <label>Session focus<select value={careFocus} onChange={e=>setCareFocus(e.target.value)}>{["Supportive listening","Grief counseling","Trauma support","Emotional regulation","Confidence building"].map(x=><option key={x}>{x}</option>)}</select></label>
+        {possibleCats.flatMap(c=>(c.emotionalCare??[]).map((x,index)=>({c,x,index}))).filter(({x})=>x.recovery<100).sort((a,b)=>a.x.recovery-b.x.recovery).map(({c,x,index})=><div key={c.ID+":"+index} style={{padding:10,borderBottom:"1px solid currentColor"}}><div style={{display:"flex",alignItems:"center",gap:8}}><CatDisplay cat={c} w="48px" h="48px"/><div><Link to={"/cats/"+c.ID}>{c.name.display}</Link><div>{x.kind}{x.requested?" · Requested support":""}</div></div></div><small>Recovery {x.recovery}% · {x.sessions} sessions</small><progress style={{width:"100%"}} value={x.recovery} max={100}/><details><summary>Cause</summary>{x.cause}</details><button disabled={careBusy||!careMediator||careMediator===c.ID||!possibleMediators.some(m=>m.ID===careMediator)} onClick={async()=>{setCareBusy(true);try{setCareResult(await clangenRunner.therapySession(careMediator,c.ID,index,careFocus));const [m,p]=await Promise.all([clangenRunner.getPossibleMediators(),clangenRunner.getPossibleMediated()]);setPossibleMediators(m);setPossibleCats(p);}catch(e){setCareResult(String(e));}finally{setCareBusy(false);}}}>Conduct session</button></div>)}
+        {careResult&&<p role="status">{careResult}</p>}
+        <details><summary>Mediator specialties</summary>{possibleCats.filter(c=>["mediator","mediator apprentice"].includes(c.status)).map(c=><label key={c.ID}>{c.name.display}<select disabled={careBusy} value={["general mediator","matchmaker","conflict mediator","therapist","family therapist","diplomat"].includes(c.careerRole??"")?c.careerRole:""} onChange={async e=>{setCareBusy(true);try{setCareResult(await clangenRunner.setMediatorSpecialty(c.ID,e.target.value));const [m,p]=await Promise.all([clangenRunner.getPossibleMediators(),clangenRunner.getPossibleMediated()]);setPossibleMediators(m);setPossibleCats(p);}catch(e){setCareResult(String(e));}finally{setCareBusy(false);}}}><option value="" disabled>Choose specialty</option>{["general mediator","matchmaker","conflict mediator","therapist","family therapist","diplomat"].map(x=><option key={x}>{x}</option>)}</select></label>)}</details>
+      </details>
       <fieldset id="mediation-form">
         <legend>{tr("Mediator")}</legend><p>{possibleMediators.length} available this moon</p>{possibleMediators.map(c=><div key={c.ID} className="training-overview-row"><CatDisplay cat={c} w="40px" h="40px"/><div><Link to={`/cats/${c.ID}`}>{c.name.display}</Link><small>{c.careerRole??c.status} · {(c.specializedSkills??[]).filter(s=>/mediat|diplom|emotional|conflict|romance/i.test(s.name)).map(s=>s.name+" "+s.level).join(" · ")}</small></div></div>)}
         <div>
