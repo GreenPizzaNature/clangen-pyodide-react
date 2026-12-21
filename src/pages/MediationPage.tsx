@@ -5,6 +5,7 @@ import { clangenRunner } from "../python/clangenRunner";
 import Select from "../components/generic/Select";
 import { SelectOption } from "../components/generic/Select";
 import Checkbox from "../components/generic/Checkbox";
+import CatDisplay from "../components/CatDisplay";
 import BasePage from "../layout/BasePage";
 import { Link } from "react-router";
 
@@ -39,6 +40,7 @@ function MediationPage() {
   const [mediationText, setMediationText] = useState("");
   const [conflicts,setConflicts]=useState<MediationConflict[]>([]);
   const [conflictError,setConflictError]=useState("");
+  const [category,setCategory]=useState("conflict");
   const [sort,setSort]=useState("priority");
   const [search,setSearch]=useState("");
   const [showDone,setShowDone]=useState(false);
@@ -66,9 +68,14 @@ function MediationPage() {
     (elem) => elem !== "",
   );
 
+  const byId=new Map(possibleCats.map(c=>[c.ID,c]));
+  const family=(f:MediationConflict)=>!!(f.ab?.family||f.ba?.family);
+  const mutual=(f:MediationConflict,k:"like"|"romance")=>Math.min(f.ab?.[k]??0,f.ba?.[k]??0);
+  const romance=(f:MediationConflict)=>{const a=byId.get(f.a),b=byId.get(f.b);return !!(a&&b&&a.moons>=12&&b.moons>=12&&!a.status.includes("apprentice")&&!b.status.includes("apprentice")&&!a.status.includes("medicine cat")&&!b.status.includes("medicine cat")&&!family(f)&&!f.ab?.mates&&!f.ba?.mates&&!a.mates?.length&&!b.mates?.length&&!a.toggles?.preventMates&&!b.toggles?.preventMates&&mutual(f,"romance")>=20&&f.score<40);};
+  const inCategory=(f:MediationConflict,k:string)=>k==="romance"?romance(f):k==="friends"?mutual(f,"like")>=40&&mutual(f,"like")<85&&f.score<20&&!family(f):k==="family"?family(f)&&f.score>0:f.score>0;
   const mediatorOptions: SelectOption[] = possibleMediators.map((cat) => {
     return {
-      label: `${cat.name.display} - ${cat.status}`,
+      label: `${cat.name.display} - ${cat.careerRole??cat.status}`,
       value: cat.ID,
     };
   });
@@ -132,7 +139,7 @@ function MediationPage() {
   if (isFirstLoad) {
     return (
       <BasePage crumbs={crumbs}>
-        <p style={{ height: "500px" }}>{tr("Loading...")}</p>
+        <p>{tr("Loading...")}</p>
       </BasePage>
     );
   }
@@ -141,9 +148,9 @@ function MediationPage() {
     <BasePage crumbs={crumbs}>
       <h2>{tr("Mediation")}</h2><details className="manage-section"><summary>{tr("How mediation works")}</summary><p>Healthy mediators and mediator apprentices can mediate once per moon instead of patrolling. Each pair can be mediated once per moon.</p></details>
       {possibleMediators.length===0&&<p>No mediator is available this moon. You can still inspect conflicts.</p>}
-      <details className="manage-section" open><summary>Find conflicts ({conflicts.filter(c=>!c.done).length} unresolved)</summary>
-        <h2>{tr("Conflicts needing mediation")}</h2>
-        <p>Ranks existing relationships by dislike, jealousy, distrust and discomfort. Both directions are shown separately.</p>
+      <div className="dashboard-stats" style={{gridTemplateColumns:"repeat(2,minmax(0,1fr))",margin:"12px 0"}}>{[["conflict","Conflicts"],["romance","Potential mates"],["friends","Friendships"],["family","Family tensions"]].map(([id,label])=><button key={id} aria-pressed={category===id} className="btn" style={{minHeight:64,border:category===id?"2px solid currentColor":"1px solid currentColor",borderRadius:10}} onClick={()=>{setCategory(id);setLimit(15);}}><strong>{conflicts.filter(f=>!f.done&&inCategory(f,id)).length}</strong><br/>{label}</button>)}</div><details className="manage-section" open><summary>Relationship opportunities</summary>
+        <h3>{category==="romance"?"Potential mates":category==="friends"?"Friendship opportunities":category==="family"?"Family tensions":"Conflicts needing mediation"}</h3>
+        <p>Suggestions use recorded relationship values. Romantic suggestions are not a guarantee of compatibility; the existing game rules still apply. Both directions are shown separately.</p>
         {conflictError&&<p role="alert">{conflictError} <button onClick={reset}>{tr("Retry")}</button></p>}
         <div style={{display:"flex",flexWrap:"wrap",gap:10}}>
           <label>{tr("Sort by")}<select value={sort} onChange={e=>{setSort(e.target.value);setLimit(15);}}><option value="priority">{tr("Conflict priority")}</option><option value="dislike">{tr("Highest dislike")}</option><option value="mutual">{tr("Mutual dislike")}</option><option value="jealousy">{tr("Highest jealousy")}</option><option value="trust">{tr("Lowest trust")}</option></select></label>
@@ -154,10 +161,10 @@ function MediationPage() {
           const names=new Map(possibleCats.map(c=>[c.ID,c.name.display]));
           const max=(f:MediationConflict,k:"dislike"|"jealousy")=>Math.max(f.ab?.[k]??0,f.ba?.[k]??0);
           const minTrust=(f:MediationConflict)=>Math.min(f.ab?.trust??100,f.ba?.trust??100);
-          const rows=conflicts.filter(f=>(showDone||!f.done)&&names.has(f.a)&&names.has(f.b)&&[names.get(f.a),names.get(f.b)].some(n=>n?.toLowerCase().includes(search.trim().toLowerCase())));
-          rows.sort((a,b)=>(sort==="dislike"?max(b,"dislike")-max(a,"dislike"):sort==="jealousy"?max(b,"jealousy")-max(a,"jealousy"):sort==="mutual"?Math.min(b.ab?.dislike??0,b.ba?.dislike??0)-Math.min(a.ab?.dislike??0,a.ba?.dislike??0):sort==="trust"?minTrust(a)-minTrust(b):b.score-a.score)||b.score-a.score);
+          const rows=conflicts.filter(f=>inCategory(f,category)&&(showDone||!f.done)&&names.has(f.a)&&names.has(f.b)&&[names.get(f.a),names.get(f.b)].some(n=>n?.toLowerCase().includes(search.trim().toLowerCase())));
+          rows.sort((a,b)=>category==="romance"?mutual(b,"romance")-mutual(a,"romance"):category==="friends"?mutual(b,"like")-mutual(a,"like"):(sort==="dislike"?max(b,"dislike")-max(a,"dislike"):sort==="jealousy"?max(b,"jealousy")-max(a,"jealousy"):sort==="mutual"?Math.min(b.ab?.dislike??0,b.ba?.dislike??0)-Math.min(a.ab?.dislike??0,a.ba?.dislike??0):sort==="trust"?minTrust(a)-minTrust(b):b.score-a.score)||b.score-a.score);
           const counts=new Map<string,{count:number;total:number;received:number}>();
-          for(const f of conflicts.filter(f=>!f.done)){
+          for(const f of conflicts.filter(f=>!f.done&&f.score>0)){
             for(const [id,received] of [[f.a,f.ba?.dislike??0],[f.b,f.ab?.dislike??0]] as [string,number][]){
               const x=counts.get(id)??{count:0,total:0,received:0};x.count++;x.total+=f.score;x.received+=received;counts.set(id,x);
             }
@@ -167,13 +174,13 @@ function MediationPage() {
           return <>
             <details><summary>{tr("Cats with the most conflict")}</summary>{most.length?most.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.count} unresolved pairs · combined priority {x.total.toFixed(1)}</p>):<p>{tr("No unresolved conflicts.")}</p>}</details>
             <details><summary>{tr("Most disliked cats")}</summary>{disliked.length?disliked.map(([id,x])=><p key={id}><button className="link-button" onClick={()=>setSearch(names.get(id)??"")}>{names.get(id)}</button> — {x.received} total incoming dislike points across unresolved pairs</p>):<p>No recorded dislike in unresolved conflicts.</p>}</details>
-            <p>{rows.length} matching conflicts</p>
+            <p>{rows.length} matching pairs</p>
             {!rows.length&&<p>{tr("No matching disputes.")}</p>}
             {rows.slice(0,limit).map(f=><div key={f.a+":"+f.b} style={{padding:"12px 0",borderBottom:"1px solid currentColor"}}>
-              <b><Link to={`/cats/${f.a}`}>{names.get(f.a)}</Link> &amp; <Link to={`/cats/${f.b}`}>{names.get(f.b)}</Link></b>
+              <div className="dashboard-leaders">{[f.a,f.b].map(id=><Link key={id} to={`/cats/${id}`}>{byId.get(id)&&<CatDisplay cat={byId.get(id)!} w="48px" h="48px"/>}<b>{names.get(id)}</b></Link>)}</div>
               <div>{f.score>=65?"Severe":f.score>=40?"High":f.score>=20?"Moderate":"Mild"} priority · {f.score}/100{f.done?" · Already mediated":""}</div>
-              {([[f.a,f.b,f.ab],[f.b,f.a,f.ba]] as [string,string,MediationConflict["ab"]][]).map(([a,b,s])=><div key={a} style={{marginTop:6}}><small>{names.get(a)} → {names.get(b)}: {s?`Dislike ${s.dislike}/100 · Jealousy ${s.jealousy}/100 · Trust ${s.trust}/100 · Comfort ${s.comfort}/100`:"No recorded relationship"}</small>{s&&<progress aria-label="Dislike" value={s.dislike} max={100} style={{width:"100%"}}/>}</div>)}
-              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);requestAnimationFrame(()=>document.getElementById("mediation-form")?.scrollIntoView({behavior:"smooth",block:"start"}));}}>{tr("Select pair for mediation")}</button>
+              {([[f.a,f.b,f.ab],[f.b,f.a,f.ba]] as [string,string,MediationConflict["ab"]][]).map(([a,b,s])=><div key={a} style={{marginTop:6}}><small>{names.get(a)} → {names.get(b)}: {s?`Romance ${s.romance??0}/100 · Friendship ${s.like}/100 · Dislike ${s.dislike}/100 · Jealousy ${s.jealousy}/100 · Trust ${s.trust}/100 · Comfort ${s.comfort}/100`:"No recorded relationship"}</small>{s&&<progress aria-label="Dislike" value={s.dislike} max={100} style={{width:"100%"}}/>}</div>)}
+              <button disabled={disabled||f.done||!possibleMediators.some(m=>m.ID!==f.a&&m.ID!==f.b)} onClick={()=>{if(selectedCat1===f.a||selectedCat1===f.b)setSelectedCat1("");setSelectedCat2(f.a);setSelectedCat3(f.b);setAllowRomantic(category==="romance");requestAnimationFrame(()=>document.getElementById("mediation-form")?.scrollIntoView({behavior:"smooth",block:"start"}));}}>{tr("Select pair for mediation")}</button>
             </div>)}
             {rows.length>limit&&<button onClick={()=>setLimit(x=>x+15)}>{tr("Show more conflicts")}</button>}
           </>;
@@ -181,7 +188,7 @@ function MediationPage() {
       </details>
 
       <fieldset id="mediation-form">
-        <legend>{tr("Mediator")}</legend>
+        <legend>{tr("Mediator")}</legend><p>{possibleMediators.length} available this moon</p>{possibleMediators.map(c=><div key={c.ID} className="training-overview-row"><CatDisplay cat={c} w="40px" h="40px"/><div><Link to={`/cats/${c.ID}`}>{c.name.display}</Link><small>{c.careerRole??c.status} · {(c.specializedSkills??[]).filter(s=>/mediat|diplom|emotional|conflict|romance/i.test(s.name)).map(s=>s.name+" "+s.level).join(" · ")}</small></div></div>)}
         <div>
           <Select
             value={selectedCat1}
