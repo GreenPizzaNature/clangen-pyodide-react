@@ -1264,7 +1264,7 @@ def _therapy_tick():
     rec=_development_record(c)
     e=rec["emotions"]
     severe=c.illnesses.get("grief stricken",{}).get("severity")=="severe"
-    if severe and not any(x["kind"]=="Severe grief" for x in _therapy_cases(c)):
+    if severe and not any(x["kind"]=="Severe grief" and (x["recovery"]<100 or x["moon"]>=game.clan.age-1) for x in _therapy_cases(c)):
       _therapy_open(c,"Severe grief","Recorded severe grief illness")
     recent=[m for m in rec["memories"] if m["moon"]==game.clan.age and m["kind"]=="negative"]
     for m in recent:
@@ -1353,7 +1353,9 @@ def family_session(mid,members,focus):
   key="|".join(ids)+":"+focus
   rows=_family_cases()
   if key in rows and rows[key]["lastSession"]==game.clan.age:raise ValueError("Already seen this moon.")
-  if key not in rows or rows[key]["status"]!="ongoing":
+  if key in rows and rows[key]["status"]!="ongoing":
+    key += ":"+str(game.clan.age)
+  if key not in rows:
     rows[key]={"id":key,"members":ids,"focus":focus,"moon":game.clan.age,"lastSession":-1,"sessions":0,"progress":0,"status":"ongoing","requested":False,"history":[]}
   row=rows[key]
   before=_bond_snapshot()
@@ -1379,6 +1381,7 @@ def family_session(mid,members,focus):
   if row["progress"]>=100:row["status"]="completed"
   message=f"{m.name} holds a family counseling session. {len(willing)} of {len(cats)} participants engage; progress {row['progress']}%."
   row["history"].append({"moon":game.clan.age,"text":message,"participants":[{"id":c.ID,"engaged":c in willing} for c in cats]})
+  row["history"]=row["history"][-60:]
   _bond_capture(before)
   game.cur_events_list.append(Single_Event(message,["misc"],[mid]+ids))
   return message
@@ -3085,7 +3088,6 @@ def _bond_capture(before):
       logs=rel.log[old[0]:]
       if not logs:continue
       changes={k:getattr(rel,k)-v for k,v in zip(_EVENT_STATS,old[1]) if getattr(rel,k)!=v}
-      if not changes:continue
       negative=max(0,changes.get("dislike",0),changes.get("jealousy",0),-changes.get("trust",0))
       positive=max(0,changes.get("platonic_like",0),changes.get("trust",0),-changes.get("dislike",0))
       severity="serious" if negative>=20 else "moderate" if negative>=8 else "minor"
