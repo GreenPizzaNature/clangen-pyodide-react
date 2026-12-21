@@ -1299,7 +1299,7 @@ def therapy_session(mid,cid,index,focus):
   points=_special_skill_record(m)["points"]
   specialty=_career_specialty(m)
   willingness=min(.95,.35+trust/200+(.15 if row["requested"] else 0)+(.10 if specialty=="therapist" else 0))
-  _training_spend([m])
+  _mediator_spend(m,1,focus)
   row["lastSession"]=game.clan.age
   row["sessions"]+=1
   if random.random()>willingness:
@@ -1360,7 +1360,7 @@ def family_session(mid,members,focus):
     rows[key]={"id":key,"members":ids,"focus":focus,"moon":game.clan.age,"lastSession":-1,"sessions":0,"progress":0,"status":"ongoing","requested":False,"history":[]}
   row=rows[key]
   before=_bond_snapshot()
-  _training_spend([m])
+  _mediator_spend(m,2,focus)
   skill=_special_skill_record(m)["points"]["family counseling"]
   willing=[]
   for c in cats:
@@ -3057,8 +3057,69 @@ def get_patrollable_cats():
       cats.append(data)
   return to_js(cats, dict_converter=js.Object.fromEntries)
 
+def _mediator_work(c):
+  records=clangensim_data.setdefault("mediator_work_v1",{})
+  row=records.setdefault(c.ID,{"moon":game.clan.age,"used":0,"burnout":0,"history":[],"rest":False})
+  if row["moon"]!=game.clan.age:
+    row["burnout"]=max(0,row["burnout"]-(18 if row.get("rest") or row["used"]==0 else 7))
+    row.update(moon=game.clan.age,used=0,rest=False)
+  return row
+
+def _mediator_capacity(c):
+  row=_mediator_work(c)
+  base={"untrained":3,"trainee":3,"prepared":3,"proficient":4,"expert":6,"master":7}.get(c.experience_level,3)
+  if c.status=="mediator apprentice":base=1 if base<4 else 2
+  return max(1,base-int(row["burnout"]>=45)-int(row["burnout"]>=75))
+
+def _mediator_spend(c,cost,description):
+  row=_mediator_work(c)
+  if not _can_mediate(c) or row["used"]+cost>_mediator_capacity(c):raise ValueError("Not enough mediator capacity.")
+  _training_spend([c])
+  row["used"]+=cost
+  row["burnout"]=min(100,row["burnout"]+cost*(9 if row["used"]>=_mediator_capacity(c) else 4))
+  row["history"].append({"moon":game.clan.age,"text":description,"cost":cost})
+  row["history"]=row["history"][-40:]
+  if row["burnout"]>=75:
+    _dev_emotion(_development_record(c),stress=5)
+    if not row.get("warned")==game.clan.age:
+      row["warned"]=game.clan.age
+      game.cur_events_list.append(Single_Event(f"{c.name} feels emotionally exhausted and needs time away from counseling.",["misc"],[c.ID]))
+
+def get_mediator_workloads():
+  return to_js([dict(_mediator_work(c),id=c.ID,capacity=_mediator_capacity(c),available=_can_mediate(c)) for c in Cat.all_cats.values() if _training_member(c) and c.status in ("mediator","mediator apprentice")],dict_converter=js.Object.fromEntries)
+
+def set_mediator_rest(cid,rest):
+  c=Cat.all_cats.get(cid)
+  if c is None or not _training_member(c) or c.status not in ("mediator","mediator apprentice"):raise ValueError("Invalid mediator.")
+  _mediator_work(c)["rest"]=bool(rest)
+  return "Rest preference updated."
+
+def _mediator_autonomy():
+  # Requests are processed once per moon, prioritizing existing care cases.
+  if "dawn" in clangensim_data:return
+  if not clangensim_data.get("mediator_auto_v1",False):return
+  def choose(ids,cost,specialty):
+    options=[m for m in Cat.all_cats.values() if m.ID not in ids and m.status=="mediator" and _can_mediate(m) and _mediator_work(m)["used"]+cost<=_mediator_capacity(m) and _mediator_work(m)["burnout"]<60]
+    return max(options,key=lambda m:(10 if _career_specialty(m)==specialty else 0)+sum((Cat.all_cats[cid].relationships[m.ID].trust if m.ID in Cat.all_cats[cid].relationships else 0) for cid in ids)/len(ids)-10*_mediator_work(m)["used"],default=None)
+  for c in list(Cat.all_cats.values()):
+    if not _training_member(c):continue
+    for index,row in enumerate(_therapy_cases(c)):
+      if row["requested"] and row["recovery"]<100 and row["lastSession"]!=game.clan.age:
+        m=choose([c.ID],1,"therapist")
+        if m:therapy_session(m.ID,c.ID,index,{"Severe grief":"Grief counseling","Traumatic stress":"Trauma support","Low self-esteem":"Confidence building"}.get(row["kind"],"Supportive listening"))
+  for row in list(_family_cases().values()):
+    if row["status"]=="ongoing" and row["requested"] and row["lastSession"]!=game.clan.age:
+      m=choose(row["members"],2,"family therapist")
+      if m:family_session(m.ID,row["members"],row["focus"])
+
+def get_mediator_auto():
+  return bool(clangensim_data.get("mediator_auto_v1",False))
+
+def set_mediator_auto(enabled):
+  clangensim_data["mediator_auto_v1"]=bool(enabled)
+
 def _can_mediate(the_cat):
-  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and not _training_busy(the_cat) and ("dawn" not in clangensim_data or _dawn_energy(the_cat)["energy"]>=20) and the_cat.status in [
+  return _survival_active(the_cat) and the_cat.ID in game.clan.clan_cats and (not _training_busy(the_cat) or (_mediator_work(the_cat)["used"]>0 and not any(the_cat.ID==p.ID for patrol in current_patrols.values() for p in patrol.patrol_cats))) and not _mediator_work(the_cat)["rest"] and _mediator_work(the_cat)["used"]<_mediator_capacity(the_cat) and ("dawn" not in clangensim_data or _dawn_energy(the_cat)["energy"]>=20) and the_cat.status in [
             'mediator', 'mediator apprentice'
           ] and not the_cat.outside and not the_cat.not_working()
 
@@ -6168,6 +6229,7 @@ def _native_moonskip():
   _bond_capture(bond_before)
   _therapy_tick()
   _family_tick()
+  _mediator_autonomy()
   _org_after_moon(org_before)
   _kit_disability_notices()
   _story_tick()
@@ -6499,7 +6561,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
   pairs=_training_turn().setdefault("mediated",[])
   pairs.append([mediated1,mediated2])
   game.mediated.append([mediated1,mediated2])
-  _training_spend([counselor])
+  _mediator_spend(counselor,1,"Relationship mediation")
   counselor.experience+=round((2 if difficult else 4)*_dawn_action_scale())
   _special_skill_gain(counselor,"diplomacy",(1.5 if difficult else 2.5)*_dawn_action_scale())
   title=f"{counselor.name}: "+("Difficult session — smaller changes" if difficult else "Sabotage completed" if sabotage else "Mediation completed")
