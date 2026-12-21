@@ -112,7 +112,8 @@ type Cat = {
 };
 
 type ConflictStats = {dislike:number; jealousy:number; trust:number; comfort:number; like:number; romance?:number; family?:boolean; mates?:boolean};
-type MediationConflict = {a:string; b:string; ab:ConflictStats|null; ba:ConflictStats|null; score:number; done:boolean};
+type BondMemory = {moon:number;text:string;changes:Record<string,number>;severity:string;kind:string};
+type MediationConflict = {a:string; b:string; ab:ConflictStats|null; ba:ConflictStats|null; score:number; done:boolean;historyAB?:BondMemory[];historyBA?:BondMemory[];grudgeAB?:BondMemory|null;grudgeBA?:BondMemory|null};
 
 type Relationship = {
   relationshipTypes?: string[];
@@ -129,6 +130,8 @@ type Relationship = {
   jealousy: number;
   trust: number;
   log: string[];
+  bondHistory?: BondMemory[];
+  grudge?: BondMemory|null;
 };
 
 type Family = {
