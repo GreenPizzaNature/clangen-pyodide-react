@@ -76,14 +76,17 @@ test("signup and gameplay", async ({ page }) => {
     ["history", "Clan history", /Recorded from moon/],
     ["statistics", "Population statistics", /Living Clan cats/],
   ] as const) {
-    await page.getByRole("button", {name: route === "nursery" || route === "medicine" ? /Care/ : /Records/}).click();
+    await page.getByRole("button", {name: "More",exact:true}).click();
     await page.getByRole("link", {name:heading,exact:true}).click();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible({ timeout: 90000 });
     await expect(page.getByText(loaded).first()).toBeVisible({ timeout: 90000 });
     await expect(page.getByText("Unable to load Clan information.")).toHaveCount(0);
   }
-  await page.getByRole("button", {name:/^Clan/}).click();
+  await page.getByRole("button", {name:"More",exact:true}).click();
   await page.getByRole("link", {name:"Cats",exact:true}).click();
   await expect(page.locator(".profile-info").first()).toHaveText(/3 moons/, { timeout: 90000 });
+  await page.getByRole("link", {name:"Mediate",exact:true}).click();
+  await expect(page.getByText(/Family counseling \(/)).toBeVisible({timeout:90000});
+  await expect(page.getByText(/Emotional care \(/)).toBeVisible();
   expect(errors).toEqual([]);
 });
