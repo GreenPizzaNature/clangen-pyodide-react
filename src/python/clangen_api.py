@@ -1192,7 +1192,7 @@ Pregnancy_Events.get_kits=staticmethod(_named_kits)
 
 # Independent learned skills and stable, partly inherited aptitudes.
 _SKILL_NAMES=("hunting","combat","herbs","healing","tracking","stealth","agility","endurance","teaching","leadership","diplomacy","kit care")
-_NEW_SKILLS=("fishing","defense","ambush","evasion","climbing","swimming","diagnosis","emergency care","midwifery","organization","strategy","persuasion","emotional support","patience","navigation","foraging","shelter building","kit protection")
+_NEW_SKILLS=("fishing","defense","ambush","evasion","climbing","swimming","diagnosis","emergency care","midwifery","organization","strategy","persuasion","emotional support","patience","navigation","foraging","shelter building","kit protection","active listening","empathy","trauma support","grief counseling","emotional regulation","family counseling","confidentiality")
 _SKILL_NAMES+=_NEW_SKILLS
 _SKILL_APTITUDES=(("struggles",.55),("slow learner",.8),("average",1.0),("gifted",1.4),("prodigy",1.8))
 _SKILL_ROLE={
@@ -1244,20 +1244,102 @@ def _special_skill_record(cat, visiting=None):
   records[cid]=rec
   return rec
 
+_THERAPY_SPECIALTIES=("general mediator","matchmaker","conflict mediator","therapist","family therapist","diplomat")
+_THERAPY_FOCUS={"Grief counseling":"grief counseling","Trauma support":"trauma support","Emotional regulation":"emotional regulation","Confidence building":"empathy","Supportive listening":"active listening"}
+def _therapy_state():
+  return clangensim_data.setdefault("emotional_care_v1",{})
+
+def _therapy_cases(c):
+  return _therapy_state().get(c.ID,[])
+
+def _therapy_open(c,kind,cause):
+  rows=_therapy_state().setdefault(c.ID,[])
+  if any(x["kind"]==kind and x["recovery"]<100 for x in rows):return
+  rows.append({"kind":kind,"cause":cause,"moon":game.clan.age,"recovery":0,"sessions":0,"requested":False,"lastSession":-1})
+  game.cur_events_list.append(Single_Event(f"{c.name} is struggling with {kind.lower()}.",["misc"],[c.ID]))
+
+def _therapy_tick():
+  for c in Cat.all_cats.values():
+    if not _training_member(c):continue
+    rec=_development_record(c)
+    e=rec["emotions"]
+    severe=c.illnesses.get("grief stricken",{}).get("severity")=="severe"
+    if severe and not any(x["kind"]=="Severe grief" for x in _therapy_cases(c)):
+      _therapy_open(c,"Severe grief","Recorded severe grief illness")
+    recent=[m for m in rec["memories"] if m["moon"]==game.clan.age and m["kind"]=="negative"]
+    for m in recent:
+      t=m["text"].lower()
+      if e["fear"]>=35 and ("developed " in t or "lost " in t) and random.random()<.35:
+        _therapy_open(c,"Traumatic stress",m["text"])
+      elif e["grief"]>=65 and t.startswith("lost "):
+        _therapy_open(c,"Severe grief",m["text"])
+      elif e["confidence"]<=25 and e["stress"]>=55:
+        _therapy_open(c,"Low self-esteem",m["text"])
+    for row in _therapy_cases(c):
+      if row["recovery"]>=100:continue
+      delta=random.randint(2,7) if e["stress"]<65 else random.randint(-3,3)
+      row["recovery"]=max(0,min(100,row["recovery"]+delta))
+      if row["recovery"]>=100:
+        game.cur_events_list.append(Single_Event(f"{c.name} feels they have made meaningful progress recovering from {row['kind'].lower()}.",["misc"],[c.ID]))
+      elif not row["requested"] and random.random()<.18:
+        row["requested"]=True
+        game.cur_events_list.append(Single_Event(f"{c.name} asks for emotional support from a mediator.",["misc"],[c.ID]))
+
+def therapy_session(mid,cid,index,focus):
+  m,c=Cat.all_cats.get(mid),Cat.all_cats.get(cid)
+  if m is None or c is None or m==c or not _training_member(c) or not _can_mediate(m):raise ValueError("Choose an available mediator and a living patient.")
+  if m.status!="mediator":raise ValueError("Individual therapy requires a graduated mediator.")
+  rows=_therapy_cases(c)
+  if not isinstance(index,int) or index<0 or index>=len(rows) or focus not in _THERAPY_FOCUS:raise ValueError("Invalid therapy session.")
+  row=rows[index]
+  if row["recovery"]>=100 or row["lastSession"]==game.clan.age:raise ValueError("Case recovered or already seen this moon.")
+  rel=c.relationships.get(m.ID)
+  trust=rel.trust if rel else 0
+  skill=_THERAPY_FOCUS[focus]
+  points=_special_skill_record(m)["points"]
+  specialty=_career_specialty(m)
+  willingness=min(.95,.35+trust/200+(.15 if row["requested"] else 0)+(.10 if specialty=="therapist" else 0))
+  _training_spend([m])
+  row["lastSession"]=game.clan.age
+  row["sessions"]+=1
+  if random.random()>willingness:
+    message=f"{c.name} is not ready to open up to {m.name}."
+  else:
+    matching=(row["kind"]=="Severe grief" and focus=="Grief counseling") or (row["kind"]=="Traumatic stress" and focus=="Trauma support") or (row["kind"]=="Low self-esteem" and focus=="Confidence building")
+    gain=round(3+points[skill]/12+points["active listening"]/20+(5 if specialty=="therapist" else 0)+(4 if matching else 0))
+    row["recovery"]=min(100,row["recovery"]+gain)
+    row["requested"]=False
+    _dev_emotion(_development_record(c),stress=-min(8,gain),fear=-min(5,gain),grief=-min(5,gain),confidence=3)
+    _survival_change_relation(c,m,{"trust":3})
+    _special_skill_gain(m,skill,2.5)
+    _special_skill_gain(m,"active listening",1.5)
+    message=f"{c.name} makes progress during {focus.lower()} with {m.name}. Recovery: {row['recovery']}%."
+  _dev_memory(c,message,"neutral")
+  game.cur_events_list.append(Single_Event(message,["misc"],[c.ID,m.ID]))
+  return message
+
+def set_mediator_specialty(cid,specialty):
+  c=Cat.all_cats.get(cid)
+  if c is None or not _training_member(c) or c.status not in ("mediator","mediator apprentice") or specialty not in _THERAPY_SPECIALTIES:raise ValueError("Invalid mediator specialty.")
+  clangensim_data.setdefault("career_specialties_v1",{})[cid]={"role":c.status,"specialty":specialty}
+  return f"{c.name} begins focusing on {specialty} training."
+
 def _career_specialty(cat):
-  if cat.status not in ("warrior","mediator") or _queen_duty(cat):return None
+  if cat.status not in ("warrior","mediator","mediator apprentice") or _queen_duty(cat):return None
   old=clangensim_data.get("career_specialties_v1",{}).get(cat.ID)
   return old["specialty"] if old and old["role"]==cat.status else None
 
 def _career_specialty_tick():
   records=clangensim_data.setdefault("career_specialties_v1",{})
   for c in Cat.all_cats.values():
-    if not _training_member(c) or c.status not in ("warrior","mediator") or _queen_duty(c) or _recovery_blocks_learning(c):continue
+    if not _training_member(c) or c.status not in ("warrior","mediator","mediator apprentice") or _queen_duty(c) or _recovery_blocks_learning(c):continue
     if c.ID in records and records[c.ID]["role"]==c.status:continue
+    if c.status=="mediator" and records.get(c.ID,{}).get("role")=="mediator apprentice":
+      records[c.ID]["role"]="mediator";continue
     interest=_development_record(c)["enjoys"]
-    options={"hunting":"hunter","tracking":"hunter","combat":"fighter","defense":"fighter"} if c.status=="warrior" else {"emotional support":"romance specialist","persuasion":"romance specialist","diplomacy":"conflict specialist","patience":"conflict specialist"}
+    options={"hunting":"hunter","tracking":"hunter","combat":"fighter","defense":"fighter"} if c.status=="warrior" else {"emotional support":"therapist","persuasion":"matchmaker","diplomacy":"diplomat","patience":"family therapist","empathy":"therapist","active listening":"therapist"}
     specialty=options.get(interest)
-    if not specialty and random.random()<.12:specialty=random.choice(sorted(set(options.values())))
+    if not specialty and random.random()<.12:specialty=random.choice(_THERAPY_SPECIALTIES if c.status!="warrior" else sorted(set(options.values())))
     if not specialty:continue
     records[c.ID]={"role":c.status,"specialty":specialty}
     game.cur_events_list.append(Single_Event(f"{c.name} chooses to specialize as a {specialty}.",["ceremony"],[c.ID]))
@@ -1327,6 +1409,10 @@ def _special_skill_tick():
     if cat.status=="apprentice" and _parenthood_record(cat)["career"]=="nursery apprentice":
       for skill in ("kit care","kit protection","patience","emotional support","midwifery","teaching"):_special_skill_gain(cat,skill,2.5)
     if _career_specialty(cat)=="romance specialist":_special_skill_gain(cat,"emotional support",2.5)
+    if cat.status in ("mediator","mediator apprentice"):
+      specialty=_career_specialty(cat)
+      skills={"therapist":("active listening","empathy","trauma support","grief counseling","emotional regulation"),"family therapist":("family counseling","empathy","active listening"),"matchmaker":("empathy","persuasion"),"conflict mediator":("emotional regulation","diplomacy"),"diplomat":("diplomacy","persuasion")}.get(specialty,("active listening","confidentiality"))
+      for skill in skills:_special_skill_gain(cat,skill,1.4,mentor)
     if cat.apprentice and not _queen_duty(cat):
       _special_skill_gain(cat,"teaching",1.5)
     if any(Cat.all_cats.get(cid) and not Cat.all_cats[cid].dead and not Cat.all_cats[cid].outside and Cat.all_cats[cid].moons<6 for cid in cat.get_children()):
@@ -1959,6 +2045,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'genetics': _genome(cat) if not preview and depth>0 else None,
     'specializedSkills': _special_skill_display(cat) if depth > 0 and not preview else [],
     'development': _development_display(cat) if depth > 0 and not preview else None,
+    'emotionalCare': _therapy_cases(cat) if depth > 0 and not preview else [],
     'skillString': cat.skills.skill_string() + ((' | ' + _survival_learning(cat)[0].lower()) if cat.status in _SURVIVAL_APPRENTICES else ''),
     'mentor': mentor,
     'apprentices': apprentices,
@@ -6011,6 +6098,7 @@ def _native_moonskip():
   _afterlife_judgment()
   _bond_reconcile()
   _bond_capture(bond_before)
+  _therapy_tick()
   _org_after_moon(org_before)
   _kit_disability_notices()
   _story_tick()
