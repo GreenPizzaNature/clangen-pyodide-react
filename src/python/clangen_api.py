@@ -5864,6 +5864,25 @@ def _announce_milestones(before):
       c=Cat.all_cats[cid]
       game.cur_events_list.append(Single_Event(f"{c.name} earned a new reputation: {label}.",["reputation_milestone"],[cid]))
 
+def _afterlife_judgment():
+  records=clangensim_data.setdefault("afterlife_judgments_v1",{})
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  for c in Cat.all_cats.values():
+    if not c.dead or c.ID not in admitted or c.ID in records:continue
+    cases=[x for x in _justice_state()["cases"] if x["actor"]==c.ID and x.get("guilty")]
+    murders=(History.get_murders(c) or {}).get("is_murderer",[])
+    murder_cases=[x for x in cases if x["offense"]=="murder"]
+    cruelty=[x for x in cases if x["offense"] in ("abuse authority","deliberate injury","betrayal","bullying") and not x.get("reformed")]
+    redeemed=bool(murder_cases) and all(x.get("reformed") and x.get("remorse")=="regrets it" for x in murder_cases) and len(murders)<=len(murder_cases)
+    condemned=(bool(murders or murder_cases) and not redeemed) or len(cruelty)>=3
+    records[c.ID]={"destination":"dark forest" if condemned or c.df else "unchanged","moon":game.clan.age}
+    if not condemned or c.df:continue
+    if c.ID in game.clan.starclan_cats:game.clan.starclan_cats.remove(c.ID)
+    c.df=True
+    c.outside=False
+    game.clan.add_to_darkforest(c)
+    game.cur_events_list.append(Single_Event(f"{c.name} is denied a place in StarClan and walks into the Dark Forest because of their actions in life.",["misc"],[c.ID]))
+
 def _native_moonskip():
   _repair_missing_ranks()
   _repair_admitted_members()
@@ -5926,6 +5945,7 @@ def _native_moonskip():
   _autonomy_tick()
   _justice_tick()
   _war_capture_event()
+  _afterlife_judgment()
   _org_after_moon(org_before)
   _kit_disability_notices()
   _story_tick()
