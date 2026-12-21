@@ -20,7 +20,7 @@ const crumbs = [
   },
   {
     url: "/patrols",
-    label: "Patrol",
+    label: "Territory & Patrols",
   },
 ];
 
@@ -49,6 +49,7 @@ function PatrolsPage() {
   const [canAntagonize, setCanAntagonize] = useState(false);
   const [resultText, setResultText] = useState("");
 
+  const [destination,setDestination]=useState<string>();
   const [patrolType, setPatrolType] = useState<PatrolType>("hunting");
 
   const [possibleCats, setPossibleCats] = useState<Cat[]>([]);
@@ -76,6 +77,7 @@ function PatrolsPage() {
 
   async function reset() {
     setSelectedCats([]);
+    setDestination(undefined);
     setPatrolError("");
     setDeclined(false);
     setResultText("");
@@ -105,7 +107,7 @@ function PatrolsPage() {
     if(busy)return;
     setBusy(true);
     try {
-      const p = await clangenRunner.startPatrol(selectedCats, patrolType);
+      const p = await clangenRunner.startPatrol(selectedCats, patrolType, destination);
       setPatrolArtUrl(getPatrolArtPath(patrolType, p.patrolArt));
       setPatrolText(p.text);
       setCanAntagonize(p.canAntagonize);
@@ -160,9 +162,18 @@ function PatrolsPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <h2>{tr("Patrols")}</h2><p><Link to="/deputy">{tr("Deputy assignments & presets")}</Link></p>
+      <h2>Territory &amp; Patrols</h2><p><Link to="/deputy">{tr("Deputy assignments & presets")}</Link></p>
       {clanInfo && clanInfo.gameMode !== "classic" && <div className="manage-summary"><div>{tr("Current food")}<strong>{clanInfo.freshkill}</strong></div><div>{tr(clanInfo.gameMode==="dawn"?"Daily food required":"Required food")}<strong>{clanInfo.requiredFreshkill}</strong></div>{clanInfo.gameMode==="dawn"&&<><div>{tr("Weekly requirement")}<strong>{(clanInfo.requiredFreshkill??0)*7}</strong></div><div>{tr("Moon requirement")}<strong>{(clanInfo.requiredFreshkill??0)*30}</strong></div></>}</div>}
       {screenState==="start" && <>
+      <section className="manage-section" style={{padding:12,borderRadius:12,background:"#293e32",color:"#f0eedc"}}>
+        <h3 style={{marginTop:0}}>Clan territory · {clanInfo?.territorySites?.filter(s=>s.known).length??0}/{clanInfo?.territorySites?.length??0} discovered</h3>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8}}>
+          <div style={{padding:8,textAlign:"center",border:"1px solid #849675",borderRadius:8}}>🏕️<br/>Camp</div>
+          {clanInfo?.territorySites?.map(site=><button key={site.id} disabled={busy||clanInfo.gameMode==="dawn"} aria-pressed={destination===site.id} onClick={()=>{setDestination(site.id);setPatrolType(site.kind as PatrolType);}} style={{minHeight:78,padding:6,whiteSpace:"normal",background:destination===site.id?"#b9d49a":site.known?"#50684b":"#34473e",color:destination===site.id?"#17251b":"#fff",border:"1px solid #849675",borderRadius:8}}>{site.known?({woodland:"🌲",riverbank:"🌊",meadow:"🌿",barn:"🏚️",cliffs:"⛰️",foxden:"🦊",oak:"🌳",thicket:"🌱",hollow:"🍂",spring:"💧"} as Record<string,string>)[site.id]:"❔"}<br/>{site.name}<br/><small>{site.known?`${site.visits??0} visits`:site.kind==="med"?"Herb exploration":site.kind+" exploration"}</small></button>)}
+        </div>
+        <p><small>{destination?`Destination: ${clanInfo?.territorySites?.find(s=>s.id===destination)?.name}`:"Choose a site or send a general patrol."}</small></p>
+        <button disabled={busy} onClick={()=>setDestination(undefined)}>General patrol</button>
+      </section>
       <details className="manage-section"><summary>{tr("Patrol information")}</summary><p>{tr("Medicine cats and their apprentices automatically turn a patrol into a herb gathering patrol. Editing a participating cat ends its patrol.")}</p><p><Link to="/skills">{tr("Skill rankings")}</Link> · <Link to="/training">{tr("Apprentice training")}</Link></p></details>
       <details className="manage-section"><summary>{tr("Mentor & apprentice pairs")} ({allPairs.length})</summary>
       <fieldset disabled={disabled}>
@@ -219,7 +230,7 @@ function PatrolsPage() {
             type="radio"
             disabled={disabled}
             checked={patrolType === "hunting"}
-            onChange={() => setPatrolType("hunting")}
+            onChange={() => {setDestination(undefined);setPatrolType("hunting");}}
           />
           <label htmlFor="hunt-radio">{tr("Hunting")}</label>
         </div>
@@ -232,7 +243,7 @@ function PatrolsPage() {
             type="radio"
             disabled={disabled}
             checked={patrolType === "border"}
-            onChange={() => setPatrolType("border")}
+            onChange={() => {setDestination(undefined);setPatrolType("border");}}
           />
           <label htmlFor="bord-radio">{tr("Border")}</label>
         </div>
@@ -245,7 +256,7 @@ function PatrolsPage() {
             type="radio"
             disabled={disabled}
             checked={patrolType === "training"}
-            onChange={() => setPatrolType("training")}
+            onChange={() => {setDestination(undefined);setPatrolType("training");}}
           />
           <label htmlFor="train-radio">{tr("Training")}</label>
         </div>
