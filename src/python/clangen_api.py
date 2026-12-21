@@ -2928,7 +2928,7 @@ def get_mediation_conflicts():
   def stats(rel):
     if rel is None:
       return None
-    return {"dislike":rel.dislike,"jealousy":rel.jealousy,"trust":rel.trust,"comfort":rel.comfortable,"like":rel.platonic_like}
+    return {"dislike":rel.dislike,"jealousy":rel.jealousy,"trust":rel.trust,"comfort":rel.comfortable,"like":rel.platonic_like,"romance":rel.romantic_love,"family":bool(rel.family),"mates":bool(rel.mates)}
   def tension(s):
     if s is None: return 0
     # Low trust alone is not evidence of a dispute.
@@ -2940,7 +2940,7 @@ def get_mediation_conflicts():
     ab,ba=stats(a.relationships.get(bid)),stats(b.relationships.get(aid))
     scores=[tension(ab),tension(ba)]
     score=round(.75*max(scores)+.25*min(scores),1)
-    if score<=0 and not _mediated_together(aid,bid): continue
+    if score<=0 and not _mediated_together(aid,bid) and not (ab and ba and (min(ab["like"],ba["like"])>=40 or min(ab["romance"],ba["romance"])>=20)): continue
     result.append({"a":aid,"b":bid,"ab":ab,"ba":ba,"score":score,"done":_mediated_together(aid,bid)})
   return to_js(sorted(result,key=lambda x:(-x["score"],x["a"],x["b"])),dict_converter=js.Object.fromEntries)
 
