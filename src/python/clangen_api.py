@@ -6105,6 +6105,48 @@ def start_patrol(patrol_members, patrol_type):
   current_patrols[id] = patrol
   return to_js(p, dict_converter=js.Object.fromEntries)
 
+_TERRITORY_SITES=(
+ ("woodland","Woodland","hunting","hunting",2),
+ ("riverbank","Riverbank","hunting","agility",2),
+ ("meadow","Herb meadow","med","herbs",0),
+ ("barn","Abandoned barn","border","tracking",0),
+ ("cliffs","Rocky cliffs","border","agility",0),
+ ("foxden","Fox den","border","combat",0),
+ ("oak","Old oak","training","teaching",0),
+ ("thicket","Bramble thicket","hunting","tracking",1),
+ ("hollow","Sheltered hollow","border","tracking",0),
+ ("spring","Hidden spring","med","tracking",0),
+)
+
+def _territory_patrol(patrol):
+  if not getattr(patrol,"survival_skill_success",False):return ""
+  cats=[c for c in patrol.patrol_cats if _survival_active(c)]
+  if not cats:return ""
+  kind=getattr(patrol,"survival_skill_type","")
+  state=clangensim_data.setdefault("territory_v1",{})
+  sites=[x for x in _TERRITORY_SITES if x[2]==kind]
+  if not sites:return ""
+  unknown=[x for x in sites if x[0] not in state]
+  tracking=max(_special_skill_record(c)["points"]["tracking"] for c in cats)
+  if unknown and random.random()<.12+tracking/400:
+    key,name,_,skill,bonus=random.choice(unknown)
+    state[key]={"name":name,"discovered":game.clan.age,"discoverers":[c.ID for c in cats],"visits":1,"lastVisit":game.clan.age}
+    line=f"The patrol discovers {name.lower()}! This location is now part of the Clan's known territory."
+    for c in cats:_dev_memory(c,f"Helped discover {name.lower()}.","positive")
+  else:
+    known=[x for x in sites if x[0] in state]
+    if not known or random.random()>=.35:return ""
+    key,name,_,skill,bonus=random.choice(known)
+    state[key]["visits"]+=1
+    state[key]["lastVisit"]=game.clan.age
+    line=f"The patrol revisits {name.lower()}."
+  if bonus and game.clan.freshkill_pile:
+    game.clan.freshkill_pile.add_freshkill(bonus)
+    line+=f" The familiar hunting ground provides {bonus} extra prey."
+  for c in cats:_special_skill_gain(c,skill,.6)
+  game.cur_events_list.append(Single_Event(line,["misc"],[c.ID for c in cats]))
+  return line
+
 def finish_patrol(id, action):
   _initialize_closed_clan()
   patrol = current_patrols.pop(id)
@@ -6158,6 +6200,10 @@ def finish_patrol(id, action):
         _special_skill_gain(cat,skill,(2.4 if i==0 else 1.1)*(1 if getattr(patrol,"survival_skill_success",False) else .5)*_dawn_action_scale(),mentor)
       if temporary_id and _survival_active(cat) and _survival_active(mentor) and not mentor.not_working():
         _special_skill_gain(mentor,"teaching",1.0)
+  territory_line=_territory_patrol(patrol)
+  if territory_line:
+    outcome=list(outcome)
+    outcome[1]=(outcome[1] or "")+"\n"+territory_line
   arrivals = _review_newcomers()
   if arrivals:
     outcome = list(outcome)
