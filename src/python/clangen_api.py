@@ -1773,6 +1773,7 @@ def _cough_tick(before):
     if stage in c.illnesses:game.cur_events_list.append(Single_Event(f"{c.name} catches {stage} after contact with {source.name}.","health",[c.ID,source.ID]))
 
 def _balanced_grief(self,body):
+  if game.clan is not None and (self.ID in clangensim_data.get("declined_recruits",[]) or self.ID in clangensim_data.get("pending_recruits",{})):return
   counts={cid:len(entries) for cid,entries in Cat.grief_strings.items()}
   _grief_context.append(self)
   try:
@@ -1913,6 +1914,7 @@ def _development_after_moon():
           _dev_fear(cat,fear,25)
       close=set(old["mates"]+old["kids"]+[p for p in (cat.parent1,cat.parent2,old["mentor"]) if p])
       for cid in dead_now:
+        if cid not in clangensim_data.get("recruitment_members",[]):continue
         rel=cat.relationships.get(cid)
         if cid in close or (rel and rel.platonic_like>=75):
           _dev_memory(cat,f"Lost {_dev_before[cid]['name']}.","negative")
@@ -2690,6 +2692,7 @@ def kill_cat(cat_id, history, take_nine_lives):
 
 def get_cats():
   _repair_admitted_members()
+  _repair_outsider_afterlife()
   _unique_clan_names()
   Cat.sort_cats()
   cats = []
@@ -6202,7 +6205,9 @@ def _native_moonskip():
     for config,key,value in adjusted:config[key]=value
   _cough_tick(cough_before)
   _survival_record_native_mates(before_mates)
+  _repair_outsider_afterlife()
   arrivals = _review_newcomers()
+  for event in game.cur_events_list:_clean_clan_mourning(event)
   if arrivals:
     game.cur_events_list.append(Single_Event(
       "Recruitment: " + ", ".join(arrivals) + " await your decision in Cats > Pending recruits.",
@@ -6332,7 +6337,32 @@ def _clan_event_visible(event):
     if deceased:return any(cid in admitted for cid in deceased)
   return any(cid in admitted for cid in ids)
 
+def _repair_outsider_afterlife():
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  rejected=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))
+  for c in Cat.all_cats.values():
+    if not c.dead or c.ID in admitted or c.ID not in rejected:continue
+    if c.ID in game.clan.starclan_cats:game.clan.starclan_cats.remove(c.ID)
+    if not c.outside:
+      c.outside=True
+      c.df=False
+      game.clan.add_to_unknown(c)
+
+def _clean_clan_mourning(event):
+  ids=event.cats_involved or []
+  if isinstance(ids,str):ids=[ids]
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  outsiders=[cid for cid in ids if cid not in admitted and Cat.all_cats.get(cid) and Cat.all_cats[cid].dead]
+  if not outsiders:return
+  if not any(x in event.text.lower() for x in ("taken their place in starclan","final resting place","circle of mourners","mourns their loss")):return
+  members=[cid for cid in ids if cid in admitted and Cat.all_cats.get(cid) and Cat.all_cats[cid].dead]
+  if not members:return
+  names=", ".join(str(Cat.all_cats[cid].name) for cid in members)
+  event.text=f"The Clan mourns the loss of {names}. Clanmates gather to remember their lives."
+  event.cats_involved=members
+
 def _manual_mentor_event(event):
+  _clean_clan_mourning(event)
   data=dict(vars(event))
   message=data.get("text","")
   if not any(phrase in message.lower() for phrase in ("someone to mentor","guidance of a mentor","without a mentor","wishes they had a mentor")):
@@ -6346,6 +6376,7 @@ def _manual_mentor_event(event):
   return data
 
 def get_events():
+  _repair_outsider_afterlife()
   return to_js([_manual_mentor_event(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type, destination=None):
