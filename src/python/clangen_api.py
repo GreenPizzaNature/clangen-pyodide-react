@@ -6044,8 +6044,21 @@ def _clan_event_visible(event):
     if deceased:return any(cid in admitted for cid in deceased)
   return any(cid in admitted for cid in ids)
 
+def _manual_mentor_event(event):
+  data=dict(vars(event))
+  message=data.get("text","")
+  if not any(phrase in message.lower() for phrase in ("someone to mentor","guidance of a mentor","without a mentor","wishes they had a mentor")):
+    return data
+  for cid in data.get("cats_involved",[]):
+    cat=Cat.all_cats.get(cid)
+    if cat and not cat.dead and cat.status in ("apprentice","medicine cat apprentice","mediator apprentice"):
+      options=(f"{cat.name} is excited to find out who will be chosen as their mentor.",f"{cat.name} wonders who will guide their training.",f"{cat.name} feels a little nervous about meeting their future mentor.")
+      data["text"]=options[sum(ord(ch) for ch in str(cid))%len(options)]
+      break
+  return data
+
 def get_events():
-  return to_js([vars(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
+  return to_js([_manual_mentor_event(event) for event in game.cur_events_list if _clan_event_visible(event)], dict_converter=js.Object.fromEntries)
 
 def start_patrol(patrol_members, patrol_type, destination=None):
   patrol_members = list(patrol_members)
