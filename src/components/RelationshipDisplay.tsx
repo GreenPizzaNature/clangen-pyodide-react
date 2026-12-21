@@ -29,6 +29,7 @@ function RelationshipDisplay({ relationship }: { relationship: Relationship }) {
       >
         <TbFileDots />
       </button>
+      <details><summary>{relationship.grudge?"Active grudge · View history":"Relationship history"}</summary>{relationship.grudge&&<p>{relationship.grudge.severity} grudge: {relationship.grudge.text}</p>}{relationship.bondHistory?.length?[...relationship.bondHistory].reverse().map((h,i)=><p key={i}><strong>Moon {h.moon}</strong> · {h.text}<br/><small>{Object.entries(h.changes).map(([k,v])=>k.replace(/_/g," ")+" "+(v>0?"+":"")+v).join(" · ")}</small></p>):<p>{relationship.dislike>=20||relationship.jealousy>=30?"Cause unknown":"No recorded history yet"}</p>}</details>
       <ul className="row-list">
         <li>
           romantic love
