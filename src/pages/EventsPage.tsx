@@ -72,6 +72,7 @@ function EventsPage() {
   const pending=(requests.data||[]).filter(r=>r.status==="pending");
   const journal=useQuery({queryKey:["story-journal"],queryFn:()=>clangenRunner.getStoryJournal()});
   const [view,setView]=useState("current");
+  const [focus,setFocus]=useState("all");
   const [historyMoon,setHistoryMoon]=useState("");
   const [historyLimit,setHistoryLimit]=useState(100);
   const events = eventsQuery.data === undefined ? [] : eventsQuery.data;
@@ -80,7 +81,8 @@ function EventsPage() {
   const [search, setSearch] = useState("");
   const [showEmpty, setShowEmpty] = useState(false);
   const [showInteractions, setShowInteractions] = useState(true);
-  const [opened, setOpened] = useState<Group[]>([...priorityGroups]);
+  const [opened, setOpened] = useState<Group[]>(()=>{try{const v=JSON.parse(localStorage.getItem("event-open-groups")||"null");return Array.isArray(v)?v.filter(g=>groups.includes(g)):[...priorityGroups];}catch{return [...priorityGroups];}});
+  useEffect(()=>{localStorage.setItem("event-open-groups",JSON.stringify(opened));},[opened]);
 
 
   useEffect(() => {
@@ -101,6 +103,7 @@ function EventsPage() {
   }, []);
 
   const visible = events.filter(event =>
+    (focus==="all" || (focus==="important" ? priorityGroups.includes(groupFor(event))||isMilestone(event)||isMateAnnouncement(event)||event.types.some(t=>["major_consequence","century_disaster"].includes(t)) : groupFor(event)==="Relationships & romance"||isMilestone(event)||isMateAnnouncement(event))) &&
     (showInteractions || !event.types.includes("interaction")) &&
     [event.text,eventTranslation(event.text), ...event.cats_involved.map(id => cats[id]?.name.display ?? "")].join(" ").toLowerCase().includes(search.trim().toLowerCase())
   );
@@ -120,11 +123,12 @@ function EventsPage() {
         {language()==="ko"&&<p><small>일부 이벤트는 한국어로 번역됩니다. 번역되지 않은 이벤트는 원문으로 표시됩니다. 브라우저의 한국어 페이지 번역 기능으로 나머지 내용을 읽을 수 있습니다.</small></p>}
         <h2>{tr("Clan events")}</h2><div className="events-actions">{[["current","Current events"],["stories","Storylines"],["history","History"]].map(([id,label])=><button key={id} className={view===id?"btn-primary":"btn-secondary"} onClick={()=>setView(id)}>{tr(label)}</button>)}</div>
         {view==="stories"&&<section><h3>{tr("Ongoing stories")}</h3>{!(journal.data?.arcs.length)&&<p>{tr("No storylines yet.")}</p>}{[...(journal.data?.arcs||[])].reverse().map(a=><details key={a.id} className="story-entry" open={a.status==="active"||undefined}><summary>{a.title} · {a.status} · Moon {a.start}</summary><p>{a.cats.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</p>{a.chapters.map((c,i)=><p key={i}><small>Moon {c.moon}</small> — {eventTranslation(c.text)}</p>)}</details>)}</section>}
-        {view==="history"&&<section><h3>Clan history</h3><input placeholder={tr("Search history or cats")} value={search} onChange={e=>{setSearch(e.target.value);setHistoryLimit(100)}}/><input type="number" min="0" placeholder={tr("Any moon")} value={historyMoon} onChange={e=>{setHistoryMoon(e.target.value);setHistoryLimit(100)}}/>{[...(journal.data?.events||[])].reverse().filter(e=>(!historyMoon||e.moon===Number(historyMoon))&&[e.text,eventTranslation(e.text),...e.cats_involved.map(id=>cats[id]?.name.display||"")].join(" ").toLowerCase().includes(search.toLowerCase())).slice(0,historyLimit).map((e,i)=><article className="story-entry" key={i}><small>Moon {e.moon}{e.day!=null?` · Day ${e.day+1}`:""} · {tr(groupFor(e))}</small><p>{formatText(eventTranslation(e.text))}</p>{e.cats_involved.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</article>)}<button onClick={()=>setHistoryLimit(n=>n+100)}>{tr("Show more")}</button></section>}
+        {view==="history"&&<section><h3>Clan history</h3><input placeholder={tr("Search history or cats")} value={search} onChange={e=>{setSearch(e.target.value);setHistoryLimit(100)}}/><select aria-label="History moon" value={historyMoon} onChange={e=>{setHistoryMoon(e.target.value);setHistoryLimit(100)}}><option value="">All recorded moons</option>{Array.from(new Set((journal.data?.events||[]).map(e=>e.moon))).sort((a,b)=>b-a).map(m=><option key={m} value={m}>Moon {m}</option>)}</select>{[...(journal.data?.events||[])].reverse().filter(e=>(!historyMoon||e.moon===Number(historyMoon))&&[e.text,eventTranslation(e.text),...e.cats_involved.map(id=>cats[id]?.name.display||"")].join(" ").toLowerCase().includes(search.toLowerCase())).slice(0,historyLimit).map((e,i)=><article className="story-entry" key={i}><small>Moon {e.moon}{e.day!=null?` · Day ${e.day+1}`:""} · {tr(groupFor(e))}</small><p>{formatText(eventTranslation(e.text))}</p>{e.cats_involved.filter(id=>cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display} </Link>)}</article>)}<button onClick={()=>setHistoryLimit(n=>n+100)}>{tr("Show more")}</button></section>}
         {view==="current"&&<>
+        <div className="event-focus" role="group" aria-label="Event filter">{[["all","All events"],["important","Important"],["personal","Personal"]].map(([id,label])=><button key={id} aria-pressed={focus===id} onClick={()=>setFocus(id)}>{tr(label)}</button>)}</div>
         {pending.length>0&&<section className="mate-announcements"><h2>{tr("Personal requests")} ({pending.length})</h2>{requestError&&<p role="alert">{requestError}</p>}{pending.map(r=><article key={r.id} className="mate-announcement"><strong>{r.name} · {tr(r.kind)}</strong><p>{eventTranslation(r.reason)}</p><div className="events-actions"><button disabled={requestBusy} onClick={()=>resolveRequest(r.id,"approve")}>{tr("Approve")}</button><button disabled={requestBusy} onClick={()=>resolveRequest(r.id,"deny")}>{tr("Deny")}</button></div></article>)}</section>}
         {disasters.length>0&&<section className="mate-announcements" aria-label="Major disaster"><h2>{tr("Major disaster")}</h2>{disasters.map((e,i)=><article className="mate-announcement" key={i}>{formatText(eventTranslation(e.text))}<div className="event-display__cats">{e.cats_involved.filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/other-clans">{tr("Regional Clan reports")}</Link></section>}
-        {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}</article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
+        {major.length>0&&<section className="mate-announcements"><h2>Important Clan consequences ({major.length})</h2>{major.map((e,i)=><article key={i} className="mate-announcement">{formatText(eventTranslation(e.text))}<div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="35px" h="35px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}<Link to="/justice">{tr("Justice records")}</Link> · <Link to="/politics">Clan politics</Link></section>}
         {announcements.length>0&&<section className="mate-announcements" aria-label="New mates"><h2>♡ New mates ({announcements.length})</h2>{announcements.map((e,i)=><article className="mate-announcement" key={i}><div>{formatText(eventTranslation(e.text))}</div><div className="event-display__cats">{Array.from(new Set(e.cats_involved)).filter(id=>!!cats[id]).map(id=><Link key={id} to={`/cats/${id}`}><CatDisplay fuzzy={true} w="45px" h="45px" cat={cats[id]}/>{cats[id].name.display}</Link>)}</div></article>)}</section>}
         {["relationship_milestone","reputation_milestone"].map(kind=>{
           const items=visible.filter(e=>e.types.includes(kind));
