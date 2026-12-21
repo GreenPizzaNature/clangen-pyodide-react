@@ -7,7 +7,8 @@ import { Breadcrumb } from "./Breadcrumbs";
 import Navbar from "./Navbar";
 import Pluralize from "../components/generic/Pluralize";
 import { Link, useNavigate, useLocation } from "react-router";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
+const pageScroll = new Map<string,number>();
 import { setCustomCss } from "../utils";
 import ClanSymbol from "../components/Symbol";
 import useClanInfo from "../hooks/useClanInfo";
@@ -27,6 +28,15 @@ function BasePage({
   const query = useClanInfo();
 
   const clanInfo = query.data;
+  const scrollKey=location.pathname+location.search;
+  useLayoutEffect(()=>{
+    if(query.status!=="success")return;
+    const saved=pageScroll.get(scrollKey)??0;
+    let frame=requestAnimationFrame(()=>window.scrollTo(0,saved));
+    const remember=()=>pageScroll.set(scrollKey,window.scrollY);
+    window.addEventListener("scroll",remember,{passive:true});
+    return()=>{cancelAnimationFrame(frame);window.removeEventListener("scroll",remember);};
+  },[scrollKey,query.status]);
 
   useEffect(() => {
     setCustomCss();
@@ -100,11 +110,12 @@ function BasePage({
         </div>
       </div>
 
-      <div className="body">
+      <div className="body woodland-shell">
         <Navbar />
 
-        {location.pathname!=="/" && <nav aria-label={tr("Page navigation")} style={{display:"flex",gap:8,flexWrap:"wrap",padding:"8px 12px"}}>
+        {location.pathname!=="/" && <nav aria-label={tr("Page navigation")} className="woodland-page-header">
           <button type="button" onClick={()=>{if(typeof window.history.state?.idx==="number"&&window.history.state.idx>0)navigator(-1);else navigator("/");}} style={{minHeight:44,padding:"8px 16px",margin:0}}>{language()==="ko"?"← 뒤로":"← Back"}</button>
+          <strong>{tr(crumbs?.[crumbs.length-1]?.label ?? location.pathname.split("/").filter(Boolean)[0] ?? "Home")}</strong>
           <Link to="/" className="btn btn-secondary" style={{minHeight:44,display:"inline-flex",alignItems:"center",padding:"8px 16px",boxSizing:"border-box",margin:0}}>{language()==="ko"?"홈":"⌂ Home"}</Link>
         </nav>}
         {crumbs && <Breadcrumbs crumbs={crumbs} />}
