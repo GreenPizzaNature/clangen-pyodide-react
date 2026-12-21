@@ -111,7 +111,7 @@ type Cat = {
   toggles: Toggles;
 };
 
-type ConflictStats = {dislike:number; jealousy:number; trust:number; comfort:number; like:number};
+type ConflictStats = {dislike:number; jealousy:number; trust:number; comfort:number; like:number; romance?:number; family?:boolean; mates?:boolean};
 type MediationConflict = {a:string; b:string; ab:ConflictStats|null; ba:ConflictStats|null; score:number; done:boolean};
 
 type Relationship = {
