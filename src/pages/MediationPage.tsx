@@ -40,6 +40,11 @@ function MediationPage() {
   const [mediationText, setMediationText] = useState("");
   const [conflicts,setConflicts]=useState<MediationConflict[]>([]);
   const [conflictError,setConflictError]=useState("");
+  const [workloads,setWorkloads]=useState<Awaited<ReturnType<typeof clangenRunner.getMediatorWorkloads>>>([]);
+  const [autoCare,setAutoCare]=useState(false);
+  const [workError,setWorkError]=useState("");
+  const [workBusy,setWorkBusy]=useState(false);
+  async function refreshWork(){try{const [w,a]=await Promise.all([clangenRunner.getMediatorWorkloads(),clangenRunner.getMediatorAuto()]);setWorkloads(w);setAutoCare(a);}catch(e){setWorkError(String(e));}}
   const [familyCases,setFamilyCases]=useState<Awaited<ReturnType<typeof clangenRunner.getFamilyCases>>>([]);
   const [familyMembers,setFamilyMembers]=useState<string[]>([]);
   const [familyFocus,setFamilyFocus]=useState("Family conflict");
@@ -100,7 +105,7 @@ function MediationPage() {
 
   const [screenState, setScreenState] = useState("start");
 
-  const disabled = screenState !== "start" || conflictLoading || !!conflictError || familyBusy || careBusy;
+  const disabled = screenState !== "start" || conflictLoading || !!conflictError || familyBusy || careBusy || workBusy;
 
   const [isFirstLoad, setIsFirstLoad] = useState<boolean>(true);
 
@@ -120,6 +125,7 @@ function MediationPage() {
     clangenRunner.getFamilyCases().then(setFamilyCases).catch(e=>setFamilyResult(String(e)));
   }, []);
 
+  useEffect(()=>{void refreshWork();},[possibleMediators]);
   useEffect(() => {
     document.title = "Mediation | ClanGen Simulator";
   }, []);
@@ -158,7 +164,12 @@ function MediationPage() {
 
   return (
     <BasePage crumbs={crumbs}>
-      <h2>{tr("Mediation")}</h2><details className="manage-section"><summary>{tr("How mediation works")}</summary><p>Healthy mediators and mediator apprentices can mediate once per moon instead of patrolling. Each pair can be mediated once per moon.</p></details>
+      <h2>{tr("Mediation")}</h2><details className="manage-section"><summary>{tr("How mediation works")}</summary><p>Mediators have individual monthly capacity. Family sessions cost two slots; other sessions cost one. Each pair can be mediated once per moon.</p></details>
+      <details className="manage-section" open><summary>Mediator workload</summary>
+        <label><input type="checkbox" checked={autoCare} disabled={workBusy||disabled} onChange={async e=>{setWorkBusy(true);try{await clangenRunner.setMediatorAuto(e.target.checked);await refreshWork();}catch(err){setWorkError(String(err));}finally{setWorkBusy(false);}}}/> Automatically handle requested therapy and family follow-ups</label>
+        {workError&&<p role="alert">{workError}</p>}
+        {workloads.map(w=><div key={w.id} style={{padding:"8px 0",borderBottom:"1px solid currentColor"}}><div style={{display:"flex",alignItems:"center",gap:8}}>{byId.get(w.id)&&<CatDisplay cat={byId.get(w.id)!} w="40px" h="40px"/>}<Link to={"/cats/"+w.id}>{byId.get(w.id)?.name.display??w.id}</Link><small>{w.rest?"Resting":w.available?"Available":"Unavailable"}</small></div><small>Workload {w.used}/{w.capacity} · Burnout {w.burnout}%</small><progress style={{width:"100%"}} value={w.used} max={w.capacity}/><button disabled={workBusy||disabled} onClick={async()=>{setWorkBusy(true);try{await clangenRunner.setMediatorRest(w.id,!w.rest);setPossibleMediators(await clangenRunner.getPossibleMediators());await refreshWork();}catch(e){setWorkError(String(e));}finally{setWorkBusy(false);}}}>{w.rest?"Resume duties":"Rest this moon"}</button><details><summary>Session history</summary>{[...w.history].reverse().slice(0,10).map((h,i)=><div key={i}><small>Moon {h.moon} · {h.text} · {h.cost} slot(s)</small></div>)}</details></div>)}
+      </details>
       {possibleMediators.length===0&&<p>No mediator is available this moon. You can still inspect conflicts.</p>}
       <div className="dashboard-stats" style={{gridTemplateColumns:"repeat(2,minmax(0,1fr))",margin:"12px 0"}}>{[["conflict","Conflicts"],["romance","Potential mates"],["friends","Friendships"],["family","Family tensions"]].map(([id,label])=><button key={id} aria-pressed={category===id} className="btn" style={{minHeight:64,border:category===id?"2px solid currentColor":"1px solid currentColor",borderRadius:10}} onClick={()=>{setCategory(id);setLimit(15);}}><strong>{conflicts.filter(f=>!f.done&&inCategory(f,id)).length}</strong><br/>{label}</button>)}</div><details className="manage-section" open><summary>Relationship opportunities</summary>
         <h3>{category==="romance"?"Potential mates":category==="friends"?"Friendship opportunities":category==="family"?"Family tensions":"Conflicts needing mediation"}</h3>
