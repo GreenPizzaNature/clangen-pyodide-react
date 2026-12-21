@@ -1307,6 +1307,7 @@ def therapy_session(mid,cid,index,focus):
   else:
     matching=(row["kind"]=="Severe grief" and focus=="Grief counseling") or (row["kind"]=="Traumatic stress" and focus=="Trauma support") or (row["kind"]=="Low self-esteem" and focus=="Confidence building")
     gain=round(3+points[skill]/12+points["active listening"]/20+(5 if specialty=="therapist" else 0)+(4 if matching else 0))
+    gain=max(1,round(gain*(1-_mediator_work(m)["burnout"]/200)))
     row["recovery"]=min(100,row["recovery"]+gain)
     row["requested"]=False
     _dev_emotion(_development_record(c),stress=-min(8,gain),fear=-min(5,gain),grief=-min(5,gain),confidence=3)
@@ -1350,6 +1351,7 @@ def family_session(mid,members,focus):
       if a.ID in connected:
         connected.update(b.ID for b in cats if b.ID!=a.ID and _family_related(a,b))
   if len(connected)!=len(ids):raise ValueError("All participants must belong to the connected family.")
+  if _mediator_work(m)["used"]+2>_mediator_capacity(m):raise ValueError("Family counseling needs two available slots.")
   base="|".join(ids)+":"+focus
   rows=_family_cases()
   matching=[x for x in rows.values() if x["members"]==ids and x["focus"]==focus]
@@ -1369,7 +1371,7 @@ def family_session(mid,members,focus):
     if random.random()<min(.95,.45+trust/200+skill/400):willing.append(c)
   gain=0
   if len(willing)>=2:
-    gain=round(4+skill/10+(5 if _career_specialty(m)=="family therapist" else 0))
+    gain=max(1,round((4+skill/10+(5 if _career_specialty(m)=="family therapist" else 0))*(1-_mediator_work(m)["burnout"]/200)))
     for c in willing:
       _dev_emotion(_development_record(c),stress=-4,grief=-2 if focus=="Shared grief" else 0)
       for b in willing:
@@ -3110,7 +3112,9 @@ def _mediator_autonomy():
   for row in list(_family_cases().values()):
     if row["status"]=="ongoing" and row["requested"] and row["lastSession"]!=game.clan.age:
       m=choose(row["members"],2,"family therapist")
-      if m:family_session(m.ID,row["members"],row["focus"])
+      if m:
+        try:family_session(m.ID,row["members"],row["focus"])
+        except ValueError:continue
 
 def get_mediator_auto():
   return bool(clangensim_data.get("mediator_auto_v1",False))
@@ -6535,7 +6539,7 @@ def mediate(mediator, mediated1, mediated2, sabotage, allow_romantic):
     rel=source.create_one_relationship(target)
     if rel is None:raise ValueError("Relationship unavailable.")
     before={stat:getattr(rel,stat) for stat in _EVENT_STATS}
-    factor=(.5 if difficult else 1)*_dawn_action_scale()
+    factor=(.5 if difficult else 1)*_dawn_action_scale()*(1-_mediator_work(counselor)["burnout"]/200)
     direction=-1 if sabotage else 1
     changes={
       "dislike":-direction*max(1,round((random.randint(5,9)+bonus)*factor)),
