@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test("signup and gameplay", async ({ page }) => {
-  test.setTimeout(360000);
+  test.setTimeout(1200000);
   await page.goto("http://localhost:5173");
 
   // Redirect to signup page when no account
@@ -91,12 +91,12 @@ test("signup and gameplay", async ({ page }) => {
   await expect(page.getByText("Mediator workload",{exact:true})).toBeVisible({timeout:90000});
   const autoCare=page.getByRole("checkbox",{name:/Automatically handle requested therapy/});
   await expect(autoCare).not.toBeChecked();
-  await autoCare.check();
+  await autoCare.click();
   await expect(autoCare).toBeChecked();
   await expect(autoCare).toBeEnabled();
   await page.reload();
   await expect(autoCare).toBeChecked({timeout:90000});
-  await autoCare.uncheck();
+  await autoCare.click();
   await expect(autoCare).not.toBeChecked();
   await expect(autoCare).toBeEnabled();
   await page.getByRole("link",{name:"Training",exact:true}).click();
@@ -112,12 +112,16 @@ test("signup and gameplay", async ({ page }) => {
   await expect(page.getByText("0 matching cats",{exact:true})).toBeVisible({timeout:90000});
   await page.getByRole("button",{name:"Close ×",exact:true}).click();
   await page.getByRole("link",{name:/Next Moon/}).click();
-  for(let moon=4;moon<=12;moon++){
+  for(let moon=4;moon<=100;moon++){
     await page.getByRole("button",{name:"Timeskip One Moon"}).click();
     await expect(page.getByText(`${moon} moons`,{exact:true}).first()).toBeVisible({timeout:90000});
     await expect(page.getByRole("button",{name:"Timeskip One Moon"})).toBeEnabled({timeout:90000});
+    if(moon%20===0){
+      await page.reload();
+      await expect(page.getByText(`${moon} moons`,{exact:true}).first()).toBeVisible({timeout:90000});
+    }
   }
   await page.reload();
-  await expect(page.getByText("12 moons",{exact:true}).first()).toBeVisible({timeout:90000});
+  await expect(page.getByText("100 moons",{exact:true}).first()).toBeVisible({timeout:90000});
   expect(errors).toEqual([]);
 });
