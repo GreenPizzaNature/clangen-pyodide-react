@@ -7,7 +7,7 @@ import { TbExclamationCircleFilled, TbPencil } from "react-icons/tb";
 import { TbFileAlert } from "react-icons/tb";
 import { TbCaretRightFilled, TbCaretLeftFilled } from "react-icons/tb";
 import CatDisplay from "../../components/CatDisplay";
-import CatProfile from "../../components/CatProfile";
+const tabs=["Overview","Skills","Family","Social","Personality","History","Management"];
 import BasePage from "../../layout/BasePage";
 
 import "../../styles/cat-profile-page.css";
@@ -18,6 +18,10 @@ import { getCatLocationBreadcrumb } from "../../utils";
 import useClanInfo from "../../hooks/useClanInfo";
 
 function CatProfilePage() {
+  const [tab,setTab]=useState(()=>{const v=localStorage.getItem("profile-tab")||"Overview";return tabs.includes(v)?v:"Overview";});
+  const [favorites,setFavorites]=useState<string[]>([]);
+  const [favoriteBusy,setFavoriteBusy]=useState(false);
+  const [favoriteError,setFavoriteError]=useState("");
   const [cat, setCat] = useState<Cat>();
   const [relationships, setRelationships] = useState<Relationship[]>();
   const [conditions, setConditions] = useState<Condition[]>();
@@ -36,6 +40,7 @@ function CatProfilePage() {
   const params = useParams();
   const catID = params.id as string;
 
+  useEffect(()=>{void clangenRunner.getFavorites().then(setFavorites).catch(console.error);try{const old=JSON.parse(localStorage.getItem("recent-cat-ids")||"[]") as string[];localStorage.setItem("recent-cat-ids",JSON.stringify([catID,...old.filter(x=>x!==catID)].slice(0,12)));}catch{}},[catID]);
   useEffect(() => {
     let current=true;
     setCat(undefined);setRelationships(undefined);setConditions(undefined);setFamily(undefined);setNotes(undefined);setCeremony(undefined);setNeighbourCats(["-1","-1"]);
@@ -116,7 +121,7 @@ function CatProfilePage() {
           </div>
           <div className="cat-identity-row">
             <CatDisplay cat={cat} w="100px" h="100px" />
-            <CatProfile cat={cat} compact />
+            <div className="cat-identity"><strong>{cat.careerRole??(cat.queenDuty?"queen":cat.status)}</strong><div>{cat.moons} moons · {cat.gender} · {cat.trait}</div><div>{cat.dead?(cat.outside?"Deceased · Unknown residence":cat.inDarkForest?"Deceased · Dark Forest":"Deceased · StarClan"):conditions===undefined?"Checking health…":conditions.length?conditions.length+" recorded conditions":"No recorded conditions"}</div>{cat.lives!=null&&<div>{cat.lives} lives remaining</div>}<button disabled={favoriteBusy} aria-pressed={favorites.includes(catID)} onClick={async()=>{setFavoriteBusy(true);setFavoriteError("");try{await clangenRunner.toggleFavorite(catID);setFavorites(await clangenRunner.getFavorites());}catch{setFavoriteError("Could not update favorite.");}finally{setFavoriteBusy(false);}}}>{favorites.includes(catID)?"★ Favorited":"☆ Favorite"}</button>{favoriteError&&<p role="alert">{favoriteError}</p>}</div>
           </div>
 
           <div
@@ -160,10 +165,10 @@ function CatProfilePage() {
               </Link>
             </div>
           </div>
-          <div className="cat-profile-sections" key={catID}>
-<details className="profile-group"><summary>Health & wellbeing{!!conditions?.length&&<span className="profile-condition-count"> · {conditions.length} active</span>}</summary><div className="profile-group-content">
+          <div className="profile-tabs" role="group" aria-label="Profile sections">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);localStorage.setItem("profile-tab",t);}}>{t}</button>)}</div><div className="cat-profile-sections" key={catID}>
+<details className="profile-group" open hidden={tab!=="Overview"}><summary>Health & wellbeing{!!conditions?.length&&<span className="profile-condition-count"> · {conditions.length} active</span>}</summary><div className="profile-group-content">
           <div>
-            <details className="manage-section">
+            <details className="manage-section" open>
               <summary>
                 Conditions
                 {conditions && conditions.length > 0 && (
@@ -177,8 +182,8 @@ function CatProfilePage() {
             </details>
           </div>
 </div></details>
-<details className="profile-group"><summary>Skills & duties</summary><div className="profile-group-content">
-          <div><details className="manage-section">
+<details className="profile-group" open hidden={tab!=="Skills"}><summary>Skills & duties</summary><div className="profile-group-content">
+          <div><details className="manage-section" open>
         <summary>Skills &amp; natural aptitude</summary>
         <div className="details-content" style={{minWidth:0}}>
           <p><b>Experience:</b> {cat.experienceLevel}{showExp&&" ("+cat.experience+")"}</p><p><b>Natural skills:</b> {cat.skillString}</p>
@@ -192,9 +197,9 @@ function CatProfilePage() {
           </div></details>}
           {cat.development?.assessmentDetails && <div><details className="manage-section" key={catID+"-assessment"}><summary>Apprentice assessment</summary><div className="details-content"><p>{cat.development.assessmentDetails.ready?"Skill requirements met":"Still training"} · Minimum age 10 moons; native experience requirements also apply.</p>{cat.development.assessmentDetails.requirements.map(s=><p key={s.name}>{s.name}: {s.level}/{s.required} — {s.level>=s.required?"Met":"Needs practice"}</p>)}{cat.development.assessmentDetails.last&&<p>Last assessment: {cat.development.assessmentDetails.last.result} (Moon {cat.development.assessmentDetails.last.moon})</p>}</div></details></div>}
 </div></details>
-<details className="profile-group"><summary>Social & family</summary><div className="profile-group-content">
+<details className="profile-group" open hidden={tab!=="Social"&&tab!=="Family"}><summary>{tab==="Family"?"Family":"Social relationships"}</summary><div className="profile-group-content">
           <div>
-            <details className="manage-section">
+            <details className="manage-section" open hidden={tab!=="Social"}>
               <summary>{tr("Relationships")}</summary>
               <div className="details-content">
                 <RelationshipsDisplay key={catID} relationships={relationships} cat={cat} />
@@ -202,10 +207,10 @@ function CatProfilePage() {
             </details>
           </div>
           <div>
-            <details className="manage-section">
+            <details className="manage-section" open hidden={tab!=="Family"}>
               <summary>Family &amp; mates{cat.generation!=null?` · Gen ${cat.generation}`:""}</summary>
               <div className="details-content">
-                <p><b>Mates:</b> {cat.mates.length?cat.mates.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>):"None"}</p>
+                {cat.parenthood&&<p>Desire for kits: {cat.parenthood.desire}/100 · Preferred family: {cat.parenthood.preference} · Children: {cat.parenthood.children}</p>}<p><b>Mates:</b> {cat.mates.length?cat.mates.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>):"None"}</p>
                 {cat.fertility&&<p><b>Fertility:</b> {cat.fertility} ({cat.fertilityMultiplier}×)</p>}
                 {!!cat.parents.length&&<p><b>Parents:</b> {cat.parents.map((c,i)=><span key={c.ID}>{i>0?", ":""}<Link to={`/cats/${c.ID}`}>{c.name.display}</Link></span>)}</p>}
                 {family && <FamilyDisplay key={catID} family={family} cat={cat} />}
@@ -213,11 +218,11 @@ function CatProfilePage() {
             </details>
           </div>
 </div></details>
-<details className="profile-group"><summary>Personality & background</summary><div className="profile-group-content">
+<details className="profile-group" open hidden={tab!=="Personality"}><summary>Personality & background</summary><div className="profile-group-content">
           {cat.development && <div><details className="manage-section" key={catID+"-development"}>
             <summary>Life &amp; personality</summary>
             <div className="details-content">
-              <h4>Emotions</h4>
+              {cat.individuality&&<><h4>Individual traits</h4><p>{cat.individuality.secondary.join(", ")}</p>{Object.entries(cat.individuality.axes).map(([k,v])=><p key={k}>{k}: {v}/100</p>)}<h4>Personal beliefs</h4>{Object.entries(cat.individuality.beliefs).map(([k,v])=><p key={k}>{k}: {v}/100</p>)}</>}<h4>Emotions</h4>
               {Object.entries(cat.development.emotions).map(([k,v])=><div key={k}>{k}: {v}/100<progress value={v} max={100} aria-label={k} style={{width:"100%"}}/></div>)}
               <h4>Work preferences &amp; career</h4>
               <p>Enjoys: {cat.development.enjoys} · Dislikes: {cat.development.dislikes}</p>
@@ -235,11 +240,11 @@ function CatProfilePage() {
           </div></details>
           {cat.conduct&&<details className="manage-section"><summary>Beliefs &amp; conduct ({cat.conduct.cases.length} records)</summary><div className="details-content">{Object.entries(cat.conduct.beliefs).map(([k,v])=><div key={k}>{k}: {v}/100 <progress value={v} max={100} style={{width:"100%"}}/></div>)}{cat.conduct.cases.map(c=><p key={c.id}><b>{c.offense}</b> · Moon {c.moon} · {c.visibility} · {c.status}<br/>{c.guilty?"Remorse: "+c.remorse:"False accusation"} · {c.punishment||"No punishment"}{c.until!=null&&" until moon "+c.until}</p>)}<Link to="/justice">Justice records</Link></div></details>}
 </div></details>
-<details className="profile-group"><summary>History & records</summary><div className="profile-group-content">
-          {cat.development && <div><details className="manage-section" key={catID+"-memories"}><summary>Personal memories ({cat.development.memories.length})</summary><div className="details-content">{!cat.development.memories.length&&<p>No recorded memories yet.</p>}{[...cat.development.memories].reverse().map((m,i)=><p key={i}>Moon {m.moon} · Age {m.age}: {m.text} ({m.kind})</p>)}</div></details></div>}
-          {notes && (
+<details className="profile-group" open hidden={tab!=="History"&&tab!=="Management"}><summary>History & records</summary><div className="profile-group-content">
+          {cat.development && <div><details className="manage-section" open hidden={tab!=="History"} key={catID+"-memories"}><summary>Personal memories ({cat.development.memories.length})</summary><div className="details-content">{!cat.development.memories.length&&<p>No recorded memories yet.</p>}{[...cat.development.memories].reverse().map((m,i)=><p key={i}>Moon {m.moon} · Age {m.age}: {m.text} ({m.kind})</p>)}</div></details></div>}
+          {tab==="Management"&&<p><Link to={`/cats/${catID}/edit`}>Edit cat & notes</Link> · <Link to={`/cats/${catID}/edit/dangerous`}>Advanced editing</Link></p>}{notes && (
             <div>
-              <details className="manage-section">
+              <details className="manage-section" open hidden={tab!=="Management"}>
                 <summary>Notes</summary>
                 <div className="details-content">
                   {notes.split("\n").map((line) => (
@@ -254,7 +259,7 @@ function CatProfilePage() {
           )}
           {ceremony && (
             <div>
-              <details className="manage-section">
+              <details className="manage-section" hidden={tab!=="History"}>
                 <summary>Leadership Ceremony</summary>
                 <div className="details-content">
                   {ceremony.split("<br><br>").map((line) => (
