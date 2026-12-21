@@ -300,6 +300,12 @@ class Clangen {
   /**
    * Gets cats who can mediate this moon.
    */
+  public async getMediatorWorkloads():Promise<{id:string;used:number;capacity:number;burnout:number;rest:boolean;available:boolean;history:{moon:number;text:string;cost:number}[]}[]> {
+    return this._clangenApi.get_mediator_workloads();
+  }
+  public async getMediatorAuto():Promise<boolean> {return this._clangenApi.get_mediator_auto();}
+  public async setMediatorAuto(enabled:boolean) {this._clangenApi.set_mediator_auto(enabled);await this.saveGame();}
+  public async setMediatorRest(id:string,rest:boolean) {this._clangenApi.set_mediator_rest(id,rest);await this.saveGame();}
   public async getFamilyCases():Promise<{id:string;members:string[];focus:string;moon:number;lastSession:number;sessions:number;progress:number;status:string;requested:boolean;history:{moon:number;text:string;participants:{id:string;engaged:boolean}[]}[]}[]> {
     return this._clangenApi.get_family_cases();
   }
