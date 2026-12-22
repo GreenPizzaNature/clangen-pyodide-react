@@ -592,7 +592,10 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
   if cat.ID in pending or (other_cat and other_cat.ID in pending):return
   before=set(clan.pregnancy_data)
+  before_cats=set(Cat.all_cats)
   result=_original_zero_moon_pregnant(cat, other_cat, clan)
+  if any(k.ID not in before_cats and cat.ID in (k.parent1,k.parent2) for k in Cat.all_cats.values()):
+    cat.birth_cooldown=max(cat.birth_cooldown,game.config["pregnancy"]["birth_cooldown"])
   for cid in set(clan.pregnancy_data)-before:
     parents=[p for p in (cat,other_cat) if p is not None]
     intents=[_parenthood_intent(p) for p in parents]
@@ -1132,7 +1135,7 @@ def _outside_biological_parent(cat,clan):
   records=clangensim_data.setdefault("outside_parents_v1",{})
   admitted=set(clangensim_data.get("recruitment_members",[]))
   excluded=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))|set(clangensim_data.get("war_prisoners",{}))
-  candidates=[c for c in Cat.all_cats.values() if c.ID not in admitted and c.ID not in excluded and c.outside and not c.dead and not c.exiled and c.moons>=12 and c.gender!=cat.gender and not c.no_kits and clan.age-records.get(c.ID,{}).get("lastLitter",-100)>=6 and not cat.is_related(c,clan.clan_settings["first cousin mates"]) and _survival_fertility(c)[1]>0 and _parenthood_intent(c) and (c.ID in records or c.status in ("loner","rogue","kittypet"))]
+  candidates=[c for c in Cat.all_cats.values() if c.ID not in admitted and c.ID not in excluded and c.outside and not c.dead and not c.exiled and c.moons>=12 and c.gender!=cat.gender and not c.no_kits and (c.ID in records or c.birth_cooldown<=0) and clan.age-records.get(c.ID,{}).get("lastLitter",-100)>=6 and not cat.is_related(c,clan.clan_settings["first cousin mates"]) and _survival_fertility(c)[1]>0 and _parenthood_intent(c) and (c.ID in records or c.status in ("loner","rogue","kittypet"))]
   if candidates:
     parent=random.choice(candidates)
     records.setdefault(parent.ID,{"origin":parent.status,"clan":None})
@@ -1145,6 +1148,12 @@ def _outside_biological_parent(cat,clan):
   parent.create_inheritance_new_cat()
   records[parent.ID]={"origin":origin,"clan":random.choice(clan.all_clans).name if origin=="other Clan" else None}
   _genome(parent)
+  # A newly generated biological parent must be consistent with a successful conception.
+  if _survival_fertility(parent)[1]<=0:
+    clangensim_data.setdefault("survival_fertility",{})[str(parent.ID)]=2
+  if not _parenthood_intent(parent):
+    rec=_parenthood_record(parent)
+    rec.update(desire=47,preference="modest")
   return parent
 
 def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=None):
@@ -1154,6 +1163,8 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
     outside_parent=_outside_biological_parent(cat,clan)
   kits=_original_named_kits(kits_amount,cat,outside_parent or other_cat,clan,adoptive_parents=adoptive_parents)
   if outside_parent and kits:
+    for kit in kits:
+      kit.backstory=("halfclan1" if "pregnant" in cat.injuries else "halfclan2") if clangensim_data["outside_parents_v1"][outside_parent.ID]["origin"]=="other Clan" else ("outsider_roots1" if "pregnant" in cat.injuries else "outsider_roots2")
     clangensim_data["outside_parents_v1"][outside_parent.ID]["lastLitter"]=clan.age
     outside_parent.birth_cooldown=max(outside_parent.birth_cooldown,6)
     game.cur_events_list.append(Single_Event(f"{cat.name}'s litter has an outside biological parent: {outside_parent.name}.","birth_death",[cat.ID,outside_parent.ID]))
