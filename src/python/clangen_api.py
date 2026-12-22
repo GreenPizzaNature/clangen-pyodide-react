@@ -1882,11 +1882,13 @@ def _development_before_moon():
 def _early_graduation_eligible(cat):
   if cat.moons>=12:return True
   if cat.moons<8:return False
+  if clangensim_data.get("generations"):return True
   learning=_survival_learning(cat)[0]
   # Exceptional learners may graduate from eight; quick learners from eleven.
   return learning=="Exceptional" if cat.moons<=10 else learning in ("Exceptional","Quick learner")
 
 def _assessment_multiplier(cat):
+  if clangensim_data.get("generations"):return 1.0
   return 1.90 if cat.moons<=8 else 1.75 if cat.moons==9 else 1.60 if cat.moons<=10 else 1.30 if cat.moons==11 else 1.0
 
 def _dev_assessment(cat):
