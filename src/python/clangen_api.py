@@ -507,6 +507,34 @@ def _parenthood_tick():
       rec["career"]="training"
       game.cur_events_list.append(Single_Event(f"{c.name} chooses to train in nursery care.",["misc"],[c.ID]))
 
+def _generations_litter_wait(cat):
+  children=[Cat.all_cats.get(cid) for cid in cat.get_children()]
+  ages=[k.moons for k in children if k is not None and not k.dead]
+  # Record actual births as well, so deceased kits do not reset the clock.
+  last=clangensim_data.get("generations_last_litter_v1",{}).get(cat.ID)
+  if last is not None:ages.append(max(0,game.clan.age-last))
+  return min(ages) if ages else max(0,cat.moons-12)
+
+def _generations_family_ready(c):
+  return (_training_member(c) and c.moons>=12 and c.status not in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice","medicine cat") and not c.no_kits and c.birth_cooldown<=0 and not c.not_working() and "recovering from birth" not in c.injuries and _parenthood_intent(c) and _survival_fertility(c)[1]>0)
+
+def _generations_family_deadline():
+  if not clangensim_data.get("generations"):return
+  clan=game.clan
+  pending={pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid}
+  ready=[c for c in Cat.all_cats.values() if c.ID not in pending and _generations_family_ready(c)]
+  for c in sorted(ready,key=_generations_litter_wait,reverse=True):
+    if c.ID in pending or not _generations_family_ready(c):continue
+    mates=[m for m in ready if m.ID not in pending and m.ID in c.mate and c.ID in m.mate and m.ID!=c.ID and (m.gender!=c.gender or clan.clan_settings["same sex birth"]) and not c.is_related(m,clan.clan_settings["first cousin mates"]) and _generations_family_ready(m)]
+    mate=max(mates,key=_generations_litter_wait,default=None)
+    if mate is None and (c.mate or not clan.clan_settings["single parentage"]):continue
+    wait=min(_generations_litter_wait(c),_generations_litter_wait(mate)) if mate else _generations_litter_wait(c)
+    if wait<22:continue
+    _survival_zero_moon_pregnant(c,mate,clan)
+    pending.update(pid for cid,d in clan.pregnancy_data.items() for pid in (cid,d.get("second_parent")) if pid)
+    pending.add(c.ID)
+    if mate:pending.add(mate.ID)
+
 def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
   chance = _original_balanced_kit_chance(first_parent, second_parent, affair, clan)
   # Adoption is not biological conception.
@@ -565,7 +593,12 @@ def _survival_balanced_kit_chance(first_parent, second_parent, affair, clan):
     if expected>=max(6,population*.25):scale*=1.6
     if expected>=max(12,population*.40):scale*=2
     if expected>=20:scale*=2
-    return max(7.0 if all(intents) else 12.0, chance * scale / factor)
+    denominator=max(7.0 if all(intents) else 12.0, chance * scale / factor)
+    parents=[p for p in (first_parent,second_parent) if p is not None]
+    if all(_generations_family_ready(p) for p in parents) and (mated or second_parent is None):
+      wait=min(_generations_litter_wait(p) for p in parents)
+      denominator=min(denominator,1.0 if wait>=22 else 2.0 if wait>=18 else 3.0 if wait>=12 else 5.0)
+    return denominator
   if clan.game_mode=="expanded" and "dawn" not in clangensim_data:
     # Boost conception, not litter size; taper as the nursery fills.
     expected=sum(c.moons<6 for c in living)+3*len(clan.pregnancy_data)
@@ -618,6 +651,9 @@ def _family_second_parent(cat,clan):
     if adoption:return True
     if cat.gender==other.gender and not clan.clan_settings["same sex birth"]:return False
     return _survival_fertility(other)[1]>0
+  if clangensim_data.get("generations"):
+    planned=[m for cid in cat.mate if (m:=Cat.all_cats.get(cid)) is not None and eligible(m) and _parenthood_intent(m) and cat.ID in m.mate]
+    if planned:return random.choice(planned),False
   if chosen is not None and eligible(chosen):return chosen,affair
   mates=[Cat.all_cats.get(cid) for cid in cat.mate]
   available=[m for m in mates if eligible(m) and cat.ID in m.mate]
@@ -1162,6 +1198,9 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
   if clan is not None and cat is not None and other_cat is None and not adoptive_parents and cat.ID in clangensim_data.get("recruitment_members",[]) and not cat.outside:
     outside_parent=_outside_biological_parent(cat,clan)
   kits=_original_named_kits(kits_amount,cat,outside_parent or other_cat,clan,adoptive_parents=adoptive_parents)
+  if kits:
+    for parent in (cat,other_cat,outside_parent):
+      if parent:clangensim_data.setdefault("generations_last_litter_v1",{})[parent.ID]=clan.age
   if outside_parent and kits:
     for kit in kits:
       kit.backstory=("halfclan1" if "pregnant" in cat.injuries else "halfclan2") if clangensim_data["outside_parents_v1"][outside_parent.ID]["origin"]=="other Clan" else ("outsider_roots1" if "pregnant" in cat.injuries else "outsider_roots2")
@@ -3985,6 +4024,10 @@ def _mate_reasons(a,b,ab,ba,pressure):
     reasons.append(("reconciliation", 0.035))
   if pressure and _survival_fertility(a)[1] > 0 and _survival_fertility(b)[1] > 0 and not a.no_kits and not b.no_kits and a.gender != b.gender and a.moons < 120 and b.moons < 120 and trust >= 20 and like >= 25 and comfort >= 15:
     reasons.append(("Clan survival", 0.055 * pressure))
+  if clangensim_data.get("generations"):
+    if like>=20 and trust>=15 and comfort>=10 and _romantic_attraction(a,b) and _romantic_attraction(b,a):
+      reasons.append(("companionship",.20))
+    reasons=[(reason,min(.8,chance*2.5)) for reason,chance in reasons]
   for c in (a,b):
     if c.status=="medicine cat":
       restraint=max(.02,.15*(1-_justice_beliefs(c)["tradition"]/110))
@@ -4063,7 +4106,7 @@ def _survival_mate_formation():
     for source,target in ((a,b),(b,a)):
       rel=source.relationships.get(target.ID) or source.create_one_relationship(target)
       if rel is None:continue
-      warmth=max(1,round(3*_survival_trait_factor(source,"warmth")))
+      warmth=max(1,round((7 if clangensim_data.get("generations") else 3)*_survival_trait_factor(source,"warmth")))
       _survival_role_event(source,target,f"{source.name} enjoys getting to know {target.name} better.",{"platonic_like":warmth+1,"trust":warmth,"comfortable":warmth,"romantic_love":2 if _romantic_attraction(source,target) and _romantic_attraction(target,source) and random.random()<.5 else 0})
   if not chosen:return
   a, b, reason = chosen
@@ -6277,6 +6320,7 @@ def _native_moonskip():
   _survival_role_events()
   _vacant_role_volunteers()
   _survival_mate_formation()
+  _generations_family_deadline()
   _medical_tick()
   _disability_role_tick()
   _chronic_tick()
