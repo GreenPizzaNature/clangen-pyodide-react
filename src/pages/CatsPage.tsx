@@ -25,6 +25,7 @@ type ScreenState =
   | "dark_forest"
   | "clan_cats"
   | "pending_recruits"
+  | "outside_parents"
   | "outside_cats"
   | "unknown_residence";
 const displayRole = (cat: Cat) => cat.careerRole ?? (cat.queenDuty ? "queen" : cat.status);
@@ -54,7 +55,7 @@ function CatsPage() {
   let showLiving;
   let showDead;
   const [screenState, _setScreenState] = useState<ScreenState>("clan_cats");
-  if (screenState === "clan_cats" || screenState === "outside_cats" || screenState === "pending_recruits") {
+  if (screenState === "outside_parents" || screenState === "clan_cats" || screenState === "outside_cats" || screenState === "pending_recruits") {
     showLiving = true;
     showDead = false;
   } else if (
@@ -115,7 +116,7 @@ function CatsPage() {
               >
                 Cats Outside the Clan
               </button>
-              <button tabIndex={0} className={screenState === "pending_recruits" ? selectedButtonClass : deselectedButtonClass} onClick={() => setScreenState("pending_recruits")}>Pending recruits ({pendingCount})</button>
+              <button className={screenState==="outside_parents"?selectedButtonClass:deselectedButtonClass} onClick={()=>setScreenState("outside_parents")}>Outside parents ({cats.filter(c=>c.outsideParentOrigin).length})</button><button tabIndex={0} className={screenState === "pending_recruits" ? selectedButtonClass : deselectedButtonClass} onClick={() => setScreenState("pending_recruits")}>Pending recruits ({pendingCount})</button>
             </>
           )}
           {showDead && (
@@ -189,6 +190,7 @@ function CatsPage() {
       <div className="cats-list__container">
         <div className="cats-list">
           {[...cats].filter(c=>c.name.display.toLowerCase().includes(nameSearch.trim().toLowerCase())&&(roleFilter==="all"||displayRole(c)===roleFilter)).sort((a,b)=>sort==="name"?a.name.display.localeCompare(b.name.display):sort==="young"?a.moons-b.moons:sort==="old"?b.moons-a.moons:0).map((cat) => {
+            if(screenState==="outside_parents"&&!cat.outsideParentOrigin)return null;
             if (screenState === "pending_recruits") {
               if (!cat.pendingRecruit || cat.dead) return null;
               return <div key={cat.ID} className="cat"><Link to={`/cats/${cat.ID}`}><CatDisplay cat={cat} w="75px" h="75px" /><div>{cat.name.display}</div></Link><div>{cat.moons} moons · {cat.trait}</div><div style={{display:"flex",flexWrap:"wrap",gap:".3em"}}><button disabled={busy} onClick={() => decide(cat.ID, true)}>{tr("Accept")}</button><button disabled={busy} onClick={() => decide(cat.ID, false)}>{tr("Decline")}</button></div></div>;
@@ -224,6 +226,7 @@ function CatsPage() {
                 <div className="cat">
                   <CatDisplay cat={cat} w="75px" h="75px" />
                   <div>{cat.name.display}</div>
+                  {cat.outsideParentOrigin&&<small>{cat.outsideParentOrigin.clan?cat.outsideParentOrigin.clan+"Clan":cat.outsideParentOrigin.origin}{cat.dead?" · Deceased":""}</small>}
                   {displayRole(cat)!==cat.status && <small>{tr(displayRole(cat))}</small>}
                 </div>
               </Link>
