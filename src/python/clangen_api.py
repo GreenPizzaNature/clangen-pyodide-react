@@ -1128,9 +1128,35 @@ def _genome(cat,newborn=False):
   store[cat.ID]=g
   return g
 
+def _outside_biological_parent(cat,clan):
+  records=clangensim_data.setdefault("outside_parents_v1",{})
+  admitted=set(clangensim_data.get("recruitment_members",[]))
+  excluded=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))|set(clangensim_data.get("war_prisoners",{}))
+  candidates=[c for c in Cat.all_cats.values() if c.ID not in admitted and c.ID not in excluded and c.outside and not c.dead and not c.exiled and c.moons>=12 and c.gender!=cat.gender and not c.no_kits and c.birth_cooldown<=0 and not cat.is_related(c,clan.clan_settings["first cousin mates"]) and _survival_fertility(c)[1]>0 and _parenthood_intent(c) and (c.ID in records or c.status in ("loner","rogue","kittypet"))]
+  if candidates:
+    parent=random.choice(candidates)
+    records.setdefault(parent.ID,{"origin":parent.status,"clan":None})
+    return parent
+  origins=["loner","rogue","kittypet"]+(["other Clan"] if clan.all_clans else [])
+  origin=random.choice(origins)
+  parent=Cat(status="warrior" if origin=="other Clan" else origin,gender="male" if cat.gender=="female" else "female",moons=random.randint(18,72),backstory="clanborn")
+  parent.gone()
+  records[parent.ID]={"origin":origin,"clan":random.choice(clan.all_clans).name if origin=="other Clan" else None}
+  _genome(parent)
+  return parent
+
 def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=None):
   clan=clan or game.clan
+  outside_parent=None
+  if clan is not None and cat is not None and other_cat is None and not adoptive_parents and cat.ID in clangensim_data.get("recruitment_members",[]) and not cat.outside:
+    outside_parent=_outside_biological_parent(cat,clan)
   kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
+  if outside_parent:
+    for kit in kits:
+      if kit.parent1==cat.ID and not kit.parent2:kit.parent2=outside_parent.ID
+      elif kit.parent2==cat.ID and not kit.parent1:kit.parent1=outside_parent.ID
+    outside_parent.birth_cooldown=max(outside_parent.birth_cooldown,6)
+    game.cur_events_list.append(Single_Event(f"{cat.name}'s litter has an outside biological parent: {outside_parent.name}.","birth_death",[cat.ID,outside_parent.ID]))
   if clan is None:return kits
   admitted_ids=set(clangensim_data.get("recruitment_members",[]))
   kit_ids={k.ID for k in kits}
@@ -2102,6 +2128,7 @@ def cat_to_dict(cat, depth=1, preview=False):
     'sex': cat.gender,
     'pronouns': pronouns,
     'status': cat.status,
+    'outsideParentOrigin': clangensim_data.get("outside_parents_v1",{}).get(cat.ID),
     'careerRole': (_career_specialty(cat) or _nursery_role(cat)) if not preview else cat.status,
     'queenDuty': not preview and _queen_duty(cat),
     'parenthood': _parenthood_display(cat) if not preview and depth>0 and cat.moons>=6 else None,
