@@ -8,6 +8,7 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
+  "generations early apprenticeship": {label:"Generations mode: Allow apprenticeship at 4 moons instead of 6"},
   "justice system": {label:"Enable Warrior Code justice and punishments"},
   "clan politics": {label:"Enable Clan politics and rebellions"},
   "mate formation": {label:"Allow new mates"},
@@ -48,7 +49,7 @@ const settingLabels: Record<string, Record<string, string>> = {
     label: "Increase same-sex adoption",
   },
   "single parentage": {
-    label: "Allow cats to have kittens with an unknown second parent",
+    label: "Allow cats to have kittens with an outside second parent",
   },
   "romantic with former mentor": {
     label: "Allow romantic interactions with former mentors",
