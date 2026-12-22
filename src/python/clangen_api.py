@@ -200,7 +200,7 @@ def _initialize_closed_clan():
     pending=clangensim_data["pending_recruits"]
     excluded=set(clangensim_data["declined_recruits"])|set(clangensim_data["war_prisoners"])|set(clangensim_data["released_prisoners"])
     for cat in list(Cat.all_cats.values()):
-      if cat.dead or cat.exiled or cat.ID in admitted or cat.ID in excluded or cat.ID in pending:continue
+      if cat.dead or cat.exiled or cat.ID in admitted or cat.ID in excluded or cat.ID in pending or cat.ID in clangensim_data.get("outside_parents_v1",{}):continue
       if cat.ID in game.clan.clan_cats or (not cat.outside and cat.status in ("warrior","apprentice")):
         if cat.moons==0 and any(pid in admitted for pid in (cat.parent1,cat.parent2,*cat.adoptive_parents)):continue
         pending[cat.ID]={"moon":game.clan.age,"rank":_recruitment_rank(cat)}
@@ -1132,7 +1132,7 @@ def _outside_biological_parent(cat,clan):
   records=clangensim_data.setdefault("outside_parents_v1",{})
   admitted=set(clangensim_data.get("recruitment_members",[]))
   excluded=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))|set(clangensim_data.get("war_prisoners",{}))
-  candidates=[c for c in Cat.all_cats.values() if c.ID not in admitted and c.ID not in excluded and c.outside and not c.dead and not c.exiled and c.moons>=12 and c.gender!=cat.gender and not c.no_kits and c.birth_cooldown<=0 and not cat.is_related(c,clan.clan_settings["first cousin mates"]) and _survival_fertility(c)[1]>0 and _parenthood_intent(c) and (c.ID in records or c.status in ("loner","rogue","kittypet"))]
+  candidates=[c for c in Cat.all_cats.values() if c.ID not in admitted and c.ID not in excluded and c.outside and not c.dead and not c.exiled and c.moons>=12 and c.gender!=cat.gender and not c.no_kits and clan.age-records.get(c.ID,{}).get("lastLitter",-100)>=6 and not cat.is_related(c,clan.clan_settings["first cousin mates"]) and _survival_fertility(c)[1]>0 and _parenthood_intent(c) and (c.ID in records or c.status in ("loner","rogue","kittypet"))]
   if candidates:
     parent=random.choice(candidates)
     records.setdefault(parent.ID,{"origin":parent.status,"clan":None})
@@ -1140,7 +1140,9 @@ def _outside_biological_parent(cat,clan):
   origins=["loner","rogue","kittypet"]+(["other Clan"] if clan.all_clans else [])
   origin=random.choice(origins)
   parent=Cat(status="warrior" if origin=="other Clan" else origin,gender="male" if cat.gender=="female" else "female",moons=random.randint(18,72),backstory="clanborn")
+  clan.add_cat(parent)
   parent.gone()
+  parent.create_inheritance_new_cat()
   records[parent.ID]={"origin":origin,"clan":random.choice(clan.all_clans).name if origin=="other Clan" else None}
   _genome(parent)
   return parent
@@ -1150,11 +1152,9 @@ def _named_kits(kits_amount,cat=None,other_cat=None,clan=None,adoptive_parents=N
   outside_parent=None
   if clan is not None and cat is not None and other_cat is None and not adoptive_parents and cat.ID in clangensim_data.get("recruitment_members",[]) and not cat.outside:
     outside_parent=_outside_biological_parent(cat,clan)
-  kits=_original_named_kits(kits_amount,cat,other_cat,clan,adoptive_parents=adoptive_parents)
-  if outside_parent:
-    for kit in kits:
-      if kit.parent1==cat.ID and not kit.parent2:kit.parent2=outside_parent.ID
-      elif kit.parent2==cat.ID and not kit.parent1:kit.parent1=outside_parent.ID
+  kits=_original_named_kits(kits_amount,cat,outside_parent or other_cat,clan,adoptive_parents=adoptive_parents)
+  if outside_parent and kits:
+    clangensim_data["outside_parents_v1"][outside_parent.ID]["lastLitter"]=clan.age
     outside_parent.birth_cooldown=max(outside_parent.birth_cooldown,6)
     game.cur_events_list.append(Single_Event(f"{cat.name}'s litter has an outside biological parent: {outside_parent.name}.","birth_death",[cat.ID,outside_parent.ID]))
   if clan is None:return kits
@@ -6366,7 +6366,7 @@ def _clan_event_visible(event):
 
 def _repair_outsider_afterlife():
   admitted=set(clangensim_data.get("recruitment_members",[]))
-  rejected=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))
+  rejected=set(clangensim_data.get("declined_recruits",[]))|set(clangensim_data.get("pending_recruits",{}))|set(clangensim_data.get("outside_parents_v1",{}))
   for c in Cat.all_cats.values():
     if not c.dead or c.ID in admitted or c.ID not in rejected:continue
     if c.ID in game.clan.starclan_cats:game.clan.starclan_cats.remove(c.ID)
