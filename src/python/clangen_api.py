@@ -1879,10 +1879,20 @@ def _development_before_moon():
       _development_record(cat)
     _dev_before[cat.ID]=_development_snapshot(cat)
 
+def _generations_training_target(cat):
+  return {"Exceptional":4,"Quick learner":5,"Average learner":6,"Slow learner":7,"Needs extra practice":8}.get(_survival_learning(cat)[0],6)
+
+def _generations_training_elapsed(cat):
+  starts=clangensim_data.setdefault("apprenticeship_starts_v1",{})
+  # Existing apprentices have no recorded ceremony age; use a conservative estimate.
+  start=starts.setdefault(cat.ID,min(6,cat.moons))
+  return max(0,cat.moons-start)
+
 def _early_graduation_eligible(cat):
+  if clangensim_data.get("generations"):
+    return cat.moons>=6 and _generations_training_elapsed(cat)>=_generations_training_target(cat)
   if cat.moons>=12:return True
   if cat.moons<8:return False
-  if clangensim_data.get("generations"):return True
   learning=_survival_learning(cat)[0]
   # Exceptional learners may graduate from eight; quick learners from eleven.
   return learning=="Exceptional" if cat.moons<=10 else learning in ("Exceptional","Quick learner")
@@ -2941,8 +2951,11 @@ def _training_assessment_reason(cat):
   if retrain:
     if retrain["healthyMoons"]<3:return "Retraining requires three healthy training moons"
     if not _training_skills_met(cat):return "New role skill requirements not met"
-  if cat.moons<8:return "Minimum age is 8 moons"
-  if cat.moons<12 and not _training_pass(cat):
+  if clangensim_data.get("generations"):
+    if not _training_pass(cat) and not _early_graduation_eligible(cat):return f"Training duration: {_generations_training_elapsed(cat)}/{_generations_training_target(cat)} moons"
+    if not _training_skills_met(cat):return "Skill requirements not met"
+  elif cat.moons<8:return "Minimum age is 8 moons"
+  if not clangensim_data.get("generations") and cat.moons<12 and not _training_pass(cat):
     points=_special_skill_record(cat)["points"]
     req=_DEV_ASSESSMENTS[cat.status]
     if not _early_graduation_eligible(cat):return "Standard assessment begins at 12 moons; early graduation requires exceptional learning aptitude"
@@ -4169,9 +4182,9 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       _dev_memory(cat,"Accepted medicine training reluctantly under Clan pressure.","negative")
       game.cur_events_list.append(Single_Event(f"{cat.name} reluctantly accepts medicine training, but doubts this is the life they want.",["ceremony"],[cat.ID]))
   if promoted_to=="warrior" and _warrior_disqualified(cat):return
-  if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<8 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
+  if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<(6 if clangensim_data.get("generations") else 8) and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
   if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
-    if cat.moons<8 or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
+    if cat.moons<(6 if clangensim_data.get("generations") else 8) or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
     assessment_result="passed"
   leader = game.clan.leader
   if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
@@ -4203,7 +4216,10 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
     used={(str(c.name.prefix)+str(c.name.suffix)).lower() for c in Cat.all_cats.values() if c.ID!=cat.ID and not c.dead and not c.outside}
     used.update((str(cat.name.prefix)+suffix).lower() for suffix in recent[-8:])
     cat.name.suffix=_natural_suffix(cat.name.prefix,cat.name.suffix,used)
+  previous_status=cat.status
   result=_original_survival_ceremony(self, cat, promoted_to, preparedness)
+  if cat.status in _SURVIVAL_APPRENTICES and previous_status not in _SURVIVAL_APPRENTICES:
+    clangensim_data.setdefault("apprenticeship_starts_v1",{})[cat.ID]=cat.moons
   if assessment_result and cat.status==promoted_to and "dawn" not in clangensim_data:
     recent=clangensim_data.setdefault("recent_graduation_suffixes_v1",[])
     recent.append(str(cat.name.suffix).lower())
