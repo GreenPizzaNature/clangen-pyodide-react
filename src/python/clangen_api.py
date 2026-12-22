@@ -4230,6 +4230,9 @@ type(events_class).ceremony = _survival_ceremony
 
 _original_survival_perform_ceremonies = type(events_class).perform_ceremonies
 def _survival_perform_ceremonies(self, cat):
+  if clangensim_data.get("generations") and game.clan.clan_settings.get("generations early apprenticeship",False) and _training_member(cat) and cat.status=="kitten" and 4<=cat.moons<6 and not cat.not_working():
+    self.ceremony(cat,"apprentice")
+    if cat.status=="apprentice":return
   leader=game.clan.leader
   if _survival_active(leader) and not clangensim_data.get("generations"):
     policy=clangensim_data.get("apprenticeship_law_v1")
@@ -6960,6 +6963,7 @@ def _feature_enabled(key):
   return not game.clan or game.clan.clan_settings.get(key,True)
 
 def get_settings():
+  game.clan.clan_settings.setdefault("generations early apprenticeship",False)
   game.clan.clan_settings.setdefault("justice system",True)
   game.clan.clan_settings.setdefault("clan politics",True)
   game.clan.clan_settings.setdefault("mate formation",True)
