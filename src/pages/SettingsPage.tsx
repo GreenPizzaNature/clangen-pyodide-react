@@ -8,7 +8,10 @@ import { useNavigate } from "react-router";
 import Select, { SelectOption } from "../components/generic/Select";
 
 const settingLabels: Record<string, Record<string, string>> = {
-  "generations early apprenticeship": {label:"Generations mode: Allow apprenticeship at 4 moons instead of 6"},
+  "generations early apprenticeship": {label:"Generations apprenticeship"},
+  "generations apprenticeship at two": {label:"Age two"},
+  "generations apprenticeship at three": {label:"Age three"},
+  "generations apprenticeship at five": {label:"Age five"},
   "justice system": {label:"Enable Warrior Code justice and punishments"},
   "clan politics": {label:"Enable Clan politics and rebellions"},
   "mate formation": {label:"Allow new mates"},
@@ -182,10 +185,11 @@ function SettingsPage() {
       <select aria-label="Language / 언어" value={language()} onChange={e=>{setLanguage(e.target.value);window.location.reload();}}><option value="en">English</option><option value="ko">한국어 (Korean)</option></select>
       <p>{language()==="ko"?"한국어 번역은 일부 메뉴, 설정 및 이벤트에 적용됩니다. 번역되지 않은 이벤트와 고양이 이름은 원문으로 표시됩니다.":"Korean translation covers navigation, settings and some events. Untranslated events and cat names remain in English."}</p>
       <h2>{tr("Game Settings")}</h2>
+      <label>Generations apprenticeship age <select value={!settings["generations early apprenticeship"]?"6":settings["generations apprenticeship at two"]?"2":settings["generations apprenticeship at three"]?"3":settings["generations apprenticeship at five"]?"5":"4"} onChange={e=>{const age=e.target.value;setSettings(old=>({...old,"generations early apprenticeship":age!=="6","generations apprenticeship at two":age==="2","generations apprenticeship at three":age==="3","generations apprenticeship at five":age==="5"}));}}>{[2,3,4,5,6].map(age=><option key={age} value={age}>{age} moons{age===6?" (normal)":""}</option>)}</select></label>
       <label>{tr("Difficulty")}<select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="easy">{tr("Easy")}</option><option value="normal">{tr("Normal")}</option><option value="hard">{tr("Hard")}</option></select></label>
       <p>{tr("Adjusts custom medical incidents, generated code-breaking cases and Dawn patrol risks. Normal preserves the original balance.")}</p>
       {Object.keys(settings).length !== 0
-        ? Object.entries(settings).map(([settingName, value]) => (
+        ? Object.entries(settings).filter(([key])=>!key.startsWith("generations apprenticeship at ")&&key!=="generations early apprenticeship").map(([settingName, value]) => (
             <Checkbox
               key={settingName}
               label={tr(settingLabels[settingName]?.label??settingName)}
