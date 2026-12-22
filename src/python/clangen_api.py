@@ -1881,13 +1881,13 @@ def _development_before_moon():
 
 def _early_graduation_eligible(cat):
   if cat.moons>=12:return True
-  if cat.moons<10:return False
+  if cat.moons<8:return False
   learning=_survival_learning(cat)[0]
-  # Only the top 5% learning tier may graduate at ten; top 20% at eleven.
-  return learning=="Exceptional" if cat.moons==10 else learning in ("Exceptional","Quick learner")
+  # Exceptional learners may graduate from eight; quick learners from eleven.
+  return learning=="Exceptional" if cat.moons<=10 else learning in ("Exceptional","Quick learner")
 
 def _assessment_multiplier(cat):
-  return 1.60 if cat.moons<=10 else 1.30 if cat.moons==11 else 1.0
+  return 1.90 if cat.moons<=8 else 1.75 if cat.moons==9 else 1.60 if cat.moons<=10 else 1.30 if cat.moons==11 else 1.0
 
 def _dev_assessment(cat):
   req=_DEV_ASSESSMENTS.get(cat.status)
@@ -2939,7 +2939,7 @@ def _training_assessment_reason(cat):
   if retrain:
     if retrain["healthyMoons"]<3:return "Retraining requires three healthy training moons"
     if not _training_skills_met(cat):return "New role skill requirements not met"
-  if cat.moons<10:return "Minimum age is 10 moons"
+  if cat.moons<8:return "Minimum age is 8 moons"
   if cat.moons<12 and not _training_pass(cat):
     points=_special_skill_record(cat)["points"]
     req=_DEV_ASSESSMENTS[cat.status]
@@ -3025,10 +3025,10 @@ def assess_apprentice(cid):
   msg=f"{cat.name} receives a {result} in their promotion assessment with {mentor.name}."
   _dev_memory(cat,msg,"positive" if passed else "negative")
   game.cur_events_list.append(Single_Event(msg,"ceremony",[cat.ID,mentor.ID]))
-  # Eligible apprentices can graduate immediately, including at exactly 10 moons.
+  # Eligible apprentices can graduate immediately, including at exactly 8 moons.
   if passed:
     events_class.load_ceremonies()
-    events_class.ceremony(cat,_TRAINING_PROMOTION[cat.status],"early" if cat.moons==10 else "prepared")
+    events_class.ceremony(cat,_TRAINING_PROMOTION[cat.status],"early" if cat.moons<12 else "prepared")
     if cat.status not in _TRAINING_LESSONS:msg+=f" Now {cat.name}, officially promoted."
     else:msg+=" Awaiting ceremony."
   return msg
@@ -4167,9 +4167,9 @@ def _survival_ceremony(self, cat, promoted_to, preparedness="prepared"):
       _dev_memory(cat,"Accepted medicine training reluctantly under Clan pressure.","negative")
       game.cur_events_list.append(Single_Event(f"{cat.name} reluctantly accepts medicine training, but doubts this is the life they want.",["ceremony"],[cat.ID]))
   if promoted_to=="warrior" and _warrior_disqualified(cat):return
-  if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<10 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
+  if promoted_to in ("warrior","medicine cat","mediator") and cat.moons<8 and cat.status in ("newborn","kitten","apprentice","medicine cat apprentice","mediator apprentice"):return
   if cat.status in _TRAINING_PROMOTION and promoted_to==_TRAINING_PROMOTION[cat.status]:
-    if cat.moons<10 or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
+    if cat.moons<8 or not _training_pass(cat) or cat.not_working() or "promotion delay" in _justice_restrictions(cat):return
     assessment_result="passed"
   leader = game.clan.leader
   if _survival_active(leader) and cat.status == "apprentice" and promoted_to == "warrior":
