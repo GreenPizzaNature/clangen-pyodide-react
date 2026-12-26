@@ -527,7 +527,7 @@ def _generations_family_deadline():
     if c.ID in pending or not _generations_family_ready(c):continue
     mates=[m for m in ready if m.ID not in pending and m.ID in c.mate and c.ID in m.mate and m.ID!=c.ID and (m.gender!=c.gender or clan.clan_settings["same sex birth"]) and not c.is_related(m,clan.clan_settings["first cousin mates"]) and _generations_family_ready(m)]
     mate=max(mates,key=_generations_litter_wait,default=None)
-    if mate is None and (c.mate or not clan.clan_settings["single parentage"]):continue
+    if mate is None and (any(_survival_active(Cat.all_cats.get(mid)) for mid in c.mate) or not clan.clan_settings["single parentage"]):continue
     wait=min(_generations_litter_wait(c),_generations_litter_wait(mate)) if mate else _generations_litter_wait(c)
     if wait<22:continue
     _survival_zero_moon_pregnant(c,mate,clan)
@@ -628,7 +628,8 @@ def _survival_zero_moon_pregnant(cat, other_cat=None, clan=None):
   before_cats=set(Cat.all_cats)
   result=_original_zero_moon_pregnant(cat, other_cat, clan)
   if any(k.ID not in before_cats and cat.ID in (k.parent1,k.parent2) for k in Cat.all_cats.values()):
-    cat.birth_cooldown=max(cat.birth_cooldown,game.config["pregnancy"]["birth_cooldown"])
+    for parent in (cat,other_cat):
+      if parent:parent.birth_cooldown=max(parent.birth_cooldown,game.config["pregnancy"]["birth_cooldown"])
   for cid in set(clan.pregnancy_data)-before:
     parents=[p for p in (cat,other_cat) if p is not None]
     intents=[_parenthood_intent(p) for p in parents]
@@ -4291,6 +4292,12 @@ type(events_class).ceremony = _survival_ceremony
 
 _original_survival_perform_ceremonies = type(events_class).perform_ceremonies
 def _survival_perform_ceremonies(self, cat):
+  if clangensim_data.get("generations") and _training_member(cat) and cat.status in _TRAINING_PROMOTION and _early_graduation_eligible(cat) and _training_pass(cat) and not cat.not_working():
+    previous=cat.status
+    self.ceremony(cat,_TRAINING_PROMOTION[previous])
+    if cat.status!=previous:return
+    # Avoid a second ceremony attempt in the same moon after a delay.
+    return
   if clangensim_data.get("generations") and game.clan.clan_settings.get("generations early apprenticeship",False) and _training_member(cat) and cat.status=="kitten" and (2 if game.clan.clan_settings.get("generations apprenticeship at two",False) else 3 if game.clan.clan_settings.get("generations apprenticeship at three",False) else 5 if game.clan.clan_settings.get("generations apprenticeship at five",False) else 4)<=cat.moons<6 and not cat.not_working():
     self.ceremony(cat,"apprentice")
     if cat.status=="apprentice":return
@@ -6283,7 +6290,7 @@ def _native_moonskip():
   bond_before=_bond_snapshot()
   _development_before_moon()
   game.clan.clan_settings['12_moon_graduation'] = False
-  game.config['graduation']['min_graduating_age']=10
+  game.config['graduation']['min_graduating_age']=6 if clangensim_data.get("generations") else 8
   before_mates = _survival_mate_pairs()
   _disability_role_tick()
   _chronic_prepare()
