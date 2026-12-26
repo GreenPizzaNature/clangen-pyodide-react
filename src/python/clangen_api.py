@@ -6041,9 +6041,56 @@ def _story_archive():
     if key in seen:continue
     seen.add(key)
     journal["events"].append({"moon":moon,"day":day,"text":event.text,"types":list(event.types),"cats_involved":ids})
+
+def _legacy_snapshot():
+  state=clangensim_data.setdefault("clan_legacy_v1",{"started":game.clan.age,"achievements":{},"records":{}})
+  members={c.ID:c for c in _org_members()}
+  living=[c for c in members.values() if _training_member(c)]
+  # Compute longest documented biological ancestry, excluding adoption and outside-only ancestors.
+  # Iterative traversal avoids recursion limits in long campaigns; cycles remain uncounted.
+  depths={}
+  remaining=set(members)
+  while remaining:
+    progressed=False
+    for cid in list(remaining):
+      c=members[cid]
+      parents=[p for p in (c.parent1,c.parent2) if p in members]
+      if any(p not in depths for p in parents):continue
+      depths[cid]=1+max((depths[p] for p in parents),default=0)
+      remaining.remove(cid)
+      progressed=True
+    if not progressed:break
+  born=sum(bool(c.parent1 or c.parent2) for c in members.values())
+  generation=max(depths.values(),default=0)
+  def unlock(key,title,description):
+    state["achievements"].setdefault(key,{"title":title,"description":description,"moon":game.clan.age})
+  for threshold in (12,50,100,250,500,1000):
+    if game.clan.age>=threshold:unlock("moon"+str(threshold),f"{threshold} Moons","Reach this Clan age.")
+  for threshold in (3,5,10,20,50):
+    if generation>=threshold:unlock("gen"+str(threshold),f"Generation {threshold}","Reach this documented biological lineage depth.")
+  for threshold in (10,25,50,100):
+    if len(living)>=threshold:unlock("pop"+str(threshold),f"Clan of {threshold}","Reach this living population.")
+  def record(key,title,value,cat=None):
+    old=state["records"].get(key)
+    if old is None or value>old["value"]:
+      state["records"][key]={"title":title,"value":value,"moon":game.clan.age,"cat":cat.ID if cat else None,"name":str(cat.name) if cat else None}
+  record("population","Largest living population",len(living))
+  record("lineage","Deepest documented lineage",generation)
+  record("members","Total recorded Clan members",len(members))
+  if members:
+    oldest=max(members.values(),key=lambda c:c.moons)
+    record("age","Longest recorded lifespan",oldest.moons,oldest)
+    counts={cid:0 for cid in members}
+    for c in members.values():
+      for pid in set((c.parent1,c.parent2)):
+        if pid in counts:counts[pid]+=1
+    parent=max(members.values(),key=lambda c:counts[c.ID])
+    record("children","Most biological children",counts[parent.ID],parent)
+  return state
+
 def get_story_journal():
   _story_archive()
-  return to_js(_story_journal(),dict_converter=js.Object.fromEntries)
+  return to_js(dict(_story_journal(),legacy=_legacy_snapshot()),dict_converter=js.Object.fromEntries)
 
 _STORY_TEMPLATES={
  "friendship":("A fractured friendship","An old disagreement still weighs on {a} and {b}.","{a} and {b} finally talk through their differences.","{a} struggles to forgive {b}, and their resentment deepens."),
@@ -6356,6 +6403,7 @@ def _native_moonskip():
   _extra_everyday_events()
   _unique_clan_names()
   _announce_milestones(milestone_before)
+  _legacy_snapshot()
   _story_archive()
   _learning_recovery_snapshot.clear()
   current_patrols.clear()
