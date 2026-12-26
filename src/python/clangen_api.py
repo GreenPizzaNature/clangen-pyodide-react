@@ -6338,6 +6338,7 @@ def _native_moonskip():
   _war_capture_event()
   _afterlife_judgment()
   _bond_reconcile()
+  _personal_story_moments()
   _bond_capture(bond_before)
   _therapy_tick()
   _family_tick()
@@ -7132,6 +7133,78 @@ def elite_mission(kind,idsObj):
   line=" ".join(lines)
   s["history"].append({"moon":game.clan.age,"text":line})
   game.cur_events_list.append(Single_Event(line,["misc"],ids))
+
+
+def _personal_story_moments():
+  if not _feature_enabled("story arcs"):return
+  moon=game.clan.age
+  living={c.ID:c for c in Cat.all_cats.values() if _training_member(c) and c.moons>=2}
+  records=clangensim_data.setdefault("personal_story_moments_v1",{})
+  touched=set()
+  candidates=list(living.values())
+  random.shuffle(candidates)
+  budget=min(4,max(1,len(candidates)//12+1))
+  for a in candidates:
+    if budget<=0:break
+    if a.ID in touched or random.random()>.35:continue
+    trait=_survival_trait_label(a)
+    options=[]
+    for bid,rel in a.relationships.items():
+      b=living.get(bid)
+      if not b or b.ID==a.ID or b.ID in touched:continue
+      reverse=b.relationships.get(a.ID)
+      if not reverse:continue
+      key=":".join(sorted((a.ID,b.ID)))
+      previous=records.get(key,{})
+      if moon-previous.get("moon",-100)<5:continue
+      kind=None
+      if b.ID in a.mate and a.ID in b.mate and min(rel.trust,reverse.trust)>=35:kind="mates"
+      elif (b.ID in a.get_parents() or b.ID in a.get_children() or a.is_sibling(b)) and min(rel.platonic_like,reverse.platonic_like)>=25:kind="family"
+      elif a.mentor==b.ID and min(rel.dislike,reverse.dislike)<30:kind="mentor"
+      elif min(rel.platonic_like,reverse.platonic_like)>=45 and max(rel.dislike,reverse.dislike)<25:kind="friends"
+      elif min(rel.dislike,reverse.dislike)>=40:kind="rivals"
+      if kind:options.append((b,rel,reverse,key,previous,kind))
+    if not options:continue
+    b,rel,reverse,key,previous,kind=random.choice(options)
+    names=(str(a.name),str(b.name))
+    quiet=trait in ("shy","reserved","quiet","nervous","anxious","insecure","timid")
+    bold=trait in ("bold","ambitious","confident","adventurous","daring","competitive")
+    if kind=="mates":
+      lines=["{} and {} spend time talking about their hopes for the future.","{} and {} share a peaceful moment away from their duties.","{} and {} make time for each other despite a busy moon."]
+    elif kind=="family":
+      lines=["{} and {} share stories about their family.","{} and {} take comfort in spending time together.","{} and {} laugh over a familiar family memory."]
+    elif kind=="mentor":
+      lines=["{} asks {} for advice about a difficult part of training.","{} proudly tells {} about something they have learned.","{} and {} discuss what makes a good Clanmate."]
+    elif kind=="friends":
+      lines=["{} and {} invent a private joke.","{} and {} spend time sharing their worries.","{} and {} make a habit of catching up after their duties."]
+      if quiet:lines.append("{} feels comfortable enough around {} to share a private worry.")
+      if bold:lines.append("{} challenges {} to a friendly contest.")
+    else:
+      lines=["{} and {} disagree over who deserves more recognition.","{} and {} struggle to put their rivalry aside.","{} and {} exchange sharp words over a minor disagreement."]
+    follow=previous.get("kind")==kind and moon-previous.get("moon",-100)<=12
+    if follow and kind!="rivals":
+      lines.append("{} and {} make time for each other again, remembering their earlier conversation.")
+    available=[line for line in lines if line not in previous.get("recent",[])]
+    template=random.choice(available or lines)
+    line=template.format(*names)
+    changes=[]
+    stat="dislike" if kind=="rivals" else "trust"
+    if game.clan.game_mode!="classic":
+      for actor,target,bond in ((a,b,rel),(b,a,reverse)):
+        old=getattr(bond,stat)
+        setattr(bond,stat,min(100,old+random.randint(1,3)))
+        delta=getattr(bond,stat)-old
+        if delta:changes.append(f"{actor.name} → {target.name}: +{delta} {stat}")
+        _dev_emotion(_development_record(actor),stress=2 if kind=="rivals" else -2)
+        if follow or kind=="mentor":_dev_memory(actor,line,"negative" if kind=="rivals" else "positive")
+    records[key]={"moon":moon,"kind":kind,"recent":(previous.get("recent",[])+[template])[-3:]}
+    game.cur_events_list.append(Single_Event(line+(" ("+"; ".join(changes)+")" if changes else ""),["relation","personal_story"],[a.ID,b.ID]))
+    touched.update((a.ID,b.ID))
+    budget-=1
+  # Keep the recurring-story cache bounded; archived events and memories remain.
+  for key in list(records):
+    if moon-records[key].get("moon",moon)>36:del records[key]
+
 
 def _extra_everyday_events():
   living=[c for c in Cat.all_cats.values() if _training_member(c)]
