@@ -88,13 +88,17 @@ test("signup and gameplay", async ({ page }) => {
   await page.getByRole("link", {name:"Mediate",exact:true}).click();
   await expect(page.getByText(/Family counseling \(/)).toBeVisible({timeout:90000});
   await expect(page.getByText(/Emotional care \(/)).toBeVisible();
-  await expect(page.getByText("Mediator workload",{exact:true})).toBeVisible({timeout:90000});
+  const workload=page.locator("summary").filter({hasText:/Mediator workload/});
+  await expect(workload).toBeVisible({timeout:90000});
+  if ((await workload.locator("..").getAttribute("open")) === null) await workload.click();
   const autoCare=page.getByRole("checkbox",{name:/Automatically handle requested therapy/});
   await expect(autoCare).not.toBeChecked();
   await autoCare.click();
   await expect(autoCare).toBeChecked();
   await expect(autoCare).toBeEnabled();
   await page.reload();
+  await expect(workload).toBeVisible({timeout:90000});
+  if ((await workload.locator("..").getAttribute("open")) === null) await workload.click();
   await expect(autoCare).toBeChecked({timeout:90000});
   await autoCare.click();
   await expect(autoCare).not.toBeChecked();
@@ -125,5 +129,9 @@ test("signup and gameplay", async ({ page }) => {
   }
   await page.reload();
   await expect(page.getByText("100 moons",{exact:true}).first()).toBeVisible({timeout:90000});
+  await page.goto("http://localhost:5173/events");
+  await page.getByRole("button",{name:"Legacies",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Clan legacy",exact:true})).toBeVisible();
+  await expect(page.getByText("100 Moons",{exact:false}).filter({hasText:"★"})).toBeVisible({timeout:90000});
   expect(errors).toEqual([]);
 });
