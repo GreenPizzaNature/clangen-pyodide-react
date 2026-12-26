@@ -35,6 +35,8 @@ function NextMoonPage() {
   }, [isProcessing]);
 
   function handleMoonskip() {
+    if (processing.current) return;
+    processing.current = true;
     setIsProcessing(true);
     setTimeout(() => {
       if (processing.current) {
@@ -46,6 +48,7 @@ function NextMoonPage() {
     clangenRunner
       .moonskip()
       .then(() => {
+        processing.current = false;
         setIsProcessing(false);
         setShowLoading(false);
         clangenRunner.getPatrollableCats().then((c) => setCanPatrol(c));
@@ -55,6 +58,7 @@ function NextMoonPage() {
       })
       .catch((err) => {
         alert(err);
+        processing.current = false;
         setIsProcessing(false);
         setShowLoading(false);
         queryClient.invalidateQueries();
@@ -65,7 +69,7 @@ function NextMoonPage() {
     <BasePage>
       <img
         height="300px"
-        style={{ imageRendering: "pixelated" }}
+        style={{ imageRendering: "pixelated", maxWidth:"100%", objectFit:"contain" }}
         src={nextMoonImage}
       ></img>
 
