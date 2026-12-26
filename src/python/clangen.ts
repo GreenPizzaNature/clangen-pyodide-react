@@ -26,12 +26,14 @@ class Clangen {
   private _pyodide?: PyodideInterface;
   private _clangenApi: any;
   private _loaded;
+  private _loading?: Promise<void>;
   private _saveQueue: Promise<void> = Promise.resolve();
 
   private async _backupDiskSave() {
     if (!this._pyodide!.FS.analyzePath("/mnt/saves").exists) return;
     this._pyodide!.runPython(`import shutil\nshutil.make_archive("/autosave_snapshot", "zip", "/mnt/saves")`);
     const bytes = this._pyodide!.FS.readFile("/autosave_snapshot.zip");
+    this._pyodide!.FS.unlink("/autosave_snapshot.zip");
     const previous = await localforage.getItem("clanAutosaveLatest");
     if (previous) await localforage.setItem("clanAutosavePrevious", previous);
     await localforage.setItem("clanAutosaveLatest", { timestamp: Date.now(), bytes });
@@ -51,9 +53,12 @@ class Clangen {
   }
 
   public async loadClangen(): Promise<void> {
-    if (this._loaded === true) {
-      return;
-    }
+    if (this._loaded) return;
+    if (!this._loading) this._loading = this._initialize();
+    return this._loading;
+  }
+
+  private async _initialize(): Promise<void> {
 
     this._pyodide = await loadPyodide();
 
@@ -77,6 +82,7 @@ class Clangen {
 
       console.log("Loading resources...");
       const zipResources = await fetch("/res.zip");
+      if (!zipResources.ok) throw new Error("Game resources could not be downloaded.");
       const binaryResources = await zipResources.arrayBuffer();
       this._pyodide.unpackArchive(binaryResources, "zip", {
         extractDir: "/mnt",
@@ -90,7 +96,7 @@ class Clangen {
     }
 
     // Preserve the on-disk save before running any updated game code.
-    await this._backupDiskSave();
+    try { await this._backupDiskSave(); } catch (err) { console.warn("Optional startup backup failed", err); }
 
     // install "clangen-lite"
     await this._pyodide.loadPackage("/clangen_lite-0.0.1-py2.py3-none-any.whl");
@@ -109,6 +115,7 @@ class Clangen {
       this._loaded = true;
     } catch (err) {
       console.error(err);
+      throw err;
     }
   }
 
@@ -123,7 +130,7 @@ class Clangen {
     const job = this._saveQueue.catch(() => {}).then(async () => {
       this._clangenApi.save_game();
       await this._syncFS(false);
-      await this._backupDiskSave();
+      try { await this._backupDiskSave(); } catch (err) { console.warn("Save synced, optional backup failed", err); }
     });
     this._saveQueue = job;
     await job;
