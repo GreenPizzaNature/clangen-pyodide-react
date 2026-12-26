@@ -30,15 +30,14 @@ function NextMoonPage() {
     clangenRunner.nextFocusChange().then((n) => setNextFocusChange(n));
   }, []);
 
-  useEffect(() => {
-    processing.current = isProcessing;
-  }, [isProcessing]);
+  const [skipError,setSkipError]=useState("");
 
   function handleMoonskip() {
     if (processing.current) return;
     processing.current = true;
+    setSkipError("");
     setIsProcessing(true);
-    setTimeout(() => {
+    const timer=setTimeout(() => {
       if (processing.current) {
         setShowLoading(true);
       } else {
@@ -47,7 +46,9 @@ function NextMoonPage() {
     }, 250);
     clangenRunner
       .moonskip()
-      .then(() => {
+      .then(async () => {
+        clearTimeout(timer);
+        await queryClient.invalidateQueries();
         processing.current = false;
         setIsProcessing(false);
         setShowLoading(false);
@@ -57,7 +58,8 @@ function NextMoonPage() {
         queryClient.invalidateQueries();
       })
       .catch((err) => {
-        alert(err);
+        clearTimeout(timer);
+        setSkipError("Moon advancement could not be confirmed. Check your Clan age before retrying. "+String(err));
         processing.current = false;
         setIsProcessing(false);
         setShowLoading(false);
@@ -111,6 +113,7 @@ function NextMoonPage() {
         </p>
       )}
 
+      {skipError&&<p role="alert">{skipError}</p>}
       <div className="flex">
         <button disabled={isProcessing} tabIndex={0} onClick={handleMoonskip}>
           Timeskip One Moon
