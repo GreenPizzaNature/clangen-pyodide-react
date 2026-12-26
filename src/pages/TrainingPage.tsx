@@ -1,7 +1,7 @@
 import CatDisplay from "../components/CatDisplay";
 import type {Cat} from "../python/types";
 import {tr} from "../language";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {Link} from "react-router";
 import BasePage from "../layout/BasePage";
 import {clangenRunner} from "../python/clangenRunner";
@@ -24,13 +24,14 @@ export default function TrainingPage(){
  const [rows,setRows]=useState<TrainingRow[]>([]);
  const [history,setHistory]=useState<TrainingHistory[]>([]);
  const [busy,setBusy]=useState(false);
+ const actionLock=useRef(false);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [results,setResults]=useState<string[]>([]);
  const [choices,setChoices]=useState<Record<string,string>>({});
- async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);setMentors(await clangenRunner.getMentorship());}
- useEffect(()=>{document.title="Training | ClanGen Simulator";void clangenRunner.getCats().then(list=>setCats(Object.fromEntries(list.map(c=>[c.ID,c])))).catch(console.error);refresh().then(()=>{}).catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
- async function run(action:()=>Promise<string|string[]>){if(busy)return;setBusy(true);setError("");try{const out=await action();setResults(typeof out==="string"?[out]:out);await refresh();}catch(e){setError(String(e));try{await refresh();}catch{}}finally{setBusy(false);}}
+ async function refresh(){const data=await clangenRunner.getTraining();setRows(data.rows);setHistory(data.history);setMentors(await clangenRunner.getMentorship());const list=await clangenRunner.getCats();setCats(Object.fromEntries(list.map(c=>[c.ID,c])));}
+ useEffect(()=>{document.title="Training | ClanGen Simulator";refresh().then(()=>{}).catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
+ async function run(action:()=>Promise<string|string[]>){if(actionLock.current)return;actionLock.current=true;setBusy(true);setError("");try{const out=await action();setResults(typeof out==="string"?[out]:out);await refresh();}catch(e){setError(String(e));try{await refresh();}catch{}}finally{actionLock.current=false;setBusy(false);}}
  const unassigned=rows.filter(c=>!c.mentorID&&!c.passed);
  const ready=rows.filter(c=>!c.assessmentReason&&!c.passed);
  const waiting=rows.filter(c=>c.passed);
@@ -39,9 +40,10 @@ export default function TrainingPage(){
  const available=needsLessons.filter(c=>!c.trainingReason);
  const selectedLesson=(c:TrainingRow)=>c.lessons.includes(choices[c.id])?choices[c.id]:c.lessons[0];
  return <BasePage crumbs={[{url:"/",label:"Home"},{url:"/training",label:"Training"}]}>
- <h2>{tr("Apprentice training")}</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Early assessments still require higher skill levels. Graduation requires a formal assessment and a minimum age of 10 moons. Standard assessments start at 12 moons. Only exceptional learners may qualify at 10 moons; quick or exceptional learners at 11 moons. Early assessments require substantially higher skills. The target is graduation around 12 moons; supported reviews begin at 16 moons.</p></details>
+ <h2>{tr("Apprentice training")}</h2><details className="manage-section"><summary>Training &amp; graduation rules</summary><p>One lesson or patrol per cat each moon. Once standard skill targets are met, apprentices leave the lesson queue to gain experience through their normal duties. Endurance is not a required classroom skill. Graduation requires a formal assessment. Generations mode targets six moons of training on average, with four to eight moons depending on aptitude and a minimum graduation age of six moons. Other modes use standard assessments at 12 moons, with exceptional early graduates from eight moons. Individual eligibility is shown below.</p></details>
  {error&&<p role="alert">{error} <button disabled={busy} onClick={()=>run(async()=>{await refresh();return [];})}>Refresh</button></p>}
  {loading?<p>Loading apprentices…</p>:<>
+ <div className="manage-actions"><button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all available ({available.length})</button><button disabled={busy||!ready.length} onClick={()=>run(async()=>{const results:string[]=[];for(const c of ready){try{results.push(await clangenRunner.assessApprentice(c.id));}catch(e){results.push(`${c.name}: ${String(e)}`);}}return results;})}>Assess all eligible ({ready.length})</button></div><small>Bulk actions include all eligible apprentices, regardless of filters.</small>
  <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,margin:"12px 0"}}>{[["overview","Overview",rows.length],["lessons","Lessons",needsLessons.length],["assess","Assessments",ready.length],["mentors","Mentorship management",rows.filter(c=>!c.mentorID).length],["history","Assessment history",history.length]].map(([key,label,count])=><button key={key} aria-pressed={section===key} style={{padding:12,border:section===key?"2px solid currentColor":"1px solid currentColor",opacity:section===key?1:.8,borderRadius:10}} onClick={()=>setSection(String(key))}>{tr(String(label))} · {count}</button>)}</div><input style={{width:"100%",boxSizing:"border-box",marginBottom:12,fontSize:16,minHeight:44}} placeholder={tr("Search by name...")} value={search} onChange={e=>setSearch(e.target.value)}/>
  <label>Career <select value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="">All careers</option>{roles.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
  <details className="manage-section"><summary>Learning aptitude filters {aptitude&&"· "+aptitude}</summary><div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:12}}>{["",...tiers].map(t=><button key={t} aria-pressed={aptitude===t} onClick={()=>setAptitude(t)}>{tr(t||"All learners")} ({rows.filter(c=>!t||c.learning===t).length})</button>)}</div></details>
@@ -67,7 +69,7 @@ export default function TrainingPage(){
  </div>;})}
  <details className="manage-section"><summary>Mentor records ({mentors.length})</summary>{[...mentors].sort((a,b)=>Number(b.eligible)-Number(a.eligible)||b.skill-a.skill||a.name.localeCompare(b.name)).map(m=><details key={m.id}><summary><span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(m.id)}{m.name}</span> · Mentoring {Math.round(m.skill)}/100 {m.blocked?"· Blacklisted":""}</summary><p>Current apprentices: {rows.filter(c=>c.mentorID===m.id).map(c=>c.name).join(", ")||"None"}</p><p>{m.sessions} lessons · {m.successful} successful · {m.reassigned} reassignments · {m.graduates} former apprentices graduated</p><button disabled={busy} onClick={()=>run(()=>clangenRunner.setMentorBlacklist(m.id,!m.blocked))}>{m.blocked?"Reinstate":"Blacklist"}</button>{m.history.map((h,i)=><p key={i}>Moon {h.moon}: {h.text}</p>)}</details>)}</details></details>}
  <div className="manage-summary" style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}><div>Need lessons<strong>{needsLessons.length}</strong></div><div>Field experience<strong>{fieldReady.length}</strong></div><div>Eligible for assessment<strong>{ready.length}</strong></div><div>Awaiting ceremony<strong>{waiting.length}</strong></div></div>
- {section==="lessons"&&<button disabled={busy||!available.length} onClick={()=>run(()=>clangenRunner.trainAllApprentices())}>Train all who need lessons ({available.length})</button>}
+
  {results.length>0&&<details open><summary>Latest results ({results.length})</summary>{results.map((r,i)=><p key={i}>{r}</p>)}</details>}
  {section==="assess"&&<details className="manage-section" open><summary>Promotion assessments ({ready.length})</summary>{ready.filter(matches).map(c=><div key={c.id} style={{padding:"10px 0",borderBottom:"1px solid currentColor"}}><span style={{display:"inline-flex",alignItems:"center",gap:8}}>{sprite(c.id)}<b><Link to={`/cats/${c.id}`}>{c.name}</Link></b></span> · {c.age} moons · {tr(c.learning||"Unknown aptitude")} {c.review&&"· supported review"} <div>{c.requirements.map(s=><p key={s.name}><small>{s.name}: {s.level}/{s.required} · {s.level>=s.required?"Met":"Below target"}</small></p>)}</div><button disabled={busy} onClick={()=>run(()=>clangenRunner.assessApprentice(c.id))}>Conduct assessment</button></div>)}{!ready.length&&<p>No eligible apprentices right now.</p>}</details>}
  {section==="lessons"&&<><p>Completed lesson requirements? Apprentices move out of the lesson queue automatically.</p>
