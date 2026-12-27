@@ -30,6 +30,7 @@ class Clangen {
   private _saveQueue: Promise<void> = Promise.resolve();
 
   private async _backupDiskSave() {
+    if (this.isolated) return;
     if (!this._pyodide!.FS.analyzePath("/mnt/saves").exists) return;
     this._pyodide!.runPython(`import shutil\nshutil.make_archive("/autosave_snapshot", "zip", "/mnt/saves")`);
     const bytes = this._pyodide!.FS.readFile("/autosave_snapshot.zip");
@@ -39,11 +40,12 @@ class Clangen {
     await localforage.setItem("clanAutosaveLatest", { timestamp: Date.now(), bytes });
   }
 
-  constructor() {
+  constructor(private readonly isolated = false) {
     this._loaded = false;
   }
 
   private async _syncFS(populate: boolean) {
+    if (this.isolated) return;
     return new Promise<void>((resolve, reject) => {
       this._pyodide!.FS.syncfs(populate, (err: Error) => {
         if (err) reject(err);
@@ -66,9 +68,9 @@ class Clangen {
     const VERSION = "0.12.2";
     const mountDir = "/mnt";
     this._pyodide.FS.mkdirTree(mountDir);
-    this._pyodide.FS.mount(this._pyodide.FS.filesystems.IDBFS, {}, mountDir);
+    if (!this.isolated) this._pyodide.FS.mount(this._pyodide.FS.filesystems.IDBFS, {}, mountDir);
 
-    const storedVersion = await localforage.getItem("resourcesLoaded");
+    const storedVersion = this.isolated ? null : await localforage.getItem("resourcesLoaded");
     if (storedVersion !== VERSION) {
       // make sure to load saves first so they don't get wiped when syncing back
       await this._syncFS(true);
@@ -89,7 +91,7 @@ class Clangen {
       });
 
       await this._syncFS(false);
-      await localforage.setItem("resourcesLoaded", VERSION);
+      if (!this.isolated) await localforage.setItem("resourcesLoaded", VERSION);
     } else {
       console.log("Loading existing resources...");
       await this._syncFS(true);
