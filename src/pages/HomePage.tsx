@@ -82,7 +82,7 @@ function HomePage() {
 
   return (
     <BasePage>
-      <div className="clan-dashboard"><p className="woodland-home-mode">{tr("Game Mode:")} {tr(clanInfo?.gameMode??"")}</p>
+      <div className="clan-dashboard"><Link className="btn" to="/multiplayer">Multiplayer lobby (beta)</Link><p className="woodland-home-mode">{tr("Game Mode:")} {tr(clanInfo?.gameMode??"")}</p>
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">{tr("Importing Clan…")}</p>}
       {clanInfo?.gameMode==="dawn"&&<p>{Math.floor(((clanInfo.dawnDay||0)%30)/7)} {tr("weeks")} · {((clanInfo.dawnDay||0)%30)%7} {tr("days")} · {tr("Moon")} {clanInfo.age}</p>}
