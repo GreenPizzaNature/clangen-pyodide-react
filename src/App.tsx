@@ -1,3 +1,4 @@
+import MultiplayerPage from "./pages/MultiplayerPage";
 import FamilyTreesPage from "./pages/FamilyTreesPage";
 import ElitesPage from "./pages/ElitesPage";
 import DeputyPage from "./pages/DeputyPage";
@@ -36,6 +37,7 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <Routes>
+            <Route path="/multiplayer" element={<MultiplayerPage />} />
             <Route path="/dawn" element={<DawnPage />} />
             <Route path="/" element={<HomePage />} />
             <Route path="/new-clan" element={<NewClanPage />} />
